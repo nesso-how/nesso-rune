@@ -147,6 +147,8 @@ Core and plugin commands have the same shape:
 
 Rules:
 
+- Few general commands instead of many specific ones: `create`, `update`, and `delete` for projects, groups, concepts, and relations, such as `project.update` to rename, pin, or move a project. Then come adding a concept to a project, removing it, undo, and redo. This is less code and less for an agent to learn; the cost is that undo says "update project", not "rename project". The interface still shows "Rename" and "Pin".
+- A command passes in full or not at all: if one of its changes fails, or a command it runs, the document goes back to how it was.
 - A command never asks for confirmation; the interface does, before running it. An agent with the permission can delete without confirming, and undo covers mistakes. Which permissions agents get is decided in milestone 2.
 - A command that needs the window, such as selecting a concept or opening a note, declares it and returns a clear error without one. All others work without a window.
 - Continuous gestures aren't commands: dragging a node runs one command, on release.
