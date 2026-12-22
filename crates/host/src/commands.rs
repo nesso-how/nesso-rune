@@ -1,6 +1,6 @@
 //! Everything a person can do to a document, for the window, the CLI, MCP, and plugins.
 
-use crate::{Error, ErrorCode, storage::Storage};
+use crate::{Error, ErrorCode, order::place, storage::Storage};
 use nesso_core::{
     Author, Document, Field, FieldKind, Fields, Id, Name, Operation, Permissions, Value,
     nesso_types,
@@ -23,6 +23,7 @@ enum Action {
     Create(&'static str),
     Update,
     Delete,
+    Move(&'static str),
     AddConcept,
     RemoveConcept,
     Undo,
@@ -53,6 +54,8 @@ pub fn commands() -> Vec<Command> {
     let mut commands = Vec::new();
     for name in ["group", "project", "concept", "relation"] {
         let mut create = types[name].fields.clone();
+        // The host sets it, when creating and moving.
+        create.remove("order");
         if name == "relation" {
             // Its name, not its id.
             create.extend([param("type", FieldKind::Text, false)]);
@@ -65,7 +68,11 @@ pub fn commands() -> Vec<Command> {
         delete.extend([param("id", reference(name), true)]);
         match name {
             "concept" => create.extend([param("project", reference("project"), false)]),
-            "project" => delete.extend([delete_orphans()]),
+            "project" => {
+                // `project.move` does it, because it also needs a place there.
+                update.remove("group");
+                delete.extend([delete_orphans()]);
+            }
             _ => {}
         }
         for (verb, label, params, action) in [
@@ -84,6 +91,25 @@ pub fn commands() -> Vec<Command> {
     let project = param("project", reference("project"), true);
     let concept = param("concept", reference("concept"), true);
     commands.extend([
+        command(
+            "group.move",
+            "Move group",
+            &[
+                param("id", reference("group"), true),
+                param("before", reference("group"), false),
+            ],
+            Action::Move("group"),
+        ),
+        command(
+            "project.move",
+            "Move project",
+            &[
+                param("id", reference("project"), true),
+                param("before", reference("project"), false),
+                param("group", reference("group"), false),
+            ],
+            Action::Move("project"),
+        ),
         command(
             "project.add-concept",
             "Add concept to project",
@@ -217,6 +243,7 @@ impl Transaction<'_, '_> {
             _ => None,
         };
         let (id, project, concept) = (take("id"), take("project"), take("concept"));
+        let before = take("before");
         let delete_orphans = params.remove("delete-orphans") == Some(Some(Value::Bool(true)));
         if delete_orphans {
             // Otherwise the answer would tell which concepts are in other projects.
@@ -240,6 +267,11 @@ impl Transaction<'_, '_> {
             }
             Action::Create(type_name) => {
                 let id = id.map_or_else(new_id, Ok)?;
+                if ["group", "project"].contains(&type_name) {
+                    let group = params.get("group").and_then(Option::as_ref);
+                    let last = place(document, type_name, &id, group, None, &mut operations);
+                    params.insert("order".into(), last.flatten());
+                }
                 let fields = params.into_iter();
                 operations.push(Operation::Create {
                     type_name: type_name.into(),
@@ -262,6 +294,30 @@ impl Transaction<'_, '_> {
                     operations.extend(orphans.map(|id| Operation::Delete { id }));
                 }
                 operations.push(Operation::Delete { id });
+            }
+            Action::Move(type_name) => {
+                let id = id.unwrap_or_default();
+                // Otherwise a refusal would tell which projects are in a group.
+                caller.permissions.check_read(type_name)?;
+                if type_name == "project" && !params.contains_key("group") {
+                    let now = document
+                        .get(&id)
+                        .and_then(|record| record.fields.get("group"));
+                    params.insert("group".into(), now.cloned());
+                }
+                let group = params.get("group").and_then(Option::as_ref);
+                let before = before.as_ref();
+                let order = place(document, type_name, &id, group, before, &mut operations);
+                let order = order.ok_or_else(|| {
+                    let message = format!(
+                        "{}: before must be another {type_name} in the same place; leave it out \
+                         to go last",
+                        command.id
+                    );
+                    Error::new(ErrorCode::InvalidParameter, message)
+                })?;
+                params.insert("order".into(), order);
+                operations.push(Operation::Update { id, fields: params });
             }
             Action::AddConcept => {
                 let (project, concept) = (project.unwrap_or_default(), concept.unwrap_or_default());
@@ -406,4 +462,4 @@ pub(crate) fn new_id() -> Result<Id, Error> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

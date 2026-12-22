@@ -5,7 +5,9 @@
 mod commands;
 mod error;
 pub mod import;
+mod order;
 pub mod storage;
 
 pub use commands::{Caller, Command, Transaction, commands, orphans};
 pub use error::{Error, ErrorCode};
+pub use order::ordered;

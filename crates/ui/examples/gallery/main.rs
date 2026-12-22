@@ -15,6 +15,7 @@ use nesso_ui::components::context_menu::{MenuItem, context_menu};
 use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::panel_header::panel_header;
 use nesso_ui::components::text_field::{TextInput, text_field};
+use nesso_ui::components::tree::DropMark;
 use nesso_ui::{FAMILIES, FONTS, Theme, icons, root, theme, tooltips};
 use rune::{App, AppSpec, Cx, El, PointerPress, ScrollSpec, TextEdit, col, row, text};
 use rune_kit::State;
@@ -77,6 +78,14 @@ const SCENES: &[(&str, Open)] = &[
     ("tree-rename", |g| {
         g.show(explorer::tree);
         g.explorer.rename("cells");
+    }),
+    ("tree-drop-between", |g| {
+        g.show(explorer::tree);
+        g.explorer.mark = Some(("genetics", DropMark::Above));
+    }),
+    ("tree-drop-into", |g| {
+        g.show(explorer::tree);
+        g.explorer.mark = Some(("no-projects", DropMark::Into));
     }),
     ("text-field", |g| g.show(text_fields)),
     ("choice", |g| g.show(choice)),

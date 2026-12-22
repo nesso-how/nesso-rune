@@ -3,19 +3,19 @@ use crate::storage::tests::{Folder, content, id};
 use nesso_core::{ErrorCode as Core, Record};
 use std::sync::Arc;
 
-struct Nesso {
-    storage: Storage,
+pub(crate) struct Nesso {
+    pub storage: Storage,
     _folder: Folder,
 }
 
-fn person() -> Caller {
+pub(crate) fn person() -> Caller {
     Caller {
         author: Author::Person,
         permissions: Permissions::All,
     }
 }
 
-fn agent(name: &str, read: &[&str], write: &[&str]) -> Caller {
+pub(crate) fn agent(name: &str, read: &[&str], write: &[&str]) -> Caller {
     Caller {
         author: Author::Agent(name.into()),
         permissions: Permissions::Only {
@@ -26,7 +26,7 @@ fn agent(name: &str, read: &[&str], write: &[&str]) -> Caller {
 }
 
 impl Nesso {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let folder = Folder::new();
         Self {
             storage: folder.open().unwrap(),
@@ -34,12 +34,12 @@ impl Nesso {
         }
     }
 
-    fn run(&mut self, command: &str, params: Json) -> Json {
+    pub fn run(&mut self, command: &str, params: Json) -> Json {
         self.storage.run(command, params, &person()).unwrap()
     }
 
     /// Returns the id of the new record.
-    fn create(&mut self, command: &str, params: Json) -> String {
+    pub fn create(&mut self, command: &str, params: Json) -> String {
         self.run(command, params)["id"].as_str().unwrap().into()
     }
 
@@ -51,7 +51,7 @@ impl Nesso {
     }
 
     /// Runs a command that must fail and leave everything as it was.
-    fn refused(&mut self, command: &str, params: Json, caller: &Caller) -> Error {
+    pub fn refused(&mut self, command: &str, params: Json, caller: &Caller) -> Error {
         let before = self.records();
         let step = self.last();
         let error = self.storage.run(command, params, caller).unwrap_err();
@@ -129,7 +129,7 @@ group.create (Create group) id?:text name:text
 group.update (Update group) id:@group name?:text
 group.delete (Delete group) id:@group
 project.create (Create project) group?:@group id?:text name:text note?:text pinned?:boolean
-project.update (Update project) group?:@group id:@project name?:text note?:text pinned?:boolean
+project.update (Update project) id:@project name?:text note?:text pinned?:boolean
 project.delete (Delete project) delete-orphans?:boolean id:@project
 concept.create (Create concept) id?:text name:text note?:text project?:@project
 concept.update (Update concept) id:@concept name?:text note?:text
@@ -137,6 +137,8 @@ concept.delete (Delete concept) id:@concept
 relation.create (Create relation) id?:text source:@concept target:@concept type?:text
 relation.update (Update relation) id:@relation source?:@concept target?:@concept type?:text
 relation.delete (Delete relation) id:@relation
+group.move (Move group) before?:@group id:@group
+project.move (Move project) before?:@project group?:@group id:@project
 project.add-concept (Add concept to project) concept:@concept project:@project
 project.remove-concept (Remove concept from project) concept:@concept delete-orphans?:boolean project:@project
 history.undo (Undo)
@@ -160,8 +162,9 @@ fn every_command_is_one_undo_step_with_its_name() {
         ),
         (
             "project.update",
-            json!({ "id": *project, "name": "Cells", "group": null }),
+            json!({ "id": *project, "name": "Cells", "pinned": null }),
         ),
+        ("project.move", json!({ "id": *project, "group": null })),
         (
             "concept.create",
             json!({ "id": *a, "name": "Cell", "project": *project }),
@@ -218,7 +221,7 @@ fn several_commands_are_one_undo_step_or_none() {
                     .is_some()
             );
             commands.run(
-                "project.update",
+                "project.move",
                 json!({ "id": project, "group": group["id"] }),
             )
         })
