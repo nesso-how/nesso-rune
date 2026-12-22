@@ -314,32 +314,28 @@ A **project is opened**; everything else **is selected**. There is one selection
 
 ### Components
 
-A `crates/ui` crate holds everything that gives Nesso its look. It is not a port of `@nesso-how/ui`: Rune Kit already has buttons, menus, dialogs, fields, tabs, toasts, and split panels. The crate adds:
+The theme, the first components, and the gallery are built: see `ARCHITECTURE.md`. Still to build:
 
-- **Nesso's look**, light and dark: the current app's colors, borders, and spacing. We start from Rune Kit's components and adapt them, first through its theme values, and with our own code only where those aren't enough.
-- **The components we use**, re-exported from Rune Kit, plus the few it lacks. They arrive when a screen needs them, not all at once.
+- **The other components we use**, re-exported from Rune Kit, plus the few it lacks. They arrive when a screen needs them, not all at once. We adapt them first through the theme, and with our own code only where that isn't enough.
 - **The same components for plugins**, as `ui.button` and so on: `@rune/ui` has only boxes and text, so each plugin would otherwise draw its own button.
-- **A gallery** with a scene per component, in every state, light and dark. It is a native development program, not part of the app; `--snap` saves each scene as an image for agents. A web version can come later, as a catalog for plugin authors.
+- **A web gallery**, perhaps, as a catalog for plugin authors.
 
-It doesn't know the core or the host: it receives values and reports events. The app connects it to the data and gives its components to the plugin runtime.
+The app connects the components to the data and gives them to the plugin runtime.
 
 | Rule | Checked by |
 |---|---|
 | The app takes controls only from `crates/ui` | the compiler: the app doesn't declare `rune-kit` |
 | Colors come only from the theme | `clippy.toml` in `crates/app` forbids building colors; `nesso plugin check` does the same for plugins |
 | The app doesn't build its own controls | `clippy.toml` in `crates/app` forbids making a box clickable or styling its hover and press; to try when the crates exist. For plugins, which need clicks and drags, `nesso plugin check` only warns |
-| Every component has a gallery scene | a test |
 | One component per purpose; differences are named variants, not free styling | review |
 | What appears in two places moves to `crates/ui` | review |
 
-Milestone 1 needs these. "Rune Kit" means the component exists there, not that it already fits.
+Milestone 1 still needs these. "Rune Kit" means the component exists there, not that it already fits.
 
 | Where | Component | Starts from |
 |---|---|---|
-| Everywhere | button, icon button, tooltip, divider | Rune Kit |
+| Everywhere | divider | Rune Kit |
 | Window | resizable panels, scroll area | Rune Kit |
-| | panel header, with one fixed height so the content below never shifts | ours |
-| Explorer | tree with inline rename, context menu | Rune Kit |
 | Right panel | text field, searchable choice, collapsible section, color picker | Rune Kit |
 | | note editor | Rune Kit's `TextArea`, with the Markdown styling tried in the spike |
 | Map | toolbar | Rune Kit |

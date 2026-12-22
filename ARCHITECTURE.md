@@ -2,7 +2,7 @@
 
 What exists today, and why when the choice isn't obvious. What is still to build is in [PLAN.md](PLAN.md).
 
-The repo has two crates of the new app, the core and the host, and `spike/`, the first trial of Rune, deleted once the new app replaces it.
+The repo has three crates of the new app, the core, the host, and the components, and `spike/`, the first trial of Rune, deleted once the new app replaces it.
 
 ## Core
 
@@ -160,3 +160,24 @@ A declaration is written as in a plugin's manifest, always in the shortest form:
 ### Tests
 
 They cover each rule above, with real files in temporary folders. `storage/properties.rs` applies random changes, undo, and redo, and checks that the reopened document is the same. Another test kills a process while it writes, and finds whole batches, in order.
+
+## Components
+
+`crates/ui` holds everything that gives Nesso its look. It is not a port of `@nesso-how/ui`: Rune Kit already has most components, so the crate gives them our look and adds only what they lack. It knows neither the core nor the host: it receives values and reports events, and the text people read comes from the caller.
+
+- **Theme.** `theme(dark)` is a Rune Kit theme with the current app's colors, sizes, and spacing. Only the values our components read are set; Rune derives the others.
+- **Font and icons.** Geist and the Lucide icons in use, each with its license in `assets/`. Geist is the whole font, 169 KB, because the subset in Rune has no `ł`, `ż`, or Cyrillic.
+
+| Component | What it is |
+|---|---|
+| `button` | Rune Kit's, unchanged |
+| `icon_button` | Rune Kit's, with a tooltip that is also its accessible name |
+| `context_menu` | Rune Kit's, opened at a point |
+| `tree` | Rune Kit's, with the row that is open in the window and a button on hover. Tab skips that button: the Menu key and Shift+F10 open the same menu from the row |
+| `panel_header` | ours, with one fixed height so the content below never shifts |
+
+**Gallery.** `cargo run -p nesso-ui --example gallery` opens a window with a scene per component in its states, and the Explorer on sample data. It is an example, so it is never part of the app. A test checks that every component has a scene. To save one as an image, `--settle` is needed: a tree draws its rows only after it knows its height.
+
+```sh
+cargo run -p nesso-ui --example gallery -- --scene explorer --settle --snap explorer.png --theme dark --size 308x560
+```

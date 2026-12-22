@@ -1,0 +1,17 @@
+[package]
+name = "nesso-ui"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+rune.workspace = true
+rune-kit = { workspace = true, features = ["menu"] }
+
+[[example]]
+name = "gallery"
+path = "examples/gallery/main.rs"
+test = true
