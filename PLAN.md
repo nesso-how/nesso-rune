@@ -2,7 +2,7 @@
 
 Where we want to go, and why. Current phase: **planning, setup, and design**. No app code until the maintainer says so.
 
-**Next step:** the decisions milestone 1 needs are settled. Reread the whole plan for contradictions and parts to cut.
+**Next step:** the design of milestone 1 is settled. The maintainer decides when to start.
 
 How to read it: what is written here is decided, unless it is marked **Proposal**. The mark on a section covers all of it. When something is built, its description moves to `ARCHITECTURE.md`, which starts with the first crates, along with the reason when the choice isn't obvious. So this file gets shorter over time; past versions are in Git.
 
@@ -31,7 +31,8 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 | Map as a plugin | whether the API is enough without private access |
 | Overview graph, built into the app | whether large graphs stay fast; it also shows concepts that are in no project |
 | Saving to disk, undo, and redo | whether flat records hold up |
-| Import from the current Nesso | it can be tried with real data |
+| Search by name, over concepts and projects | nothing, but real data is unusable without it |
+| Import from the current Nesso | nothing, but it lets us try with real data |
 
 **Done when** the maintainer has used it for a week on real projects. If the old Nesso is still the one they go back to, we find out why before going on.
 
@@ -77,7 +78,8 @@ Something belongs in the core only if plugins that don't know each other must ag
 | Core data | Contents | Why in the core |
 |---|---|---|
 | Concept | id, name, Markdown note | The common language of plugins |
-| Relation | concept → type → concept | Same; includes relation types |
+| Relation | concept → relation type → concept | Same |
+| Relation type | name | Same |
 | Project | name, note, group, pinned | Map, review, and reading must know what you are working on |
 | Membership | project, concept | Says which concepts are in a project |
 | Group | name | Organizes projects in the Explorer |
@@ -91,14 +93,14 @@ All but the last mean something to Nesso; the core keeps plugin records without 
 - A concept can be in several projects. Its name, note, and relations are the same everywhere.
 - A project is in one group or in none.
 - The project says **which** concepts are there; the Maps plugin only says **where** they are and how they look. If a concept has no position yet, the plugin gives it one.
-- Pinned projects sync.
-- Importing from the current Nesso happens in the host, so the core knows nothing about maps. It reads a file exported from it and never touches its data. Each map becomes a project with its positions, colors, and curves; map groups become project groups; concepts, relations, and notes are kept and shared between projects. A concept on no map stays in the graph only. There is no way back: changes made in one app don't reach the other.
+- Whether a project is pinned is data, so it syncs.
+- Importing from the current Nesso happens in the host, so the core knows nothing about maps. It reads one of its backup files, the only one that holds every map with its layout and groups, and never touches its data. Each map becomes a project with its positions, colors, and curves; map groups become project groups; concepts, relations, and notes are kept and shared between projects. A concept on no map stays in the graph only. There is no way back: changes made in one app don't reach the other.
 
 **Flat records**
 
 Every piece of data, from the core or a plugin, has the same shape: `id`, `type`, and a few simple fields. A field is text, number, yes/no, date, or a reference `{"@id": "…"}`. No lists or nested objects: a list becomes several records.
 
-Always write "record type" in full: **relation types**, such as "causes", are content chosen by the person studying.
+Always write "record type" in full: **relation types**, such as "causes", are content chosen by the person studying. The import brings theirs, and typing a new name in a relation's type field creates one.
 
 **References**
 
@@ -198,12 +200,11 @@ module.exports = {
 - A view **describes** what to show; the app draws it and decides when to call it again: when a record type it reads changes, when `ctx` changes, or after one of its events, such as a click. Hidden views aren't recomputed. There is no `watch`.
 - View state, such as the current card of a review, stays in the plugin. For an animation the plugin uses a timer, which also causes a redraw.
 - Commands and calculations work without a window, apart from views and sections. This makes a plugin testable and usable from the CLI.
-
 - Layout uses `@rune/ui` as it is; controls such as buttons come from Nesso's components (see "Components").
 - Files, images, notifications, and network are capabilities to declare, added when a plugin really uses them.
 - Errors have a stable code and say how to fix the problem: agents read them too.
 - No API for device state, such as zoom, until a plugin needs to keep it. So at first a map opens showing everything after a restart, not where it was left; to revisit if it annoys during the trial week.
-- The overview graph, with every concept, is part of the app, not a plugin, for performance. It behaves as in the current Nesso: **Graph** in the Explorer opens it, a click highlights the neighbors and shows the note, and a double click opens the project that contains the concept.
+- The overview graph, with every concept, is part of the app, not a plugin, for performance. It behaves as in the current Nesso: **Graph** in the Explorer opens it, a click highlights the neighbors and shows the note, and a double click opens the project that contains the concept. With nothing selected, the right panel shows a short hint. Names and notes can be edited there, but creating a concept needs an open project.
 
 **Dependencies**
 
@@ -237,7 +238,7 @@ An npm package with the manifest in the `nesso` field of `package.json`, as toda
     "uses": { "reading.excerpt": { "version": 1, "optional": true } },
     "read": ["concept", "relation", "project", "membership"],
     "write": [],
-    "commands": [{ "id": "due", "label": { "en": "Concepts to review" } }],
+    "commands": [{ "id": "due", "label": { "en": "Concepts to review" }, "params": { "project": { "ref": "project" } } }],
     "views": [{ "id": "review", "label": { "en": "Review" } }],
     "sections": [{ "id": "schedule", "for": "concept", "label": { "en": "Review" } }]
   }
@@ -281,7 +282,7 @@ The Explorer on the left and the navbar stay as in the current Nesso. The Explor
 - **View:** fills the central content, with a tab in the navbar. The map is a view too. A view's controls live in the view.
 - **Section:** a block in the right panel. The app's sections come first. Plugin sections can be collapsed from the start; reordering and hiding them arrive when there are at least two.
 
-The right panel shows the details of what is selected, whichever view is open. No plugin takes over the whole panel. With no selection, the subject is the project.
+The right panel shows the details of what is selected, whichever view is open. No plugin takes over the whole panel. With no selection, the subject is the open project.
 
 A section declares which record type it appears for (`for`) and, if needed, only in which view (`view`). If a section breaks, it shows the error in its own space and the rest keeps working. For example:
 
@@ -335,6 +336,7 @@ Milestone 1 needs these. "Rune Kit" means the component exists there, not that i
 | Right panel | text field, searchable choice, collapsible section, color picker | Rune Kit |
 | | note editor | Rune Kit's `TextArea`, with the Markdown styling tried in the spike |
 | Map | toolbar | Rune Kit |
+| Search | dialog with a field and a list of results | Rune Kit's dialog and field, and its `search` for matching, which already handles accents |
 | Messages | confirmation dialog, notification with "Undo" | Rune Kit |
 | | empty state | ours |
 
@@ -440,6 +442,8 @@ To be reviewed during development if it proves unsustainable.
 
 ### Postponed
 
+- **Ready-made vocabularies**, sets of relation types that come as plugins.
+- **Search inside notes.**
 - **Heavy views:** a large view is recomputed on every change. When a real one slows down, use Rune's `view.Memo`, similar to React's `useMemo`.
 - **Review plugin:** what gets reviewed, only concepts or also relations and excerpts.
 - **Reading plugin:** highlighting creates an excerpt, which becomes a concept when you rewrite it in your own words. Agreed direction, to pick up when the plugin is designed. Sources and excerpts open inside the project and don't appear in the Explorer.
@@ -449,7 +453,7 @@ To be reviewed during development if it proves unsustainable.
 ### Risks
 
 - Rune is at 0.0.1, with no releases and a changing API.
-- Flat records: a map of 500 concepts means 500 more records. To be measured in the SQLite trial.
+- Flat records: a map of 500 concepts means 500 more records.
 - PsychoScript is young: its limits and performance are known only for the two plugins tried.
 - Plugin record types are public contracts: an incompatible change breaks whoever uses them.
 - Nesso's current plugins (React) must be rewritten.
