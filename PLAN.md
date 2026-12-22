@@ -2,7 +2,7 @@
 
 Where we want to go, and why. Current phase: **building milestone 1**.
 
-**Next step:** the two technical trials of milestone 1, SQLite first, then maps as records.
+**Next step:** the remaining technical trial of milestone 1, maps as records.
 
 How to read it: what is written here is decided, unless it is marked **Proposal**. The mark on a section covers all of it. When something is built, its description moves to `ARCHITECTURE.md`, which starts with the first crates, along with the reason when the choice isn't obvious. So this file gets shorter over time; past versions are in Git.
 
@@ -50,8 +50,7 @@ In this order for now, each defined when its turn comes:
 
 Each one opens the milestone that needs its answer. If it fails, we stop and revisit the decision behind it.
 
-- **Maps as records** (1). Succeeds if the core knows projects and groups but not maps, and if dragging, Esc, switching map, and deleting work as in the spike. Before reusing the spike's code, check whether Rune Kit's `node_graph` and `zoom_pan` cover part of it.
-- **SQLite** (1). At the start of development, before building on it: changes survive closing, and saving stays fast with many records.
+- **Maps as records** (1). Succeeds if the core knows projects and groups but not maps, and if dragging, Esc, switching map, and deleting work as in the spike, and curves behave as in "Maps records" when a relation is inverted, moved, or undone. Before reusing the spike's code, check whether Rune Kit's `node_graph` and `zoom_pan` cover part of it.
 - **CLI** (2). Plugin commands run without a window, and an agent creates, tests, and fixes a plugin without help.
 - **PDF** (3). Try `reader-rune-view` from `anomalyco/darkline` (MIT or Apache 2.0): a viewer that embeds in Rune, with text selection. It uses a different Rune revision from ours. Succeeds if a saved passage is found again after reopening.
 - **Windows and Linux** (5). On Windows, a program with a window doesn't normally write to the terminal: check whether `nesso` needs a small second executable there. On Linux, check that commands run on a machine without a display.
@@ -134,7 +133,10 @@ The interface combines these actions so that concepts created by mistake don't p
 One SQLite database, through `rusqlite` with SQLite bundled, as OpenCode does on Rune: read from memory, written in the background.
 
 - One table with a row per record: id, type, version, and fields as JSON. Plugin records are in it too, so a new plugin doesn't change the table.
-- Every change is saved right away, with no "Save" button, and each batch is written in full or not at all. A crash can lose the last change but never leaves half of one. If the disk fails, the app says so.
+- Every change is saved right away, with no "Save" button, and each batch is written in full or not at all. A crash can lose the changes still waiting to be written, normally only the last one, but never leaves half of one. If the disk fails, the app says so.
+- Settings, from the trial: a write-ahead log with `synchronous=FULL` and `fullfsync` on, because on macOS a plain `fsync` can lose or reorder writes in a power loss, and an exclusive lock, because without it a disk that disappears can crash the app instead of returning an error. Batches waiting to be written share one transaction, so a queue empties quickly.
+- The document has **one owner at a time**, which the lock enforces: if the window is open, the CLI talks to it and changes show immediately; otherwise the CLI opens the storage directly. No always-on service.
+- `rusqlite` is used without its default features: they bring a dependency whose license `deny.toml` doesn't allow.
 - Undo lasts while the app is open and starts empty after a restart.
 - One backup a day, keeping the last seven.
 - The data folder is `nesso-rune`: the current Nesso already uses `nesso`.
@@ -386,7 +388,6 @@ Tabs, tables, switches, and settings wait for a screen that needs them.
 **Proposal:**
 
 - Agent permissions follow the same model as plugins: record types to read and write, with ready-made levels such as "read" and "read and edit".
-- The document has **one owner at a time**: if the window is open, the CLI talks to it and changes show immediately; otherwise the CLI opens the storage directly. No always-on service.
 - Types, manifest schema, and documentation are generated from a single API definition, so they can't drift apart.
 - Commands for writing a plugin:
 
