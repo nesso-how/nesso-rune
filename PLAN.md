@@ -78,7 +78,7 @@ Something belongs in the core only if plugins that don't know each other must ag
 | Core data | Contents | Why in the core |
 |---|---|---|
 | Concept | id, name, Markdown note | The common language of plugins |
-| Relation | concept → relation type → concept | Same |
+| Relation | concept → concept, with an optional relation type | Same |
 | Relation type | name | Same |
 | Project | name, note, group, pinned | Map, review, and reading must know what you are working on |
 | Membership | project, concept | Says which concepts are in a project |
@@ -101,6 +101,8 @@ All but the last mean something to Nesso; the core keeps plugin records without 
 Every piece of data, from the core or a plugin, has the same shape: `id`, `type`, and a few simple fields. A field is text, number, yes/no, date, or a reference `{"@id": "…"}`. No lists or nested objects: a list becomes several records.
 
 Always write "record type" in full: **relation types**, such as "causes", are content chosen by the person studying. The import brings theirs, and typing a new name in a relation's type field creates one. A type no relation uses is hidden from the list, not deleted: with sync, another device could be creating a relation with it, which would then be lost. Typing its name again brings it back.
+
+A relation's type is optional: a new arrow has no label until it gets a name, and clearing the name removes the type. The current Nesso does this with a hidden default type; the import turns that one into no type.
 
 **References**
 
@@ -258,6 +260,7 @@ An npm package with the manifest in the `nesso` field of `package.json`, as toda
 | curve: how far a relation is bent by hand | `relation`, `source` and `target` (the memberships of its two concepts), `bend` |
 
 - One node per membership, and one curve per relation in each project: those references are their keys.
+- **Shared arrows:** relations of the same type that leave or reach the same concept on the same side share one labeled segment that branches, as today. The map works this out while drawing: nothing is stored, and there is no switch. Clicking the segment selects them all; clicking a branch selects that relation. Relations without a type share a segment without a label, and a relation bent by hand stays on its own.
 - A curve points to memberships, not to the project, so removing a concept from the project removes its curves too, and undo brings them back, without any code for it. The project follows from the memberships.
 
 **Examples of other plugin records**
@@ -289,7 +292,7 @@ A section declares which record type it appears for (`for`) and, if needed, only
 | Selection | App sections | Plugin sections |
 |---|---|---|
 | Concept | name, note, connections, projects | Maps: color and style, only in the map view. Review: next date. Reading: linked excerpts |
-| Relation | type, direction | |
+| Relation | type, concepts it connects, direction, and the other projects it appears in, since changes apply there too | |
 | Excerpt | | Reading: text, source, create concept |
 | Nothing | project name and note | Reading: project sources |
 
@@ -299,7 +302,7 @@ Each "…" menu acts on what it sits next to:
 |---|---|---|
 | Explorer row | that project | rename, pin, move to group, delete, as today |
 | Navbar | the open project | plugin commands only, as today |
-| Top of the right panel | the selected concept | remove from project, delete concept |
+| Top of the right panel | the selected concept or relation | remove from project, delete concept; delete relation |
 
 - A pinned project also appears in its group; when open, only the row in the group is highlighted.
 - The right panel can shrink to 200 px, as today, and every section has to fit. So Maps shows the color as one swatch that opens the presets and a custom color, not as a row of presets.
@@ -313,7 +316,7 @@ A **project is opened**; everything else **is selected**. There is one selection
 - **How:** a click in a view, a search result, a link in the right panel, or a command.
 - **Back to the project:** Esc, a click on empty space, or a click on the project name at the top of the panel, which is needed in views with no empty space, such as the PDF.
 - **Switching view** keeps it; **switching project** clears it.
-- **Several records at once:** the panel shows the count and only the sections that declare they handle more than one, such as color.
+- **Several records at once:** the panel shows the count and only the sections that declare they handle more than one, such as color. Relations of the same type can be renamed and inverted together.
 - Selecting doesn't move the view: "show on map" is a separate command.
 - Text highlighted with the cursor is not a selection: the excerpt is, once created.
 
@@ -454,6 +457,7 @@ To be reviewed during development if it proves unsustainable.
 
 ### Postponed
 
+- **Boxes around grouped concepts** on the map, which the current Nesso draws for nearby concepts sharing a relation.
 - **Ready-made vocabularies**, sets of relation types that come as plugins.
 - **Search inside notes.**
 - **Heavy views:** a large view is recomputed on every change. When a real one slows down, use Rune's `view.Memo`, similar to React's `useMemo`.
