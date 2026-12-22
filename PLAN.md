@@ -330,6 +330,13 @@ A **project is opened**; everything else **is selected**. There is one selection
 - Selecting doesn't move the view: "show on map" is a separate command.
 - Text highlighted with the cursor is not a selection: the excerpt is, once created.
 
+**First launch**
+
+- With no data, the window offers only two choices, new project and import from the current Nesso. The navbar and the right panel appear once there is something to show.
+- A new project opens on its empty map with the cursor in the name field, and reads "Untitled" until it has a name.
+- **Import:** Nesso finds the latest backup by itself and shows its date and contents before importing; another file can be chosen. The dialog says that the current Nesso stays as it is and that later changes there won't arrive. Then the graph opens, with a notification to undo the whole import.
+- **No guided introduction:** one short hint appears on the map when it helps, such as how to add the first concept, or how to connect two once they exist. The current Nesso has a four-step introduction with an example graph; hints are less to build and leave no example to delete.
+
 ### Components
 
 A `crates/ui` crate holds everything that gives Nesso its look. It is not a port of `@nesso-how/ui`: Rune Kit already has buttons, menus, dialogs, fields, tabs, toasts, and split panels. The crate adds:
@@ -470,6 +477,7 @@ To be reviewed during development if it proves unsustainable.
 - **Boxes around grouped concepts** on the map, which the current Nesso draws for nearby concepts sharing a relation.
 - **Ready-made vocabularies**, sets of relation types that come as plugins.
 - **Search inside notes.**
+- **Guided introduction:** only if people get stuck with the hints alone.
 - **Heavy views:** a large view is recomputed on every change. When a real one slows down, use Rune's `view.Memo`, similar to React's `useMemo`.
 - **Review plugin:** what gets reviewed, only concepts or also relations and excerpts.
 - **Reading plugin:** highlighting creates an excerpt, which becomes a concept when you rewrite it in your own words. Agreed direction, to pick up when the plugin is designed. Sources and excerpts open inside the project and don't appear in the Explorer.
