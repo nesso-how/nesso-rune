@@ -322,8 +322,11 @@ A **project is opened**; everything else **is selected**. There is one selection
 - **What:** concepts, relations, and the records a plugin makes selectable, such as an excerpt or a source. Not groups, nor internal records such as nodes and answers.
 - **How:** a click in a view, a search result, a link in the right panel, or a command.
 - **Back to the project:** Esc, a click on empty space, or a click on the project name at the top of the panel, which is needed in views with no empty space, such as the PDF.
-- **Switching view** keeps it; **switching project** clears it.
-- **Several records at once:** the panel shows the count and only the sections that declare they handle more than one, such as color. Relations of the same type can be renamed and inverted together.
+- **Switching view** keeps it; **switching project** clears it, except from the projects listed in the panel, which keep the selected concepts.
+- **Several records at once:** the panel shows the count and only the sections that declare they handle more than one, such as color.
+  - Concepts: their names, where clicking one selects only that one, and their projects, with how many of them each contains. Opening one of those projects keeps selected the concepts it contains. Color and style apply to all of them.
+  - Relations of the same type: renamed and inverted together.
+  - Concepts and relations together: only the counts and the "…" menu to delete them.
 - Selecting doesn't move the view: "show on map" is a separate command.
 - Text highlighted with the cursor is not a selection: the excerpt is, once created.
 
