@@ -59,13 +59,18 @@ fn relation(at: char, source: char, target: char, kind: Option<char>) -> Operati
     }
 }
 
-pub(super) fn apply(document: &mut Document, operations: Vec<Operation>) -> Result<(), Error> {
-    let batch = Batch {
+pub(super) fn batch(operations: Vec<Operation>) -> Batch {
+    Batch {
         author: Author::Person,
         command: "test".into(),
         operations,
-    };
-    document.apply(batch, &Permissions::All)
+    }
+}
+
+pub(super) fn apply(document: &mut Document, operations: Vec<Operation>) -> Result<(), Error> {
+    document
+        .apply(batch(operations), &Permissions::All)
+        .map(drop)
 }
 
 fn refused(document: &mut Document, operations: Vec<Operation>) -> ErrorCode {
@@ -337,6 +342,7 @@ fn permissions_cover_what_operations_name() {
         };
         document
             .apply(batch, &permissions)
+            .map(drop)
             .map_err(|error| error.code)
     };
     for operation in [

@@ -2,7 +2,7 @@
 
 Where we want to go, and why. Current phase: **building milestone 1**.
 
-**Next step:** the host crate, starting with saving to disk.
+**Next step:** commands in the host, with their parameters, result, and undo entry, starting from those the Explorer needs.
 
 How to read it: what is written here is decided, unless it is marked **Proposal**. The mark on a section covers all of it. When something is built, its description moves to [ARCHITECTURE.md](ARCHITECTURE.md), along with the reason when the choice isn't obvious. So this file gets shorter over time; past versions are in Git.
 
@@ -54,7 +54,7 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 
 - **CLI** (2). Plugin commands run without a window, and an agent creates, tests, and fixes a plugin without help.
 - **PDF** (3). Try `reader-rune-view` from `anomalyco/darkline` (MIT or Apache 2.0): a viewer that embeds in Rune, with text selection. It uses a different Rune revision from ours. Succeeds if a saved passage is found again after reopening.
-- **Windows and Linux** (5). On Windows, a program with a window doesn't normally write to the terminal: check whether `nesso` needs a small second executable there. On Linux, check that commands run on a machine without a display.
+- **Windows and Linux** (5). On Windows, a program with a window doesn't normally write to the terminal: check whether `nesso` needs a small second executable there. The storage locks the data folder, and waits until it is on disk, by opening it as a file: Windows normally refuses, so the document probably won't open there until that is changed. On Linux, check that commands run on a machine without a display.
 
 ## 3. Design
 
@@ -67,7 +67,7 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 | Core | What is valid? | records, operations, undo, references, permissions |
 
 - The **core** exists: see `ARCHITECTURE.md`, also for what belongs in it.
-- The **host** is a library that opens the storage, runs plugins and commands, and handles sync. It opens no window, but it links Rune, because the part of `rune-psychoscript` that runs scripts requires it.
+- The **host** is a library that opens the storage, runs plugins and commands, and handles sync. Today it has only the storage: see `ARCHITECTURE.md`. It opens no window, but it links Rune, because the part of `rune-psychoscript` that runs scripts requires it.
 - **One program**, `nesso`, sits on the host. Started without a command it opens the window, with panels, note editor, and PDF; otherwise it is the CLI, MCP included. A separate CLI would be no lighter, since running plugins requires Rune.
 - The backend is not a host: it can't read the data, so it can use neither the core's rules nor plugins.
 
@@ -98,22 +98,15 @@ The interface combines the core's deletions so that concepts created by mistake 
 
 **Saving**
 
-One SQLite database, through `rusqlite` with SQLite bundled, as OpenCode does on Rune: read from memory, written in the background.
+Saving to disk, backups, and restoring them are built in the host: see `ARCHITECTURE.md`. Still to build, each with the part that needs it:
 
-- One table with a row per record: id, type, version, and fields as JSON, where a date is the same whole number of milliseconds as in the core and a reference is `{"@id": "…"}`. Plugin records are in it too, so a new plugin doesn't change the table.
-- A second table with the declaration of each plugin record type: version, fields, and key. It stays when the plugin is uninstalled, because without it the core can't tell what to do with the records left behind. They are there again if the plugin is reinstalled.
-- When a plugin brings a new version of its type, the host converts the records before the core opens them. If that fails, the document must still open: the saved declaration stays valid, the records stay as they were, and only that plugin isn't enabled.
-- The author of a change isn't saved, only kept on its undo step. A lasting history is designed with agents and sync; who made the changes before then won't be known.
-- Every change is saved right away, with no "Save" button, and each batch is written in full or not at all. A crash can lose the changes still waiting to be written, normally only the last one, but never leaves half of one.
-- If a write fails, the app keeps working from memory, and a notice stays until everything is saved. It tries again at every change and with a "Retry" button; closing before then warns that the last changes would be lost.
-- If the document doesn't open, for example because the file is damaged, nothing in it changes: the app says why and offers the latest backup. Restoring is always the person's choice, because it can lose up to a day of work, and it sets the damaged file aside instead of deleting it.
-- Settings, from the trial: a write-ahead log with `synchronous=FULL` and `fullfsync` on, because on macOS a plain `fsync` can lose or reorder writes in a power loss, and an exclusive lock, because without it a disk that disappears can crash the app instead of returning an error. Batches waiting to be written share one transaction, so a queue empties quickly.
-- The document has **one owner at a time**, which the lock enforces: if the window is open, the CLI talks to it and changes show immediately; otherwise the CLI opens the storage directly. No always-on service.
-- `rusqlite` is used without its default features: they bring a dependency whose license `deny.toml` doesn't allow.
-- Undo lasts while the app is open and starts empty after a restart.
-- Writing a note has two levels of undo, as today. While the cursor is in it, undo takes back a bit of text at a time and is the editor's own. Outside, everything written from entering the note to leaving it is one step. The text is still saved as it is written, so the core must let a change join the last undo step.
-- One backup a day, keeping the last seven.
-- The data folder is `nesso-rune`: the current Nesso already uses `nesso`.
+- **When saving fails**, a notice stays in the window until everything is saved, with the reason and a "Retry" button. Closing before then warns that the last changes would be lost. A failed backup is reported too, apart from saving.
+- **When the document doesn't open**, a dialog says why and offers the latest backup, with its date. Restoring is always the person's choice, because it can lose up to a day of work. Next to "Restore", "Start from empty" sets the file aside, if there is one, and creates a new document; the backups stay. Without it, a person with no backup would be stuck. For a document from a newer Nesso, the dialog suggests updating instead.
+- **When a plugin brings a new version of its type**, the host converts the records before the core opens them. If that fails, the document must still open: the saved declaration stays valid, the records stay as they were, and only that plugin isn't enabled.
+- **A lasting history** is designed with agents and sync. Until then the author of a change is only on its undo step, and who made the earlier changes won't be known.
+- **One owner at a time:** if the window is open, the CLI talks to it and changes show immediately; otherwise the CLI opens the storage directly. No always-on service.
+- **Writing a note** has two levels of undo, as today. While the cursor is in it, undo takes back a bit of text at a time and is the editor's own. Outside, everything written from entering the note to leaving it is one step. The text is still saved as it is written, so the core must let a change join the last undo step.
+- **The data folder** is `nesso-rune`: the current Nesso already uses `nesso`.
 
 **What is not data**
 
@@ -232,6 +225,7 @@ An npm package with the manifest in the `nesso` field of `package.json`, as toda
 ```
 
 - TypeScript types are generated from the declared fields, which the core checks.
+- A field is required unless it says `"optional": true`, as in `"color": { "type": "text", "optional": true }` or `{ "ref": "group", "optional": true }`. Its type is `text`, `number`, `boolean`, or `date`. A record type with a key adds `"key": ["membership"]`, the list of the fields that identify a record. Saved declarations have the same form, so one reader is enough.
 - The manifest uses short names for what the plugin owns, and Nesso adds the plugin's id: `answer` becomes `review.answer`. So a plugin can't declare anything in another's name. Everywhere else, names are always full.
 - The id never changes after publishing, because it ends up in saved data. Two plugins with the same id can't be installed together.
 - `read` and `write` list the record types of the core's permissions. A plugin can always write its own types; at first it can only read those of other plugins.
@@ -390,7 +384,7 @@ The server receives **encrypted** data and can't read it. The declarations of pl
 
 ### Compatibility
 
-App, plugin API, record type, and file format versions are independent.
+App, plugin API, record type, and file format versions are independent. One rule links two of them: the file format version also goes up when a record type of Nesso is added or changes, because an older Nesso couldn't read it. So a file from a newer Nesso is recognized before reading it, instead of looking damaged.
 
 Five contracts can't change freely after release, and the other parts rest on them. Before release they can, with one exception: once the trial week of milestone 1 starts, every format change converts the data already written.
 
@@ -424,7 +418,7 @@ Storage, plugins, and sync start as modules of the host and become crates only i
 An image can't show a lost record, and a test can't say whether a view looks right. So:
 
 - **Data, permissions, sync, and migrations:** automated tests.
-- **Rules that must always hold:** property tests with `proptest`, a test-only dependency, as the core has. Still to come: export and import give back the same data; two devices that receive the same changes end up equal.
+- **Rules that must always hold:** property tests with `proptest`, a test-only dependency, as the core and the storage have. Still to come: export and import give back the same data; two devices that receive the same changes end up equal.
 - **Interface:** Rune's `--snap`, `--tree`, and `--script`, inspected by a person or an agent.
 - **Gestures that change data**, such as dragging a concept or cancelling with Esc: a few tests with Rune's `App::headless_runtime`.
 

@@ -1,0 +1,99 @@
+use std::fmt;
+
+/// Why the host couldn't do something. The message says how to fix it, for people and agents.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Error {
+    pub code: ErrorCode,
+    pub message: String,
+}
+
+impl Error {
+    pub(crate) fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+        let message = message.into();
+        Self { code, message }
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Error {}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ErrorCode {
+    /// Something in the file isn't valid; a backup helps.
+    Damaged,
+    /// The disk or the system refused, for example for lack of space or permissions.
+    Disk,
+    InUse,
+    /// The document isn't there, but something of it is, such as its backups.
+    Missing,
+    NewerFormat,
+}
+
+impl ErrorCode {
+    /// The code outside Rust. It never changes, because plugins and agents rely on it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Damaged => "damaged",
+            Self::Disk => "disk",
+            Self::InUse => "in-use",
+            Self::Missing => "missing",
+            Self::NewerFormat => "newer-format",
+        }
+    }
+}
+
+impl From<rusqlite::Error> for Error {
+    fn from(error: rusqlite::Error) -> Self {
+        use rusqlite::ErrorCode as Sqlite;
+        match error.sqlite_error_code() {
+            Some(Sqlite::DatabaseBusy | Sqlite::DatabaseLocked) => in_use(),
+            // `Unknown` is a missing table or column; `None` is a value of the wrong type.
+            None | Some(Sqlite::DatabaseCorrupt | Sqlite::NotADatabase | Sqlite::Unknown) => {
+                damaged(error)
+            }
+            Some(_) => disk(error),
+        }
+    }
+}
+
+impl From<std::io::Error> for Error {
+    fn from(error: std::io::Error) -> Self {
+        disk(error)
+    }
+}
+
+/// A document that the core refuses.
+impl From<nesso_core::Error> for Error {
+    fn from(error: nesso_core::Error) -> Self {
+        damaged(error)
+    }
+}
+
+pub(crate) fn in_use() -> Error {
+    Error::new(
+        ErrorCode::InUse,
+        "The document is already open; close it there, or use that Nesso",
+    )
+}
+
+pub(crate) fn damaged(reason: impl fmt::Display) -> Error {
+    Error::new(
+        ErrorCode::Damaged,
+        format!("The document can't be read ({reason}); restore a backup"),
+    )
+}
+
+pub(crate) fn disk(reason: impl fmt::Display) -> Error {
+    Error::new(
+        ErrorCode::Disk,
+        format!(
+            "The disk can't be read or written ({reason}); check its free space and permissions, \
+             then try again"
+        ),
+    )
+}

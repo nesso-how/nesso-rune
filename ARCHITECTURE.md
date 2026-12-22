@@ -2,7 +2,7 @@
 
 What exists today, and why when the choice isn't obvious. What is still to build is in [PLAN.md](PLAN.md).
 
-The repo has one crate of the new app, the core, and `spike/`, the first trial of Rune, deleted once the new app replaces it.
+The repo has two crates of the new app, the core and the host, and `spike/`, the first trial of Rune, deleted once the new app replaces it.
 
 ## Core
 
@@ -66,6 +66,7 @@ Data changes only through batches of `create`, `update`, and `delete`:
 - Deleting a record that the same batch already took away is not an error: a concept and its relations can be deleted together, in any order.
 - Each batch has an author, person, plugin, or agent, and the name of its command. Both stay on its undo step.
 - A batch that changes nothing leaves no undo step, and a new one drops redo.
+- Applying, undoing, and redoing return the step, which knows the ids of every record it touched, also through references: the host saves those.
 - A count per record type grows with every change, so a view knows when to redraw.
 
 **Permissions** are the record types a caller can read and write, not single changes: whoever can rename a concept can also delete it. A batch is checked against the permissions passed with it, for the records its operations name. What a deletion takes with it through references is always allowed, whatever its type. The same check is available on its own, for reading and for commands.
@@ -75,3 +76,87 @@ Data changes only through batches of `create`, `update`, and `delete`:
 ### Tests
 
 `document/tests.rs` covers each rule. `document/properties.rs` applies random sequences, valid and not, and checks that the document stays valid, that undo and redo restore it exactly, that a rejected batch changes nothing, and that a deletion leaves what a simpler, slower version of the rule would.
+
+## Host
+
+`crates/host` is a library for everything Nesso does without a window. Today it has one module, `storage`, which keeps the document on disk.
+
+### Saving
+
+One SQLite database, through `rusqlite` with SQLite bundled, as OpenCode does on Rune. The document is read once into memory. A change goes to the core first; what it touched is then written by one background thread, in order. So the caller never waits for the disk, except when opening and closing.
+
+- There is no "Save" button. Each batch is written in full or not at all, and those waiting share one transaction, so a queue empties quickly. A crash can lose the changes still waiting, normally only the last one.
+- `Storage::open` receives the folder, the clock, and a function to call when saving starts or stops failing. The host doesn't choose the folder, so tests never touch real data.
+- A document has one owner, through a lock on its folder. SQLite's own lock isn't enough: it belongs to the file, which a restore replaces.
+- `rusqlite` is used without its default features: they bring a dependency whose license `deny.toml` doesn't allow.
+
+Settings, from a trial that killed the process, filled the disk, and pulled it out:
+
+| Setting | Why |
+|---|---|
+| write-ahead log, `synchronous=FULL`, `fullfsync` | on macOS a plain `fsync` can lose or reorder writes in a power loss |
+| exclusive lock | without it a disk that disappears can crash the app instead of returning an error |
+
+### Files
+
+```
+nesso.db                                      the document
+nesso.db-wal                                  SQLite's log, while open or after a crash
+backups/nesso-2026-12-22T091500Z.db           one a day, UTC
+backups/nesso.part                            a copy in progress, never taken for a backup
+nesso-unreadable-2026-12-22T101500Z.db        set aside by a restore, with its -wal
+```
+
+The format version is SQLite's `user_version`, now 1. Two tables:
+
+| Table | Columns |
+|---|---|
+| `records` | `id`, `type`, `version`, `fields` |
+| `record_types`, only those of plugins | `name`, `version`, `fields`, `key` |
+
+All records share a table, so a new plugin doesn't change the format. A declaration stays when its plugin is uninstalled: without it the core can't tell what to do with the records left behind.
+
+`fields` of a record is a JSON object:
+
+| Value | JSON |
+|---|---|
+| text, yes/no | `"Memory"`, `true` |
+| number | `12.5`, or `5.0` when whole |
+| date | `1797930900000`, whole milliseconds since 1970 UTC |
+| reference | `{"@id":"…"}` |
+| an empty optional field | absent, never `null` |
+
+Only the declaration tells a date from a number. `serde_json` needs its `float_roundtrip` option: without it, about 7% of the decimal numbers tried came back slightly different.
+
+A declaration is written as in a plugin's manifest, always in the shortest form:
+
+```json
+{ "x": "number", "membership": { "ref": "membership" }, "color": { "type": "text", "optional": true } }
+```
+
+`key` is a list of names, empty for a type without a key.
+
+### When something goes wrong
+
+- **A write fails:** the document goes on from memory. What is waiting stays in order and is tried again at the next change, or with `retry`. `problems` says why, and the caller is told when that changes. `close` gives the document back if it can't write everything, instead of losing it. After a disk is disconnected, trying again doesn't work even once it is back: the document has to be opened again.
+- **The document doesn't open:** nothing in it changes, not even a log left by a crash, which SQLite would normally move into the file on closing. At most an empty `-wal` appears next to it. Every opening checks the whole file, about 14 ms for 30,000 records, because a damaged index would otherwise show up only when every write fails.
+
+| Error code | Meaning |
+|---|---|
+| `in-use` | open here or in another process |
+| `newer-format` | saved by a newer Nesso |
+| `missing` | `nesso.db` is missing or empty, but its log or backups are there: opening an empty document would look like losing everything |
+| `damaged` | something in the file isn't valid |
+| `disk` | the system refused, for example for permissions: a backup wouldn't help |
+
+### Backups
+
+- One a day, keeping the last seven: after opening, or after the first change of a new day if the app stays open. The day is the UTC one, which needs no time zones.
+- If the document is the same as in the latest backup, no other is made, so the seven are seven different versions. The documents are compared, not the files, which differ also after an undo or a restore. A latest backup that can't be read doesn't count.
+- The copy is made with `VACUUM INTO`, under the name `nesso.part`. It must open as a document and be on disk, file and folder, before the oldest backup is deleted.
+- If a backup fails, saving goes on and `problems` says so. It is tried again with `retry`, at the next opening, or the next day, not at every change: with a full disk that would slow everything down.
+- **Restoring** checks a copy of the backup, sets the document aside, and then puts the copy in its place. The files SQLite keeps next to the document move with it: a log left there would be applied to the restored one. If the computer stops halfway, the document is `missing`, and restoring again works. Nothing set aside is ever deleted.
+
+### Tests
+
+They cover each rule above, with real files in temporary folders. `storage/properties.rs` applies random changes, undo, and redo, and checks that the reopened document is the same. Another test kills a process while it writes, and finds whole batches, in order.

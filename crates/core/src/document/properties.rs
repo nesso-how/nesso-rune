@@ -2,7 +2,7 @@
 //! often meet the same records.
 
 use super::{
-    tests::{apply, id, member, pin, pin_type, text},
+    tests::{apply, batch, id, member, pin, pin_type, text},
     *,
 };
 use proptest::{collection::vec, option, prelude::*, sample::select};
@@ -176,6 +176,10 @@ fn start() -> Document {
     open(&document.records).unwrap()
 }
 
+fn ids(step: &Step) -> BTreeSet<Id> {
+    step.ids().cloned().collect()
+}
+
 /// The rules of a valid document, written without the core's own checks.
 fn assert_valid(document: &Document) {
     let types = types();
@@ -243,32 +247,44 @@ proptest! {
         for action in actions {
             let before = document.records.clone();
             let revisions = document.revisions.clone();
-            match action {
+            let changed = match action {
                 Action::Apply(operations) => {
-                    let result = apply(&mut document, operations);
-                    if result.is_err() {
+                    let batch = batch(operations);
+                    let result = document.apply(batch, &Permissions::All);
+                    let refused = result.is_err();
+                    let changed = result.ok().flatten().map(ids);
+                    if refused {
                         prop_assert_eq!(&document.records, &before);
                     }
                     if document.records != before {
                         past.push(before.clone());
                         future.clear();
                     }
+                    changed
                 }
                 Action::Undo => {
-                    prop_assert_eq!(document.undo().is_some(), !past.is_empty());
+                    let changed = document.undo().map(ids);
+                    prop_assert_eq!(changed.is_some(), !past.is_empty());
                     if let Some(records) = past.pop() {
                         prop_assert_eq!(&document.records, &records);
                         future.push(before.clone());
                     }
+                    changed
                 }
                 Action::Redo => {
-                    prop_assert_eq!(document.redo().is_some(), !future.is_empty());
+                    let changed = document.redo().map(ids);
+                    prop_assert_eq!(changed.is_some(), !future.is_empty());
                     if let Some(records) = future.pop() {
                         prop_assert_eq!(&document.records, &records);
                         past.push(before.clone());
                     }
+                    changed
                 }
-            }
+            };
+            let differs = |id: &&Id| before.get(*id) != document.records.get(*id);
+            let expected: BTreeSet<Id> =
+                before.keys().chain(document.records.keys()).filter(differs).cloned().collect();
+            prop_assert_eq!(changed.unwrap_or_default(), expected);
             prop_assert_eq!(document.undo.len(), past.len());
             prop_assert_eq!(document.redo.len(), future.len());
             assert_valid(&document);

@@ -49,7 +49,7 @@ Dependencies point one way: app → host → core, and app → ui. The ui crate 
 
 ## Compatibility
 
-- App, plugin API, record type, and file format versions are independent. Migrate by format version, never by app version.
+- App, plugin API, record type, and file format versions are independent, except that the file format version also goes up when a Nesso record type changes. Migrate by format version, never by app version.
 - Each owner keeps its migrations in one `migrations.rs`, apart from the current-format parser. Create it with the first migration.
 - Never overwrite data that can't be read; report it. Save a backup before upgrading stored data.
 - A change that plugins can observe bumps the plugin API version in the same change.

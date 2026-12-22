@@ -54,6 +54,13 @@ pub struct Step {
     changes: Changes,
 }
 
+impl Step {
+    /// The records it created, changed, or deleted, also through references.
+    pub fn ids(&self) -> impl Iterator<Item = &Id> {
+        self.changes.keys()
+    }
+}
+
 #[derive(Debug)]
 pub struct Document {
     types: BTreeMap<Name, RecordType>,
@@ -123,6 +130,11 @@ impl Document {
         Ok(())
     }
 
+    /// Whether the records and the declarations are the same, whatever the undo history.
+    pub fn same_data(&self, other: &Self) -> bool {
+        self.types == other.types && self.records == other.records
+    }
+
     pub fn get(&self, id: &str) -> Option<&Arc<Record>> {
         self.records.get(id)
     }
@@ -159,12 +171,17 @@ impl Document {
         self.revisions.get(type_name).copied().unwrap_or_default()
     }
 
-    /// Applies a batch in full, as one undo step, or not at all. References are checked once it is
-    /// complete, so a record can be created before the one it points to.
+    /// Applies a batch in full, as one undo step, or not at all, and returns the step, if anything
+    /// changed. References are checked once it is complete, so a record can be created before the
+    /// one it points to.
     ///
     /// `permissions` cover the records the operations name. What a deletion takes with it through
     /// references is always allowed.
-    pub fn apply(&mut self, batch: Batch, permissions: &Permissions) -> Result<(), Error> {
+    pub fn apply(
+        &mut self,
+        batch: Batch,
+        permissions: &Permissions,
+    ) -> Result<Option<&Step>, Error> {
         let mut changes = Changes::new();
         let result = batch
             .operations
@@ -185,16 +202,17 @@ impl Document {
             }
             changed
         });
-        if !changes.is_empty() {
-            self.count(&changes);
-            self.redo.clear();
-            self.undo.push(Step {
-                author: batch.author,
-                command: batch.command,
-                changes,
-            });
+        if changes.is_empty() {
+            return Ok(None);
         }
-        Ok(())
+        self.count(&changes);
+        self.redo.clear();
+        self.undo.push(Step {
+            author: batch.author,
+            command: batch.command,
+            changes,
+        });
+        Ok(self.undo.last())
     }
 
     /// Takes back the last batch and returns its step, if there was one.
@@ -241,7 +259,8 @@ impl Document {
         Ok(())
     }
 
-    fn record_type(&self, name: &str) -> Result<&RecordType, Error> {
+    /// The declaration of a record type, Nesso's own included.
+    pub fn record_type(&self, name: &str) -> Result<&RecordType, Error> {
         self.types.get(name).ok_or_else(|| {
             Error::new(
                 ErrorCode::UnknownRecordType,
