@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/core", "crates/host", "crates/ui", "spike"]
+members = ["crates/app", "crates/core", "crates/host", "crates/ui", "spike"]
 resolver = "3"
 
 [workspace.lints.rust]

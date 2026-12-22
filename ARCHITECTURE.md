@@ -2,7 +2,7 @@
 
 What exists today, and why when the choice isn't obvious. What is still to build is in [PLAN.md](PLAN.md).
 
-The repo has three crates of the new app, the core, the host, and the components, and `spike/`, the first trial of Rune, deleted once the new app replaces it.
+The repo has four crates of the new app, the core, the host, the components, and the app itself, and `spike/`, the first trial of Rune, deleted once the new app replaces it.
 
 ## Core
 
@@ -142,7 +142,7 @@ Errors have a stable code and say how to fix the problem. Besides the core's: `u
 One SQLite database, through `rusqlite` with SQLite bundled, as OpenCode does on Rune. The document is read once into memory. A change goes to the core first; what it touched is then written by one background thread, in order. So the caller never waits for the disk, except when opening and closing.
 
 - There is no "Save" button. Each batch is written in full or not at all, and those waiting share one transaction, so a queue empties quickly. A crash can lose the changes still waiting, normally only the last one.
-- `Storage::open` receives the folder, the clock, and a function to call when saving starts or stops failing. The host doesn't choose the folder, so tests never touch real data.
+- `Storage::open` receives the folder, the clock, and a function to call when saving starts or stops failing. It never chooses the folder itself, so tests never touch real data.
 - A document has one owner, through a lock on its folder. SQLite's own lock isn't enough: it belongs to the file, which a restore replaces.
 - `rusqlite` is used without its default features: they bring a dependency whose license `deny.toml` doesn't allow.
 
@@ -154,6 +154,8 @@ Settings, from a trial that killed the process, filled the disk, and pulled it o
 | exclusive lock | without it a disk that disappears can crash the app instead of returning an error |
 
 ### Files
+
+The data folder is `nesso-rune`, in `~/Library/Application Support` on macOS and `~/.local/share` elsewhere: the current Nesso already uses `nesso`. `NESSO_DATA` names another one, for example to try something without touching real data. `data_folder` gives the answer to whoever opens the document.
 
 ```
 nesso.db                                      the document
@@ -236,13 +238,38 @@ They cover each rule above, with real files in temporary folders. `storage/prope
 | `choice` | a text field that lists the names matching what is typed, and offers to create a new one. Ours, on Rune Kit's list: its combobox opens from a button and has its own field |
 | `section` | Rune Kit's, with a line above and a detail such as a count |
 | `search` | a dialog with a field and grouped results, on the same list as `choice`. It doesn't use Rune Kit's dialog, which stays centered, so the field would move as results change |
-| `confirmation` | Rune Kit's dialog, with room for a checkbox above its two buttons |
+| `confirmation` | Rune Kit's dialog, with room for a checkbox above its buttons |
 | `toast` | Rune Kit's, on one row with "Undo". The caller decides when it closes |
+| `notice` | Rune Kit's banner, for a problem that stays until it is solved, with one button |
 | `empty_state` | ours |
-| `panel_header` | ours, with one fixed height so the content below never shifts |
+| `panel_header` | ours, with one fixed height so the content below never shifts. `window_header` is the same at the top of the window, in place of the title bar: it moves the window and leaves room for the system's buttons |
 
 **Gallery.** `cargo run -p nesso-ui --example gallery` opens a window with a scene per component in its states, and the Explorer and the right panel on sample data. It is an example, so it is never part of the app. A test checks that every component has a scene. To save one as an image, `--settle` is needed: a tree draws its rows only after it knows its height.
 
 ```sh
 cargo run -p nesso-ui --example gallery -- --scene explorer --settle --snap explorer.png --theme dark --size 308x560
 ```
+
+## App
+
+`crates/app` is the program, `nesso`. Today it is only the window, with the Explorer; the CLI and MCP come later. `NESSO_DATA=/some/folder cargo run -p nesso-app` opens it on another document.
+
+- **The document** has four phases, `Opening`, `Open`, `NotOpen`, and `Closing`, with one transition function, `step`. Opening and closing run off the UI thread. They need no `Attempt`: each happens once at a time, so no answer can be taken for another.
+- **Changes** all go through one function, which runs a host command as the person and then redraws the Explorer from the document. If the command is refused, a notice says why until it is dismissed.
+- **When saving fails**, a notice stays until everything is saved, with the reason and "Retry". A failed backup has its own.
+- **Closing** first keeps the name being written, then waits for the disk. If something can't be saved, the document stays open and the window asks whether to close anyway. While it is still opening there is nothing to lose, so it quits at once. When the system is logging out or shutting down the window blocks until it is saved, because asking to wait would cancel the logout.
+- **When the document doesn't open**, for example because another window has it, the window says why and only lets the person quit.
+- **Undo and redo** get only the keys that the focused control didn't take, so a text field keeps its own undo.
+
+**Title bar.** The headers of the Explorer and of the center take its place, as tall as it is, so the content reaches the top. Rune says how much of the row the system's buttons take: nothing in full screen, or where Linux keeps its own title bar. Notices are in the center, below its header, so they never cover those buttons.
+
+**Explorer.** Two levels, group → project: no nested folders and no files. Pinned projects come first, then the groups, then the projects without one, each by name. A pinned project also appears in its group; when open, only the row in the group is highlighted. "New group" and "New project" are icons at the right of its header, and create the record at once, with the cursor in its name; until it has one it reads "Untitled". The menu of a row can rename, pin, move to a group, and delete, as in the current Nesso. Deleting a project also deletes the concepts found only there, with a checkbox to keep them: concepts created by mistake would otherwise pile up in the graph.
+
+With no projects and no concepts, the center asks "What are you studying?" and offers "New project".
+
+| Rule | Checked by |
+|---|---|
+| The app takes controls only from `crates/ui` | the compiler: the app doesn't declare `rune-kit` |
+| Colors come only from the theme, and the app doesn't build its own controls | `clippy.toml` in `crates/app` forbids building colors, making a box clickable, and styling its hover and press |
+
+**Scenes and tests.** Each scene brings its own made-up document in a temporary folder, so `--scene` never opens the real one: `cargo run -p nesso-app -- --scene explorer`. The tests press keys and click in the same scenes, without a window.

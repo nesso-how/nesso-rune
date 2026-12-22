@@ -12,8 +12,8 @@ use crate::{Error, ErrorCode};
 use database::Change;
 use nesso_core::{Batch, Document, Name, Permissions, RecordType, Step};
 use std::{
-    fs, io,
-    path::Path,
+    env, fs, io,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         mpsc::{Sender, channel},
@@ -21,6 +21,24 @@ use std::{
     thread::{self, JoinHandle},
 };
 use writer::{LOCK, Message, Writer};
+
+/// Where the document is, unless `NESSO_DATA` names another folder.
+pub fn data_folder() -> Result<PathBuf, Error> {
+    if let Some(folder) = env::var_os("NESSO_DATA").filter(|folder| !folder.is_empty()) {
+        return Ok(folder.into());
+    }
+    let home = env::home_dir().ok_or_else(|| {
+        let message = "There is no home folder to keep the document in; set NESSO_DATA to a folder";
+        Error::new(ErrorCode::Disk, message)
+    })?;
+    let data = if cfg!(target_os = "macos") {
+        "Library/Application Support"
+    } else {
+        ".local/share"
+    };
+    // The current Nesso already uses `nesso`.
+    Ok(home.join(data).join("nesso-rune"))
+}
 
 /// An open document, which nobody else can open. Changes are made in memory first, so only
 /// opening and closing wait for the disk.

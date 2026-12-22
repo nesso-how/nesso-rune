@@ -4,6 +4,7 @@ use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::checkbox::Checkbox;
 use nesso_ui::components::confirmation::confirmation;
 use nesso_ui::components::empty_state::empty_state;
+use nesso_ui::components::notice::notice;
 use nesso_ui::components::search::{Fold, ResultGroup, Search, SearchResult, open, search};
 use nesso_ui::components::toast::{toast, toasts};
 use nesso_ui::{Theme, icons};
@@ -86,14 +87,15 @@ pub fn confirm(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>) -> El
             .build(theme)
     };
     let concepts = Checkbox::new(g.checked)
-        .label("Also delete the 3 concepts that aren't in other projects")
+        .label("Keep the 3 concepts that are only in this project")
         .wrap()
         .on_toggle(|g: &mut Gallery| g.checked = !g.checked)
         .build(theme);
     confirmation(
         "delete",
         "Delete “Biology”?",
-        "Its map and the positions on it are deleted. You can undo this.",
+        "Concepts that are only in this project are deleted too, with their relations. The others \
+         stay in the graph. You can undo this.",
         Some(concepts),
         [
             button("Cancel", ButtonVariant::Outline),
@@ -124,13 +126,25 @@ fn open_message(theme: &'static Theme, label: &str) -> El {
     row().child(button.build(theme).key("open-message"))
 }
 
+pub fn problem(_: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
+    let reason = "The disk is full; free some space, then try again";
+    let retry = Button::new("Retry").variant(ButtonVariant::Outline);
+    notice(
+        theme,
+        "save",
+        "The last changes aren't saved",
+        reason,
+        retry,
+    )
+}
+
 pub fn empty(_: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
     let action = Button::new("New project")
         .variant(ButtonVariant::Submit)
         .icon(&icons::PLUS)
         .build(theme);
     let detail = "A project holds the concepts of one subject and how they connect.";
-    empty_state(theme, "No projects yet", detail, Some(action))
+    empty_state(theme, "What are you studying?", detail, Some(action))
 }
 
 pub fn checkboxes(g: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {

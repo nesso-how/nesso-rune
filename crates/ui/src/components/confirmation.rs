@@ -8,7 +8,7 @@ pub fn confirmation(
     title: &str,
     description: &str,
     extra: Option<El>,
-    buttons: [El; 2],
+    buttons: impl IntoIterator<Item = El>,
 ) -> Dialog {
     let buttons = row().w_full().gap(8.0).justify_end().children(buttons);
     Dialog::alert(key, title)
