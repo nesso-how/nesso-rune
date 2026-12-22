@@ -438,3 +438,10 @@ Prefer configuration of existing tools over scripts of our own.
 - Plugin record types are public contracts: an incompatible change breaks whoever uses them.
 - A plugin can still freeze the window: PsychoScript can't stop one slow regular expression, and stops some built-in functions late. Accepted while all plugins are ours; to solve before others install theirs. A thread of its own isn't enough, because views run on the window's.
 - Nesso's current plugins (React) must be rewritten.
+
+### Reported upstream
+
+Checked at every Rune update. A line goes away once its fix is in use here.
+
+- [psychoscript#320](https://github.com/anomalyco/psychoscript/issues/320): a slow regular expression can't be stopped, and built-in functions stop late. Until then a plugin can freeze the window (see "Risks").
+- [rune#11659](https://github.com/anomalyco/rune/issues/11659): the rename field of `Tree` has an accessible name in English only. Once fixed, pass it the translated text.
