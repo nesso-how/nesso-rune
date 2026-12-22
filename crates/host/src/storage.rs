@@ -95,14 +95,14 @@ impl Storage {
         Ok(())
     }
 
-    /// Whether there was something to undo.
-    pub fn undo(&mut self) -> bool {
+    /// Whether there was something to undo. From outside it is a command, which checks the author.
+    pub(crate) fn undo(&mut self) -> bool {
         let changes = ids(self.document.undo());
         self.write(changes)
     }
 
     /// Whether there was something to redo.
-    pub fn redo(&mut self) -> bool {
+    pub(crate) fn redo(&mut self) -> bool {
         let changes = ids(self.document.redo());
         self.write(changes)
     }
@@ -167,4 +167,4 @@ fn ids(step: Option<&Step>) -> Vec<nesso_core::Id> {
 #[cfg(test)]
 mod properties;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

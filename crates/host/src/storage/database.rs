@@ -112,14 +112,14 @@ pub fn read(db: &Connection) -> Result<Document, Error> {
     }
 
     // Knows every declaration, Nesso's own included, before there are records.
-    let declarations = Document::open(types.clone(), [])?;
+    let declarations = Document::open(types.clone(), []).map_err(damaged)?;
     let mut records = Vec::new();
     let mut query = db.prepare("SELECT id, type, version, fields FROM records")?;
     let mut rows = query.query([])?;
     while let Some(row) = rows.next()? {
         let id: Id = text(row, 0)?.into();
         let type_name: Name = text(row, 1)?.into();
-        let declared = declarations.record_type(&type_name)?;
+        let declared = declarations.record_type(&type_name).map_err(damaged)?;
         let fields = json::read_fields(text(row, 3)?, declared)
             .map_err(|error| damaged(format!("record {id:?}: {error}")))?;
         records.push(Record {
@@ -129,7 +129,7 @@ pub fn read(db: &Connection) -> Result<Document, Error> {
             fields,
         });
     }
-    Ok(Document::open(types, records)?)
+    Document::open(types, records).map_err(damaged)
 }
 
 fn text<'a>(row: &'a rusqlite::Row, column: usize) -> Result<&'a str, Error> {

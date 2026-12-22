@@ -2,7 +2,7 @@
 
 Where we want to go, and why. Current phase: **building milestone 1**.
 
-**Next step:** commands in the host, with their parameters, result, and undo entry, starting from those the Explorer needs.
+**Next step:** the remaining components in `crates/ui`: right panel, search, and messages.
 
 How to read it: what is written here is decided, unless it is marked **Proposal**. The mark on a section covers all of it. When something is built, its description moves to [ARCHITECTURE.md](ARCHITECTURE.md), along with the reason when the choice isn't obvious. So this file gets shorter over time; past versions are in Git.
 
@@ -54,7 +54,7 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 
 - **CLI** (2). Plugin commands run without a window, and an agent creates, tests, and fixes a plugin without help.
 - **PDF** (3). Try `reader-rune-view` from `anomalyco/darkline` (MIT or Apache 2.0): a viewer that embeds in Rune, with text selection. It uses a different Rune revision from ours. Succeeds if a saved passage is found again after reopening.
-- **Windows and Linux** (5). On Windows, a program with a window doesn't normally write to the terminal: check whether `nesso` needs a small second executable there. The storage locks the data folder, and waits until it is on disk, by opening it as a file: Windows normally refuses, so the document probably won't open there until that is changed. On Linux, check that commands run on a machine without a display.
+- **Windows and Linux** (5). On Windows, a program with a window doesn't normally write to the terminal: check whether `nesso` needs a small second executable there. The storage locks the data folder, and waits until it is on disk, by opening it as a file: Windows normally refuses, so the document probably won't open there until that is changed. New ids also rest on weaker random sources there: check whether they are enough. On Linux, check that commands run on a machine without a display.
 
 ## 3. Design
 
@@ -67,7 +67,7 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 | Core | What is valid? | records, operations, undo, references, permissions |
 
 - The **core** exists: see `ARCHITECTURE.md`, also for what belongs in it.
-- The **host** is a library that opens the storage, runs plugins and commands, and handles sync. Today it has only the storage: see `ARCHITECTURE.md`. It opens no window, but it links Rune, because the part of `rune-psychoscript` that runs scripts requires it.
+- The **host** is a library that opens the storage, runs plugins and commands, and handles sync. Today it has the storage and the first commands: see `ARCHITECTURE.md`. It opens no window, but it links Rune, because the part of `rune-psychoscript` that runs scripts requires it.
 - **One program**, `nesso`, sits on the host. Started without a command it opens the window, with panels, note editor, and PDF; otherwise it is the CLI, MCP included. A separate CLI would be no lighter, since running plugins requires Rune.
 - The backend is not a host: it can't read the data, so it can use neither the core's rules nor plugins.
 
@@ -84,7 +84,7 @@ The record types, references, keys, and rules of the core are in `ARCHITECTURE.m
 
 **Relation types**
 
-Always write "record type" in full: **relation types**, such as "causes", are content chosen by the person studying. The import brings theirs, and typing a new name in a relation's type field creates one. A type no relation uses is hidden from the list, not deleted: with sync, another device could be creating a relation with it, which would then be lost. Typing its name again brings it back. Deleting a type is still a valid operation, for example for an agent. How to merge two identical relations created on separate devices is decided with sync.
+Always write "record type" in full: **relation types**, such as "causes", are content chosen by the person studying. The import brings theirs, and typing a new name in a relation's type field creates one. A type no relation uses is hidden from the list, not deleted: with sync, another device could be creating a relation with it, which would then be lost. Typing its name again brings it back. No command renames or deletes a type, so retyping its name with a different case doesn't fix it: the existing one is reused, as in the current Nesso. How to merge two identical relations created on separate devices is decided with sync.
 
 A relation's type is optional: a new arrow has no label until it gets a name, and clearing the name removes the type. The current Nesso does this with a hidden default type; the import turns that one into no type.
 
@@ -92,9 +92,9 @@ A relation's type is optional: a new arrow has no label until it gets a name, an
 
 The interface combines the core's deletions so that concepts created by mistake don't pile up in the graph:
 
-- **Delete key in a project**, as today: a concept that is also in another project only leaves this one; a concept that is nowhere else is deleted.
+- **Delete key in a project**, as today: a concept that is also in another project only leaves this one; a concept that is nowhere else is deleted. The window passes `delete-orphans`.
 - **"…" menu of a concept**: "Remove from project" always keeps it in the graph. "Delete concept" deletes it everywhere, and asks first if it is in other projects.
-- **Deleting a project**, as today: the dialog says that concepts found only there go too, with a checkbox to keep them.
+- **Deleting a project**, as today: the dialog says that concepts found only there go too, with a checkbox to keep them. The window passes `delete-orphans`, and the checkbox turns it off.
 
 **Saving**
 
@@ -131,20 +131,13 @@ nesso.apply([
 
 Everything a person can do in the app is also a command, so it works the same from the interface, the CLI, and MCP.
 
-Core and plugin commands have the same shape:
+Those for projects, groups, concepts, relations, undo, and redo are built in the host: see `ARCHITECTURE.md`. Still to build:
 
-- An id that starts with its owner, such as `concept.create` or `review.due`, and a readable name.
-- Declared parameters, with the same types as record fields.
-- A JSON result, or an error that says how to fix the problem.
-- One undo entry with the command's name, even if it makes many changes or runs other commands. Today the core makes one entry per batch.
+- **Commands of plugins**, with the same shape: an id that starts with its owner, such as `review.due`, a readable name, declared parameters with the same types as record fields, numbers and dates included, and a JSON result or an error.
+- **Several changes as one undo step.** A command that runs others passes in full or not at all: if one of them fails, the document goes back to how it was. Built when plugins or the note editor need it, and before multiple selection on the map, because deleting several concepts and relations together is one step. Creating a concept already related to another one also comes with the map, which has to save its position in the same step.
+- **A command that needs the window**, such as selecting a concept or opening a note, declares it and returns a clear error without one. All others work without a window.
 
-Rules:
-
-- Few general commands instead of many specific ones: `create`, `update`, and `delete` for projects, groups, concepts, and relations, such as `project.update` to rename, pin, or move a project. Then come adding a concept to a project, removing it, undo, and redo. This is less code and less for an agent to learn; the cost is that undo says "update project", not "rename project". The interface still shows "Rename" and "Pin".
-- A command passes in full or not at all: if one of its changes fails, or a command it runs, the document goes back to how it was.
-- A command never asks for confirmation; the interface does, before running it. An agent with the permission can delete without confirming, and undo covers mistakes. Which permissions agents get is decided in milestone 2.
-- A command that needs the window, such as selecting a concept or opening a note, declares it and returns a clear error without one. All others work without a window.
-- Continuous gestures aren't commands: dragging a node runs one command, on release.
+Continuous gestures aren't commands: dragging a node runs one command, on release. The interface shows "Rename" and "Pin", though both run `project.update`. Which permissions agents get is decided in milestone 2.
 
 ### Plugins
 
