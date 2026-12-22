@@ -2,7 +2,7 @@
 
 This repo is a redesign of [Nesso](https://github.com/nesso-how/nesso), the desktop app for learning with a personal knowledge graph, rewritten in Rust on [Rune](https://github.com/anomalyco/rune).
 
-It is an experiment in the planning phase: there is nothing to install yet. To use Nesso, get the [current app](https://github.com/nesso-how/nesso).
+It is an experiment: we are building the first milestone, and there is nothing to install yet. To use Nesso, get the [current app](https://github.com/nesso-how/nesso).
 
 ## What changes
 
