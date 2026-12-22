@@ -17,29 +17,33 @@ pub fn write_fields(fields: &Fields) -> String {
     Json::Object(fields.collect()).to_string()
 }
 
-/// Only a date needs its declaration, since in JSON it looks like a number. The core checks the
-/// rest.
 pub fn read_fields(json: &str, declared: &RecordType) -> Result<Fields, String> {
     let read = |(name, json): (String, Json)| {
-        let is_date = || {
-            let field = declared.fields.get(name.as_str());
-            field.is_some_and(|field| field.kind == FieldKind::Date)
-        };
-        let value = match &json {
-            Json::String(text) => Some(Value::Text(text.as_str().into())),
-            Json::Bool(value) => Some(Value::Bool(*value)),
-            Json::Number(date) if is_date() => date.as_i64().map(Value::Date),
-            Json::Number(number) => number.as_f64().map(Value::Number),
-            Json::Object(object) if object.len() == 1 => object
-                .get("@id")
-                .and_then(Json::as_str)
-                .map(|id| Value::Ref(id.into())),
-            _ => None,
-        };
-        let value = value.ok_or_else(|| format!("{name} can't be {json}"))?;
+        let value = read_value(&name, &json, declared)?;
         Ok((name.into(), value))
     };
     object(json)?.into_iter().map(read).collect()
+}
+
+/// Only a date needs its declaration, since in JSON it looks like a number. The core checks the
+/// rest.
+pub fn read_value(name: &str, json: &Json, declared: &RecordType) -> Result<Value, String> {
+    let is_date = || {
+        let field = declared.fields.get(name);
+        field.is_some_and(|field| field.kind == FieldKind::Date)
+    };
+    let value = match json {
+        Json::String(text) => Some(Value::Text(text.as_str().into())),
+        Json::Bool(value) => Some(Value::Bool(*value)),
+        Json::Number(date) if is_date() => date.as_i64().map(Value::Date),
+        Json::Number(number) => number.as_f64().map(Value::Number),
+        Json::Object(object) if object.len() == 1 => object
+            .get("@id")
+            .and_then(Json::as_str)
+            .map(|id| Value::Ref(id.into())),
+        _ => None,
+    };
+    value.ok_or_else(|| format!("{name} can't be {json}"))
 }
 
 /// The fields and the key of a declaration, in the shortest form.
@@ -81,7 +85,7 @@ pub fn read_declaration(version: u32, fields: &str, key: &str) -> Result<RecordT
 }
 
 /// `"number"`, `{ "type": "number", "optional": true }`, or `{ "ref": "concept" }`.
-fn read_field(json: &Json) -> Option<Field> {
+pub fn read_field(json: &Json) -> Option<Field> {
     let kind = |name: &str| match name {
         "text" => Some(FieldKind::Text),
         "number" => Some(FieldKind::Number),

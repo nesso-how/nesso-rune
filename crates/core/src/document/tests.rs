@@ -307,7 +307,10 @@ fn a_transaction_is_one_step_or_nothing() {
     let revision = document.revision("concept");
     let rename = |name| vec![update(id('a'), [("name", Some(text(name)))])];
     let mut run = |change: &dyn Fn(&mut Transaction) -> Result<(), Error>| {
-        let result = document.transaction(Author::Person, "test".into(), change);
+        let result = document.transaction(Author::Person, "test".into(), |mut transaction| {
+            let result = change(&mut transaction);
+            (transaction, result)
+        });
         let step =
             result.map(|((), step)| step.map(|step| step.ids().cloned().collect::<Vec<_>>()));
         let revision = document.revision("concept");

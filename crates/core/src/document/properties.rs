@@ -267,7 +267,7 @@ proptest! {
                     changed
                 }
                 Action::Transaction(batches, fails) => {
-                    let result = document.transaction(Author::Person, "test".into(), |transaction| {
+                    let result = document.transaction(Author::Person, "test".into(), |mut transaction| {
                         for operations in batches {
                             let before = transaction.document().records.clone();
                             if transaction.apply(operations, &Permissions::All).is_err() {
@@ -275,7 +275,7 @@ proptest! {
                             }
                             assert_valid(transaction.document());
                         }
-                        if fails { Err(()) } else { Ok(()) }
+                        (transaction, if fails { Err(()) } else { Ok(()) })
                     });
                     let changed = result.ok().and_then(|((), step)| step.map(ids));
                     if fails {

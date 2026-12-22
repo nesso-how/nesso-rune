@@ -343,10 +343,11 @@ fn a_transaction_is_written_only_when_complete() {
         queue.send(Message::Do(Box::new(read))).unwrap();
         found.recv().unwrap()
     };
-    let change = |transaction: &mut Transaction| {
-        transaction.apply(vec![concept(id('a'), "first")], &Permissions::All)?;
+    let change = |mut transaction: Transaction| {
+        let first = transaction.apply(vec![concept(id('a'), "first")], &Permissions::All);
         assert!(on_disk().is_empty());
-        transaction.apply(vec![concept(id('b'), "second")], &Permissions::All)
+        let second = transaction.apply(vec![concept(id('b'), "second")], &Permissions::All);
+        (transaction, first.and(second))
     };
     storage
         .change(Author::Person, "test".into(), change)

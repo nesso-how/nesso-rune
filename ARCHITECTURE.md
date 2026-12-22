@@ -80,11 +80,11 @@ Data changes only through batches of `create`, `update`, and `delete`:
 
 ## Host
 
-`crates/host` is a library for everything Nesso does without a window. Today it has four modules: `commands`, `order`, which sorts groups and projects, `storage`, which keeps the document on disk, and `import`, which reads backups of the previous Nesso.
+`crates/host` is a library for everything Nesso does without a window. Today it has five modules: `commands`, `order`, which sorts groups and projects, `plugins`, which runs their code, `storage`, which keeps the document on disk, and `import`, which reads backups of the previous Nesso.
 
 ### Commands
 
-Everything a person can do to a document, except importing (see below), goes through `Storage::run`, or `Storage::transaction` for several at once, whoever asks: it takes a command's id, its parameters as JSON, and the caller, that is author and permissions. `commands()` lists them all with their readable names and parameters. `?` marks an optional parameter:
+Everything a person can do to a document with Nesso's own commands goes through `Storage::run`, or `Storage::transaction` for several at once, whoever asks. Importing and the commands of plugins have their own way in (see below). `Storage::run` takes a command's id, its parameters as JSON, and the caller, that is author and permissions. `commands()` lists them all with their readable names and parameters. `?` marks an optional parameter:
 
 | Command | Parameters | Result |
 |---|---|---|
@@ -120,6 +120,86 @@ Everything a person can do to a document, except importing (see below), goes thr
 - **Undo and redo:** a person can do it to any change; an agent or a plugin only to its own, so it can't take back by mistake what a person has just done. Permissions wouldn't be enough: deleting a concept also takes records of plugins the agent can't write, and it couldn't undo that. In the result, `author` is `"person"`, `{ "agent": name }`, or `{ "plugin": name }`.
 
 Errors have a stable code and say how to fix the problem. Besides the core's: `unknown-command`, `invalid-parameter`, and `not-your-change`.
+
+### Plugins
+
+`Plugins` holds the plugins that are enabled. `Plugins::enable` takes the files of one, reads its manifest, starts its code, and declares its record types. `Plugins::commands` and `Plugins::run` then cover Nesso's commands and theirs. Nothing in the app uses them yet, and plugins can't draw yet.
+
+It is apart from `Storage` because a script stays on the thread that started it, while a document is opened and closed on another.
+
+**The manifest** is the `nesso` field of `package.json`, so it can be read without running code:
+
+```json
+{
+  "name": "nesso-plugin-review",
+  "nesso": {
+    "id": "review",
+    "api": "0.1",
+    "types": {
+      "answer": {
+        "version": 1,
+        "fields": {
+          "concept": { "ref": "concept" },
+          "at": "date",
+          "rating": "number",
+          "comment": { "type": "text", "optional": true }
+        }
+      }
+    },
+    "read": ["concept"],
+    "write": [],
+    "commands": {
+      "rate": {
+        "label": "Rate a concept",
+        "params": { "concept": { "ref": "concept" }, "at": "date", "rating": "number" }
+      }
+    }
+  }
+}
+```
+
+- Only `id` and `api` are required. Anything unknown is refused, so a typing mistake isn't silently ignored.
+- A field is `text`, `number`, `boolean`, `date`, or a reference, and required unless it says `"optional": true`. An optional reference is `{ "ref": "group", "optional": true }`. A record type with a key adds `"key": ["membership"]`.
+- What the plugin declares has a short name, to which Nesso adds the plugin's id: `answer` becomes `review.answer`. So a plugin can't declare anything in another's name. Everywhere else names are full, even for its own types.
+- The id can't be the first part of one of Nesso's commands, such as `project`, nor that of a plugin already enabled.
+- `read` and `write` list record types of Nesso; `write` includes reading. A plugin can always read and write its own types, and can't reach those of others.
+
+**The code** starts from `init.js`, and exports a function for each command, with the same name:
+
+```js
+const nesso = require("nesso");
+
+module.exports = {
+  commands: {
+    rate: ({ concept, at, rating }) => {
+      const id = crypto.randomUUID();
+      const fields = { concept: { "@id": concept }, at, rating };
+      nesso.apply([{ create: "review.answer", id, fields }]);
+      return { id };
+    },
+  },
+};
+```
+
+| Function | What it does |
+|---|---|
+| `get(id)` | gives a record as `{ id, type, fields }`, or `null` |
+| `list(type, filter)` | gives those of a type, by id; the filter, optional, is the fields they must have |
+| `apply(operations)` | makes a batch of `{ create: type, id, fields }`, `{ update: id, fields }`, and `{ delete: id }` |
+| `run(command, params)` | runs a command of Nesso and gives its result; undo and redo are refused, because they can't be part of another change |
+
+- Values are written as in the document on disk (see "Files"): a date is a number, a reference is `{ "@id": id }`. In an update, `null` clears a field. In the parameters of a command a reference is a plain id, as in Nesso's commands. `NaN` and infinity are refused.
+- A type with a key needs no `id` in `create`; any other does.
+- The functions work only while one of the plugin's commands runs, so every change belongs to a command. A command can't be async, and fails if code it left for later calls them after it returned.
+- A command is one undo step, and sees its own changes. **If one of its `apply` or `run` fails, the whole command fails and changes nothing, even if the code catches the error**: otherwise it could go on believing that something was done. `get` and `list` change nothing, so catching their errors is fine.
+- An error thrown by these functions has a `code` and a `message`. A command that throws an error of its own fails with `plugin-failed`.
+- The author of the changes is the plugin, also when a person starts the command, and only the plugin's permissions count. That is why, for now, only a person can run these commands: an agent could otherwise do what only the plugin may.
+
+**The sandbox** is PsychoScript, through `rune-psychoscript`, which will also draw the views. A plugin reaches no files, network, or processes. It can use 64 MB, and 250 ms at a time; past either limit its command fails and it starts again, losing its variables. Otherwise it starts once and keeps them. The crate brings about 130 others, most of Rune, though the host opens no window.
+
+**When a plugin can't be enabled**, the error says what to fix, and the document stays open with the plugin's records as they were. This also happens when a declaration changes and there are records of the old one: converting them isn't built yet.
+
+Error codes: `invalid-plugin` for the manifest and the code, and `plugin-failed` for a command.
 
 ### Importing from the previous Nesso
 

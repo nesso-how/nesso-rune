@@ -2,7 +2,7 @@
 
 mod backup;
 mod database;
-mod json;
+pub(crate) mod json;
 mod writer;
 
 pub use backup::{Backup, backups, restore};
@@ -118,7 +118,7 @@ impl Storage {
         &mut self,
         author: Author,
         command: Name,
-        change: impl FnOnce(&mut Transaction) -> Result<T, E>,
+        change: impl FnOnce(Transaction) -> (Transaction, Result<T, E>),
     ) -> Result<T, E> {
         let (value, step) = self.document.transaction(author, command, change)?;
         let changes = ids(step);
