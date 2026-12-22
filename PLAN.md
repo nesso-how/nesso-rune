@@ -137,6 +137,7 @@ One SQLite database, through `rusqlite` with SQLite bundled, as OpenCode does on
 - The document has **one owner at a time**, which the lock enforces: if the window is open, the CLI talks to it and changes show immediately; otherwise the CLI opens the storage directly. No always-on service.
 - `rusqlite` is used without its default features: they bring a dependency whose license `deny.toml` doesn't allow.
 - Undo lasts while the app is open and starts empty after a restart.
+- Writing a note has two levels of undo, as today. While the cursor is in it, undo takes back a bit of text at a time and is the editor's own. Outside, everything written from entering the note to leaving it is one step. The text is still saved as it is written, so the core must let a change join the last undo step.
 - One backup a day, keeping the last seven.
 - The data folder is `nesso-rune`: the current Nesso already uses `nesso`.
 
