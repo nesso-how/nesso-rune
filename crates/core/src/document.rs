@@ -94,9 +94,10 @@ impl Document {
         }
         for record in records {
             let id = record.id.clone();
-            document.load(record).map_err(|error| {
+            document.check_new(&record).map_err(|error| {
                 Error::new(error.code, format!("Record {id:?}: {}", error.message))
             })?;
+            document.set(&id, Some(record.into()));
         }
         document.check_links(document.records.values())?;
         Ok(document)
@@ -241,14 +242,14 @@ impl Document {
         self.undo.last()
     }
 
-    /// Adds a saved record, before the references are checked.
-    fn load(&mut self, record: Record) -> Result<(), Error> {
+    /// Checks a record to add, saved or new, except for what depends on other records.
+    fn check_new(&self, record: &Record) -> Result<(), Error> {
         let Record {
             id,
             type_name,
             version,
             fields,
-        } = &record;
+        } = record;
         let declared = self.record_type(type_name)?;
         if *version != declared.version {
             return Err(Error::new(
@@ -263,9 +264,11 @@ impl Document {
         declared.check_fields(type_name, fields)?;
         declared.check_id(type_name, id, fields)?;
         if self.records.contains_key(id) {
-            return Err(already_exists(type_name, id));
+            return Err(Error::new(
+                ErrorCode::AlreadyExists,
+                format!("{type_name} {id} already exists; use it as it is, or update it"),
+            ));
         }
-        self.set(&id.clone(), Some(record.into()));
         Ok(())
     }
 
@@ -293,20 +296,16 @@ impl Document {
             } => {
                 permissions.check_write(&type_name)?;
                 let declared = self.record_type(&type_name)?;
-                declared.check_fields(&type_name, &fields)?;
                 let id = id
                     .or_else(|| declared.key_id(&type_name, &fields))
                     .unwrap_or_default();
-                declared.check_id(&type_name, &id, &fields)?;
-                if self.records.contains_key(&id) {
-                    return Err(already_exists(&type_name, &id));
-                }
                 let record = Record {
                     id: id.clone(),
                     version: declared.version,
                     type_name,
                     fields,
                 };
+                self.check_new(&record)?;
                 self.change(id, Some(record), changes);
             }
             Operation::Update { id, fields } => {
@@ -484,13 +483,6 @@ fn unlink(index: &mut BTreeMap<Arc<str>, BTreeSet<Id>>, key: &str, id: &Id) {
             index.remove(key);
         }
     }
-}
-
-fn already_exists(type_name: &str, id: &str) -> Error {
-    Error::new(
-        ErrorCode::AlreadyExists,
-        format!("{type_name} {id} already exists; use it as it is, or update it"),
-    )
 }
 
 /// The record types that mean something to Nesso. Any change to them needs a new version.

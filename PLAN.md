@@ -66,8 +66,8 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 | Host | Where is it saved, who connects? | storage, network, commands, plugin runtime, sync |
 | Core | What is valid? | records, operations, undo, references, permissions |
 
-- The **core** exists: see `ARCHITECTURE.md`, also for what belongs in it.
-- The **host** is a library that opens the storage, runs plugins and commands, and handles sync. Today it has the storage and the first commands: see `ARCHITECTURE.md`. It opens no window, but it links Rune, because the part of `rune-psychoscript` that runs scripts requires it.
+- The core, and the storage and first commands of the host, are built: see `ARCHITECTURE.md`.
+- The **host** opens no window, but it links Rune, because the part of `rune-psychoscript` that runs scripts requires it.
 - **One program**, `nesso`, sits on the host. Started without a command it opens the window, with panels, note editor, and PDF; otherwise it is the CLI, MCP included. A separate CLI would be no lighter, since running plugins requires Rune.
 - The backend is not a host: it can't read the data, so it can use neither the core's rules nor plugins.
 
@@ -84,9 +84,9 @@ The record types, references, keys, and rules of the core are in `ARCHITECTURE.m
 
 **Relation types**
 
-Always write "record type" in full: **relation types**, such as "causes", are content chosen by the person studying. The import brings theirs, and typing a new name in a relation's type field creates one. A type no relation uses is hidden from the list, not deleted: with sync, another device could be creating a relation with it, which would then be lost. Typing its name again brings it back. No command renames or deletes a type, so retyping its name with a different case doesn't fix it: the existing one is reused, as in the current Nesso. How to merge two identical relations created on separate devices is decided with sync.
+Always write "record type" in full: **relation types**, such as "causes", are content chosen by the person studying. The import brings theirs. A type no relation uses is hidden from the list, not deleted: with sync, another device could be creating a relation with it, which would then be lost. Typing its name again brings it back. How to merge two identical relations created on separate devices is decided with sync.
 
-A relation's type is optional: a new arrow has no label until it gets a name, and clearing the name removes the type. The current Nesso does this with a hidden default type; the import turns that one into no type.
+A new arrow has no label until it gets a name. The current Nesso does this with a hidden default type; the import turns that one into no type.
 
 **Deleting**
 
@@ -112,24 +112,7 @@ Saving to disk, backups, and restoring them are built in the host: see `ARCHITEC
 
 The open project, selection, open note, zoom, and panels are **app state**: they stay out of undo and sync, and change through commands.
 
-### Operations
-
-The core applies batches of `create`, `update`, and `delete`. They have the same shape for app, plugins, agents, and sync:
-
-```js
-nesso.apply([
-  { create: "concept", id, fields: { name: "Memory" } },
-  { update: id, fields: { note: "…" } },
-  { delete: id },
-])
-```
-
-- The host adds the author, so nobody can claim to be someone else.
-- During a drag, the preview stays in the plugin: it writes once, on release.
-
 ### Commands
-
-Everything a person can do in the app is also a command, so it works the same from the interface, the CLI, and MCP.
 
 Those for projects, groups, concepts, relations, undo, and redo are built in the host: see `ARCHITECTURE.md`. Still to build:
 
@@ -137,7 +120,7 @@ Those for projects, groups, concepts, relations, undo, and redo are built in the
 - **Several changes as one undo step.** A command that runs others passes in full or not at all: if one of them fails, the document goes back to how it was. Built when plugins or the note editor need it, and before multiple selection on the map, because deleting several concepts and relations together is one step. Creating a concept already related to another one also comes with the map, which has to save its position in the same step.
 - **A command that needs the window**, such as selecting a concept or opening a note, declares it and returns a clear error without one. All others work without a window.
 
-Continuous gestures aren't commands: dragging a node runs one command, on release. The interface shows "Rename" and "Pin", though both run `project.update`. Which permissions agents get is decided in milestone 2.
+Continuous gestures aren't commands: during a drag the preview stays in the plugin, which runs one command, on release. The interface shows "Rename" and "Pin", though both run `project.update`. Which permissions agents get is decided in milestone 2.
 
 ### Plugins
 
@@ -167,6 +150,16 @@ module.exports = {
 | `list(type, filter)` | reads many |
 | `apply(operations)` | writes |
 | `run(command, params)` | runs a Nesso or plugin command, such as selecting or opening a note |
+
+```js
+nesso.apply([
+  { create: "concept", id, fields: { name: "Memory" } },
+  { update: id, fields: { note: "…" } },
+  { delete: id },
+])
+```
+
+Operations have this same shape for the app, agents, and sync.
 
 - A view **describes** what to show; the app draws it and decides when to call it again: when a record type it reads changes, when `ctx` changes, or after one of its events, such as a click. Hidden views aren't recomputed. There is no `watch`.
 - View state, such as the current card of a review, stays in the plugin. For an animation the plugin uses a timer, which also causes a redraw.
@@ -373,8 +366,6 @@ The server receives **encrypted** data and can't read it. The declarations of pl
 
 ### Compatibility
 
-App, plugin API, record type, and file format versions are independent. One rule links two of them: the file format version also goes up when a record type of Nesso is added or changes, because an older Nesso couldn't read it. So a file from a newer Nesso is recognized before reading it, instead of looking damaged.
-
 Five contracts can't change freely after release, and the other parts rest on them. Before release they can, with one exception: once the trial week of milestone 1 starts, every format change converts the data already written.
 
 | Contract | Used by | Version |
@@ -389,41 +380,36 @@ Declare the plugin API 1.0 only when Maps, Reading, and Review all work on it.
 
 ## 4. Repo
 
+Still to add:
+
 ```
-crates/core          data, operations, permissions
-crates/host          storage, commands, plugins, sync
-crates/ui            theme, components, and their gallery
 crates/app           the `nesso` program: window, CLI, and MCP
 plugins/             bundled plugins
 fixtures/            sample documents for tests
-scripts/             checks
-spike/               first trial of Rune, deleted once the new app replaces it
 ```
 
-Storage, plugins, and sync start as modules of the host and become crates only if needed. The whole repo is in English, with one `AGENTS.md` in the root. References: `anomalyco/rune`, and OpenCode Rune in `anomalyco/opencode` under `packages/desktop`.
+Storage, plugins, and sync start as modules of the host and become crates only if needed. There is one `AGENTS.md`, in the root. References: `anomalyco/rune`, and OpenCode Rune in `anomalyco/opencode` under `packages/desktop`.
 
 ### Tests
 
-An image can't show a lost record, and a test can't say whether a view looks right. So:
+An image can't show a lost record, and a test can't say whether a view looks right: hence the rules in `AGENTS.md`. Still to come:
 
-- **Data, permissions, sync, and migrations:** automated tests.
-- **Rules that must always hold:** property tests with `proptest`, a test-only dependency, as the core and the storage have. Still to come: export and import give back the same data; two devices that receive the same changes end up equal.
-- **Interface:** Rune's `--snap`, `--tree`, and `--script`, inspected by a person or an agent.
+- **Property tests**, as the core and the storage have: export and import give back the same data; two devices that receive the same changes end up equal.
 - **Gestures that change data**, such as dragging a concept or cancelling with Esc: a few tests with Rune's `App::headless_runtime`.
 
 To be reviewed during development if it proves unsustainable.
 
 ### Still to add
 
-`scripts/check.sh` runs every check, the same locally and in CI. Prefer configuration of existing tools over scripts of our own.
+Prefer configuration of existing tools over scripts of our own.
 
 | What | When |
 |---|---|
 | `nesso plugin check` on bundled plugins | with the CLI |
-| `cargo-fallow`, first as a report: unused public code, duplication, complexity. If it isn't reliable, `cargo-shear` for unused dependencies | at the first simplification (see Workflow in `AGENTS.md`) |
-| `app`, a skill that opens the app or the gallery for a look | with the first crates |
+| `cargo-fallow`, first as a report: unused public code, duplication, complexity. If it isn't reliable, `cargo-shear` for unused dependencies. A first try found little, and its reports on unused public code say nothing until the app uses that code | with `crates/app` |
+| `app`, a skill that opens the app or the gallery for a look | with `crates/app` |
 | A skill for writing plugins, for our agents and external ones. Other topics become skills, loaded only when needed, instead of making `AGENTS.md` longer | milestone 2 |
-| Visual comparison: an agent compares the gallery's `--snap` images before and after a change, as Isocast does in `anomalyco/isocast` | when the gallery exists |
+| Visual comparison: an agent compares the gallery's `--snap` images before and after a change, as Isocast does in `anomalyco/isocast` | with the next components: right panel, search, and messages |
 | `retro`, a skill that looks at past sessions for repeated corrections | when there are enough sessions to learn from |
 | `SECURITY.md` | before giving the app to anyone |
 | `CHANGELOG.md`, the release process, and a `release` skill | with the first published version |

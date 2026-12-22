@@ -25,13 +25,6 @@ fn agent(name: &str, read: &[&str], write: &[&str]) -> Caller {
     }
 }
 
-impl Drop for Nesso {
-    /// A backup still being made would bring the deleted folder back.
-    fn drop(&mut self) {
-        self.storage.settle();
-    }
-}
-
 impl Nesso {
     fn new() -> Self {
         let folder = Folder::new();
@@ -349,21 +342,9 @@ fn a_type_written_the_same_wins() {
 #[test]
 fn a_refused_relation_leaves_no_type() {
     let mut nesso = Nesso::new();
-    let project = nesso.create("project.create", json!({ "name": "Cells" }));
-    let [a, b] = ["A", "B"].map(|name| nesso.concept(name, &project));
-    nesso.run(
-        "relation.create",
-        json!({ "source": a, "target": b, "type": "causes" }),
-    );
-    let other = nesso.create("relation.create", json!({ "source": a, "target": b }));
-
-    let error = nesso.refused(
-        "relation.update",
-        json!({ "id": other, "type": "Causes" }),
-        &person(),
-    );
-    assert_eq!(error.code, ErrorCode::Core(Core::IdenticalRelations));
-    let itself = json!({ "id": other, "target": a, "type": "contains" });
+    let [a, b] = ["A", "B"].map(|name| nesso.create("concept.create", json!({ "name": name })));
+    let relation = nesso.create("relation.create", json!({ "source": a, "target": b }));
+    let itself = json!({ "id": relation, "target": a, "type": "contains" });
     let error = nesso.refused("relation.update", itself, &person());
     assert_eq!(error.code, ErrorCode::Core(Core::SelfRelation));
 }

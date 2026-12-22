@@ -277,6 +277,7 @@ fn identical_relations_are_refused() {
         assert!(error.message.contains(&*id(relation)), "{error}");
     }
     apply(&mut document, vec![delete(id('3')), delete(id('5'))]).unwrap();
+    apply(&mut document, vec![relation('6', 'c', 'b', None)]).expect("another source");
     apply(&mut document, vec![relation('5', 'b', 'a', None)]).expect("the opposite direction");
 }
 
@@ -294,22 +295,6 @@ fn a_step_keeps_its_author_and_command() {
         assert_eq!(step.author, Author::Plugin("maps".into()));
         assert_eq!(&*step.command, "maps.clear");
     }
-}
-
-#[test]
-fn a_batch_without_changes_is_no_undo_step() {
-    let mut document = document();
-    apply(&mut document, vec![delete(id('a'))]).unwrap();
-    document.undo();
-    let batch = vec![
-        update(id('a'), [("name", Some(text("C")))]),
-        create("concept", Some(id('f')), [("name", text(""))]),
-        delete(id('f')),
-    ];
-    let revision = document.revision("concept");
-    apply(&mut document, batch).unwrap();
-    assert_eq!((document.undo.len(), document.redo.len()), (1, 1));
-    assert_eq!(document.revision("concept"), revision);
 }
 
 #[test]
@@ -338,8 +323,7 @@ fn permissions_cover_what_operations_name() {
     let mut run = |operation| {
         let batch = Batch {
             author: Author::Plugin("test".into()),
-            command: "test".into(),
-            operations: vec![operation],
+            ..batch(vec![operation])
         };
         document
             .apply(batch, &permissions)

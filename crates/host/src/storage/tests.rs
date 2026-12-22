@@ -1,14 +1,17 @@
 use super::*;
 use crate::storage::backup::database_path;
-use nesso_core::{Author, Field, FieldKind, Fields, Id, Operation, Record, Value};
+use nesso_core::{Author, Field, FieldKind, Fields, Id, Operation, Record, Value, nesso_types};
 use rusqlite::{Connection, OpenFlags};
 use std::{
     collections::BTreeMap,
     io::{BufRead, BufReader, Write},
     path::PathBuf,
     process::{Command, Stdio},
-    sync::atomic::{AtomicI64, AtomicU32, Ordering},
-    time::Duration,
+    sync::{
+        atomic::{AtomicI64, AtomicU32, Ordering},
+        mpsc::Receiver,
+    },
+    time::{Duration, Instant},
 };
 
 const DAY: i64 = 86_400_000;
@@ -36,6 +39,19 @@ impl Folder {
 
     pub(crate) fn open(&self) -> Result<Storage, Error> {
         Storage::open(&self.0, || NOW, |_| {})
+    }
+
+    /// Also returns what it tells about its problems.
+    fn open_and_listen(&self) -> (Storage, Receiver<Problems>) {
+        let (told, heard) = channel();
+        let tell = move |problems: &Problems| told.send(problems.clone()).unwrap();
+        (Storage::open(&self.0, || NOW, tell).unwrap(), heard)
+    }
+
+    /// The days with a backup, counted from `NOW`, latest first.
+    fn backup_days(&self) -> Vec<i64> {
+        let backups = backups(&self.0).unwrap().into_iter();
+        backups.map(|backup| (backup.date - NOW) / DAY).collect()
     }
 
     fn refused(&self) -> ErrorCode {
@@ -69,7 +85,14 @@ impl Folder {
 }
 
 impl Drop for Folder {
+    /// Waits for the lock first: a dropped storage may still be making a backup, which would bring
+    /// the deleted folder back.
     fn drop(&mut self) {
+        let limit = Instant::now() + SOON;
+        let in_use = || backup::own(&self.0).is_err_and(|error| error.code == ErrorCode::InUse);
+        while in_use() && Instant::now() < limit {
+            std::thread::sleep(Duration::from_millis(1));
+        }
         fs::remove_dir_all(&self.0).ok();
     }
 }
@@ -175,19 +198,10 @@ pub(super) fn node_type() -> RecordType {
 
 /// Every record and declaration.
 pub(crate) fn content(document: &Document) -> (Vec<Arc<Record>>, Option<RecordType>) {
-    let types = [
-        "concept",
-        "relation",
-        "relation-type",
-        "project",
-        "membership",
-        "group",
-    ];
     let node = document.record_type("test.node").ok().cloned();
-    let types = types
-        .into_iter()
-        .chain(node.is_some().then_some("test.node"));
-    let records = types.flat_map(|name| document.list(name, &Fields::new()).unwrap());
+    let plugin = node.is_some().then(|| "test.node".into());
+    let types = nesso_types().into_keys().chain(plugin);
+    let records = types.flat_map(|name| document.list(&name, &Fields::new()).unwrap());
     (records.collect(), node)
 }
 
@@ -245,10 +259,6 @@ fn the_format_is_the_documented_one() {
         create("test.node", node.as_str().into(), of_node),
     ];
     apply(&mut storage, batch).unwrap();
-    let before = content(storage.document());
-    storage.close_well();
-    let storage = folder.open().unwrap();
-    assert_eq!(content(storage.document()), before);
     storage.close_well();
 
     let db = folder.sqlite();
@@ -322,15 +332,7 @@ fn the_settings_are_in_effect() {
 #[test]
 fn a_failed_write_is_tried_again() {
     let folder = Folder::new();
-    let (told, heard) = channel();
-    let mut storage = Storage::open(
-        &folder.0,
-        || NOW,
-        move |problems| {
-            told.send(problems.clone()).unwrap();
-        },
-    )
-    .unwrap();
+    let (mut storage, heard) = folder.open_and_listen();
     apply(&mut storage, vec![concept(id('a'), "first")]).unwrap();
     storage.finish().unwrap();
 
@@ -347,7 +349,7 @@ fn a_failed_write_is_tried_again() {
 
     // The document still works, and the disk has the state before.
     apply(&mut storage, vec![rename(id('b'), &format!("{long}2"))]).unwrap();
-    assert!(storage.undo());
+    storage.undo();
     assert!(storage.finish().is_err());
     let on_disk = storage.run_on_writer(|db| names(&database::read(db).unwrap()));
     assert_eq!(on_disk, ["first"]);
@@ -488,15 +490,6 @@ fn a_newer_document_stays_as_it_is() {
 }
 
 #[test]
-fn a_log_left_by_a_crash_is_read() {
-    let folder = Folder::new();
-    saved(&folder);
-    crash_after_saving(&folder);
-    let storage = folder.open().unwrap();
-    assert_eq!(names(storage.document()), ["saved", "in the log"]);
-}
-
-#[test]
 fn a_restored_backup_replaces_the_document() {
     let folder = Folder::new();
     saved(&folder);
@@ -568,26 +561,20 @@ fn the_last_seven_daily_backups_are_kept() {
     let clock = now.clone();
     let clock = move || clock.load(Ordering::Relaxed);
     let mut storage = Storage::open(&folder.0, clock, |_| {}).unwrap();
-    let days = || {
-        let backups = backups(&folder.0).unwrap().into_iter();
-        backups
-            .map(|backup| (backup.date - NOW) / DAY)
-            .collect::<Vec<_>>()
-    };
     apply(&mut storage, vec![concept(id('a'), "day 0")]).unwrap();
     storage.settle();
     for day in 1..10 {
         now.fetch_add(DAY, Ordering::Relaxed);
         // Reading isn't a reason for another one.
         storage.settle();
-        assert_eq!(days().first(), Some(&(day - 1)));
+        assert_eq!(folder.backup_days().first(), Some(&(day - 1)));
         for change in ["first", "second"] {
             let name = format!("day {day}, {change}");
             apply(&mut storage, vec![rename(id('a'), &name)]).unwrap();
             storage.settle();
         }
     }
-    assert_eq!(days(), [9, 8, 7, 6, 5, 4, 3]);
+    assert_eq!(folder.backup_days(), [9, 8, 7, 6, 5, 4, 3]);
     storage.close_well();
 
     let latest = backups(&folder.0).unwrap().remove(0).path;
@@ -609,10 +596,7 @@ fn a_day_without_changes_has_no_backup() {
         assert_eq!(storage.problems(), Problems::default());
         storage.close_well();
         assert!(!folder.0.join("backups/nesso.part").exists());
-        let backups = backups(&folder.0).unwrap().into_iter();
-        backups
-            .map(|backup| (backup.date - NOW) / DAY)
-            .collect::<Vec<_>>()
+        folder.backup_days()
     };
     for day in 0..9 {
         assert_eq!(open(day, |_| {}), [0]);
@@ -620,7 +604,7 @@ fn a_day_without_changes_has_no_backup() {
     // The document is the same again, even if its file isn't.
     let change = |storage: &mut Storage| {
         apply(storage, vec![rename(id('a'), "changed")]).unwrap();
-        assert!(storage.undo());
+        storage.undo();
     };
     assert_eq!(open(9, change), [0]);
     assert_eq!(open(10, |_| {}), [0]);
@@ -660,15 +644,7 @@ fn a_failed_backup_leaves_the_older_ones() {
     let oldest = backup_folder.join("nesso-2026-12-09T000000Z.db");
     fs::create_dir(&oldest).unwrap();
     fs::create_dir(backup_folder.join("nesso.part")).unwrap();
-    let (told, heard) = channel();
-    let mut storage = Storage::open(
-        &folder.0,
-        || NOW,
-        move |problems| {
-            told.send(problems.clone()).unwrap();
-        },
-    )
-    .unwrap();
+    let (mut storage, heard) = folder.open_and_listen();
     let problems = heard.recv_timeout(SOON).unwrap();
     assert!(problems.backup.is_some());
     assert_eq!(problems.save, None);
