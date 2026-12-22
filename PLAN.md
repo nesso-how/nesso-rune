@@ -113,9 +113,16 @@ A relation's type is optional: a new arrow has no label until it gets a name, an
 |---|---|
 | Remove a concept from a project | its membership goes, and with it everything plugins attached to that membership, such as its place on the map; the concept stays in the graph |
 | Delete a concept | its relations and all its memberships go too |
+| Delete a project | its memberships go, and with them everything plugins attached to them; relations stay between the concepts that stay |
 | Delete a group | its projects stay, without a group |
 
-As today, the dialog for removing a concept from a project has a checkbox to delete the concept completely. The core doesn't know what a place on the map is: it only follows references.
+The core doesn't know what a place on the map is: it only follows references.
+
+The interface combines these actions so that concepts created by mistake don't pile up in the graph:
+
+- **Delete key in a project**, as today: a concept that is also in another project only leaves this one; a concept that is nowhere else is deleted.
+- **"…" menu of a concept**: "Remove from project" always keeps it in the graph. "Delete concept" deletes it everywhere, and asks first if it is in other projects.
+- **Deleting a project**, as today: the dialog says that concepts found only there go too, with a checkbox to keep them.
 
 **Keys**
 
