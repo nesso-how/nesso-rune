@@ -167,7 +167,7 @@ Operations have this same shape for the app, agents, and sync.
 - View state, such as the current card of a review, stays in the plugin. For an animation the plugin uses a timer, which also causes a redraw.
 - Commands and calculations work without a window, apart from views and sections. This makes a plugin testable and usable from the CLI.
 - Layout uses `@rune/ui` as it is; controls such as buttons come from Nesso's components (see "Components").
-- To draw, a view also has `ui.scene`, a canvas with zoom, layers of shapes and text, and areas that react to clicks and drags, and `nesso.measure(text, style)`, which gives a text's width. The maps trial needed both. Their shape can change until milestone 2, when others start writing plugins.
+- To draw, a view also has `ui.scene`, a canvas with zoom, layers of shapes and text, and areas that react to clicks and drags, and `nesso.measure(text, style)`, which gives a text's width. The maps trial needed both. Their shape can change until others start writing plugins, when this app replaces the current Nesso.
 - Files, images, notifications, and network are capabilities to declare, added when a plugin really uses them.
 - Errors have a stable code and say how to fix the problem, like the core's.
 - No API for device state, such as zoom, until a plugin needs to keep it. So at first a map opens showing everything after a restart, not where it was left; to revisit if it annoys during the trial week.
@@ -436,4 +436,5 @@ Prefer configuration of existing tools over scripts of our own.
 - Flat records: a map of 500 concepts means 500 more records.
 - PsychoScript is young: its limits and performance are known only for the two plugins tried.
 - Plugin record types are public contracts: an incompatible change breaks whoever uses them.
+- A plugin can still freeze the window: PsychoScript can't stop one slow regular expression, and stops some built-in functions late. Accepted while all plugins are ours; to solve before others install theirs. A thread of its own isn't enough, because views run on the window's.
 - Nesso's current plugins (React) must be rewritten.
