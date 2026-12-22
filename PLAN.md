@@ -2,7 +2,7 @@
 
 Where we want to go, and why. Current phase: **planning, setup, and design**. No app code until the maintainer says so.
 
-**Next step:** settle the other proposals milestone 1 needs, starting with saving to disk (section 2, "Technical trials").
+**Next step:** the decisions milestone 1 needs are settled. Reread the whole plan for contradictions and parts to cut.
 
 How to read it: what is written here is decided, unless it is marked **Proposal**. The mark on a section covers all of it. When something is built, its description moves to `ARCHITECTURE.md`, which starts with the first crates, along with the reason when the choice isn't obvious. So this file gets shorter over time; past versions are in Git.
 
@@ -47,10 +47,10 @@ In this order for now, each defined when its turn comes:
 
 ### Technical trials
 
-**Proposal.** Each one opens the milestone that needs its answer.
+Each one opens the milestone that needs its answer. If it fails, we stop and revisit the decision behind it.
 
-- **Maps as records** (1). Succeeds if the core knows projects and groups but not maps, except for importing format v4, and if dragging, Esc, switching map, and deleting work as in the spike. Watch the curves: today they name concepts as plain text, not as references.
-- **SQLite** (1). Changes that survive closing, undo, search, JSON-LD import and export.
+- **Maps as records** (1). Succeeds if the core knows projects and groups but not maps, and if dragging, Esc, switching map, and deleting work as in the spike.
+- **SQLite** (1). At the start of development, before building on it: changes survive closing, and saving stays fast with many records.
 - **CLI** (2). Plugin commands run without a window, and an agent creates, tests, and fixes a plugin without help.
 - **PDF** (3). Try `reader-rune-view` from `anomalyco/darkline` (MIT or Apache 2.0): a viewer that embeds in Rune, with text selection. It uses a different Rune revision from ours. Succeeds if a saved passage is found again after reopening.
 - **Windows and Linux** (5). On Windows, a program with a window doesn't normally write to the terminal: check whether `nesso` needs a small second executable there. On Linux, check that commands run on a machine without a display.
@@ -92,7 +92,7 @@ All but the last mean something to Nesso; the core keeps plugin records without 
 - A project is in one group or in none.
 - The project says **which** concepts are there; the Maps plugin only says **where** they are and how they look. If a concept has no position yet, the plugin gives it one.
 - Pinned projects sync.
-- Importing from the current Nesso reads a file exported from it and never touches its data. Each map becomes a project with its positions, colors, and curves; map groups become project groups; concepts, relations, and notes are kept and shared between projects. A concept on no map stays in the graph only. There is no way back: changes made in one app don't reach the other.
+- Importing from the current Nesso happens in the host, so the core knows nothing about maps. It reads a file exported from it and never touches its data. Each map becomes a project with its positions, colors, and curves; map groups become project groups; concepts, relations, and notes are kept and shared between projects. A concept on no map stays in the graph only. There is no way back: changes made in one app don't reach the other.
 
 **Flat records**
 
@@ -117,6 +117,16 @@ As today, the dialog for removing a concept from a project has a checkbox to del
 
 - A type can declare which fields identify it, such as project + concept for membership. The id derives from them, so two devices that add the same concept to the same project offline end up with one membership.
 - Key fields never change. What can change has its own permanent id: changing a relation's type is a normal `update`, and its curve on the map stays attached. The core refuses two identical relations; how to merge two created on separate devices is decided with sync.
+
+**Saving**
+
+One SQLite database, through `rusqlite` with SQLite bundled, as OpenCode does on Rune: read from memory, written in the background.
+
+- One table with a row per record: id, type, version, and fields as JSON. Plugin records are in it too, so a new plugin doesn't change the table.
+- Every change is saved right away, with no "Save" button, and each batch is written in full or not at all. A crash can lose the last change but never leaves half of one. If the disk fails, the app says so.
+- Undo lasts while the app is open and starts empty after a restart.
+- One backup a day, keeping the last seven.
+- The data folder is `nesso-rune`: the current Nesso already uses `nesso`.
 
 **What is not data**
 
@@ -239,14 +249,22 @@ An npm package with the manifest in the `nesso` field of `package.json`, as toda
 - The id never changes after publishing, because it ends up in saved data. Two plugins with the same id can't be installed together.
 - Permissions are the record types in `read` and `write`, not single changes: whoever can rename a concept can also delete it. A plugin can always write its own types; at first it can only read those of other plugins.
 
-**Examples of plugin records**
+**Maps records**
 
-**Proposal.**
+| Record type | Fields |
+|---|---|
+| node: how a concept appears on a project's map | `membership`, `x`, `y`; optional `color`, `bold`, `italic`, `strikethrough` |
+| curve: how far a relation is bent by hand | `relation`, `source` and `target` (the memberships of its two concepts), `bend` |
+
+- One node per membership, and one curve per relation in each project: those references are their keys.
+- A curve points to memberships, not to the project, so removing a concept from the project removes its curves too, and undo brings them back, without any code for it. The project follows from the memberships.
+
+**Examples of other plugin records**
+
+**Proposal.** Decided when each plugin is designed.
 
 | Plugin | Record type | Contents |
 |---|---|---|
-| Maps | node: how a concept appears on a project's map | membership, position, color, style |
-| Maps | curve | project, relation, value |
 | Reading | source: the material you study, such as a PDF or a web page | title, address or file |
 | Reading | project source | source, project |
 | Reading | excerpt: a passage you highlight in a source | source, text, location in the source |
@@ -360,7 +378,7 @@ The server receives **encrypted** data and can't read it. Search and plugins alw
 
 App, plugin API, record type, and file format versions are independent.
 
-**Proposal:** five contracts can't change freely after release, and the other parts rest on them.
+Five contracts can't change freely after release, and the other parts rest on them. Before release they can, with one exception: once the trial week of milestone 1 starts, every format change converts the data already written.
 
 | Contract | Used by | Version |
 |---|---|---|
