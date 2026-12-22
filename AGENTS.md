@@ -6,7 +6,8 @@ A local-first learning app in Rust on [Rune](https://github.com/anomalyco/rune).
 
 - Leave changes uncommitted and unpushed unless the user asks.
 - Stop and ask before choices that are costly to reverse: core record types, operations, persisted formats, plugin API, permissions, encryption, new dependencies, or user-visible behavior the plan leaves open. Record the answer in `PLAN.md`.
-- Choose the simplest option that fits the decisions. Look for an existing API or component in the pinned Rune revision before writing one. Add abstractions only for a concrete need.
+- Write the least code that does the job clearly. Before adding any, look for something to reuse in the repo or in the pinned Rune revision, or something to delete. Add options, abstractions, and handling for unlikely cases only for a concrete need.
+- When you build something `PLAN.md` describes, move its description to `ARCHITECTURE.md` in the same change instead of copying it. Say why in a sentence when the choice isn't obvious. `ARCHITECTURE.md` describes only what exists, `PLAN.md` only what is still to build.
 - Use English for everything in the repo.
 - Before handing work back, run `scripts/check.sh`. After UI changes, also inspect the affected scene.
 - Keep this file to durable rules and boundaries. Turn a rule into a check when a tool can verify it exactly, then remove it from here.

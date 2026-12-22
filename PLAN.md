@@ -2,9 +2,9 @@
 
 Where we want to go, and why. Current phase: **planning, setup, and design**. No app code until the maintainer says so.
 
-**Next step:** settle the other proposals milestone 1 needs, starting with the import from the current Nesso (section 3, "Data").
+**Next step:** settle the other proposals milestone 1 needs, starting with saving to disk (section 2, "Technical trials").
 
-How to read it: what is written here is decided, unless it is marked **Proposal**. The mark on a section covers all of it. When something is built, its description moves to `ARCHITECTURE.md`, which starts with the first crates and describes only what exists.
+How to read it: what is written here is decided, unless it is marked **Proposal**. The mark on a section covers all of it. When something is built, its description moves to `ARCHITECTURE.md`, which starts with the first crates, along with the reason when the choice isn't obvious. So this file gets shorter over time; past versions are in Git.
 
 ## 1. Goal
 
@@ -29,6 +29,7 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 | Explorer with groups and projects | whether the project works as the container |
 | Concepts, relations, and notes in the right panel | whether writing in Rune is pleasant |
 | Map as a plugin | whether the API is enough without private access |
+| Overview graph, built into the app | whether large graphs stay fast; it also shows concepts that are in no project |
 | Saving to disk, undo, and redo | whether flat records hold up |
 | Import from the current Nesso | it can be tried with real data |
 
@@ -91,7 +92,7 @@ All but the last mean something to Nesso; the core keeps plugin records without 
 - A project is in one group or in none.
 - The project says **which** concepts are there; the Maps plugin only says **where** they are and how they look. If a concept has no position yet, the plugin gives it one.
 - Pinned projects sync.
-- **Proposal:** when importing from the current Nesso, each map becomes a project with its placements and curves; groups and notes are kept.
+- Importing from the current Nesso reads a file exported from it and never touches its data. Each map becomes a project with its positions, colors, and curves; map groups become project groups; concepts, relations, and notes are kept and shared between projects. A concept on no map stays in the graph only. There is no way back: changes made in one app don't reach the other.
 
 **Flat records**
 
@@ -142,7 +143,18 @@ nesso.apply([
 
 Everything a person can do in the app is also a command, so it works the same from the interface, the CLI, and MCP.
 
-**Proposal:** a command has an id, a name, declared parameters, and a JSON result. It can make several changes and names the undo entry. Core and plugin commands have the same shape.
+Core and plugin commands have the same shape:
+
+- An id that starts with its owner, such as `concept.create` or `review.due`, and a readable name.
+- Declared parameters, with the same types as record fields.
+- A JSON result, or an error that says how to fix the problem.
+- One undo entry with the command's name, even if it makes many changes or runs other commands.
+
+Rules:
+
+- A command never asks for confirmation; the interface does, before running it. An agent with the permission can delete without confirming, and undo covers mistakes. Which permissions agents get is decided in milestone 2.
+- A command that needs the window, such as selecting a concept or opening a note, declares it and returns a clear error without one. All others work without a window.
+- Continuous gestures aren't commands: dragging a node runs one command, on release.
 
 ### Plugins
 
@@ -177,23 +189,25 @@ module.exports = {
 - View state, such as the current card of a review, stays in the plugin. For an animation the plugin uses a timer, which also causes a redraw.
 - Commands and calculations work without a window, apart from views and sections. This makes a plugin testable and usable from the CLI.
 
-**Proposal:**
-
 - Layout uses `@rune/ui` as it is; controls such as buttons come from Nesso's components (see "Components").
 - Files, images, notifications, and network are capabilities to declare, added when a plugin really uses them.
 - Errors have a stable code and say how to fix the problem: agents read them too.
-- No API for device state, such as zoom, until a plugin needs to keep it.
-- The overview graph is part of the app, not a plugin, for performance.
+- No API for device state, such as zoom, until a plugin needs to keep it. So at first a map opens showing everything after a restart, not where it was left; to revisit if it annoys during the trial week.
+- The overview graph, with every concept, is part of the app, not a plugin, for performance. It behaves as in the current Nesso: **Graph** in the Explorer opens it, a click highlights the neighbors and shows the note, and a double click opens the project that contains the concept.
 
 **Dependencies**
 
 Plugins depend on each other's record types, never on each other's code. At first they share only data.
 
-**Proposal:** each record type has one owner, who changes and migrates it, and its name starts with the owner's id. A dependency can be optional: without it, the plugin works with fewer features. If it is required, Nesso doesn't enable the plugin and explains why.
+- Each record type has one owner, the only one who changes and migrates it. Other plugins can at most read it.
+- A dependency can be optional: without it, the plugin works with fewer features.
+- If a required one is missing, Nesso doesn't enable the plugin and says what to install.
+
+Built when a plugin first reads another's data, probably with Reading and Review. Until then it stays open what happens to a plugin when the owner changes the format of the data it reads.
 
 **Manifest and permissions**
 
-**Proposal.** An npm package with the manifest in the `nesso` field of `package.json`, as today: a single file, readable without running code.
+An npm package with the manifest in the `nesso` field of `package.json`, as today: a single file, readable without running code.
 
 ```json
 {
@@ -205,13 +219,13 @@ Plugins depend on each other's record types, never on each other's code. At firs
     "api": "1.0",
     "entry": "init.js",
     "types": {
-      "review.answer": {
+      "answer": {
         "version": 1,
         "fields": { "concept": { "ref": "concept" }, "at": "date", "rating": "number" }
       }
     },
     "uses": { "reading.excerpt": { "version": 1, "optional": true } },
-    "read": ["concept", "relation", "project", "member"],
+    "read": ["concept", "relation", "project", "membership"],
     "write": [],
     "commands": [{ "id": "due", "label": { "en": "Concepts to review" } }],
     "views": [{ "id": "review", "label": { "en": "Review" } }],
@@ -221,7 +235,9 @@ Plugins depend on each other's record types, never on each other's code. At firs
 ```
 
 - The core checks the declared fields, and TypeScript types are generated from them.
-- Permissions are the record types in `read` and `write`. A plugin can always write its own types; at first it can only read those of other plugins.
+- The manifest uses short names for what the plugin owns, and Nesso adds the plugin's id: `answer` becomes `review.answer`. So a plugin can't declare anything in another's name. Everywhere else, names are always full.
+- The id never changes after publishing, because it ends up in saved data. Two plugins with the same id can't be installed together.
+- Permissions are the record types in `read` and `write`, not single changes: whoever can rename a concept can also delete it. A plugin can always write its own types; at first it can only read those of other plugins.
 
 **Examples of plugin records**
 
@@ -229,7 +245,7 @@ Plugins depend on each other's record types, never on each other's code. At firs
 
 | Plugin | Record type | Contents |
 |---|---|---|
-| Maps | placement | membership, position, color, style |
+| Maps | node: how a concept appears on a project's map | membership, position, color, style |
 | Maps | curve | project, relation, value |
 | Reading | source: the material you study, such as a PDF or a web page | title, address or file |
 | Reading | project source | source, project |
@@ -245,11 +261,11 @@ A normal `npm publish` from the author's account, with no registry or package ma
 The Explorer on the left and the navbar stay as in the current Nesso. The Explorer has two levels, group → project: no nested folders and no files. Neither is extensible, apart from view tabs and menu commands. A plugin extends the window in two places:
 
 - **View:** fills the central content, with a tab in the navbar. The map is a view too. A view's controls live in the view.
-- **Section:** a block in the right panel. The app's sections come first; plugin sections can be collapsed, reordered, and hidden.
+- **Section:** a block in the right panel. The app's sections come first. Plugin sections can be collapsed from the start; reordering and hiding them arrive when there are at least two.
 
 The right panel shows the details of what is selected, whichever view is open. No plugin takes over the whole panel. With no selection, the subject is the project.
 
-**Proposal:** a section declares which record type it appears for (`for`) and, if needed, only in which view (`view`). If a section breaks, it shows the error in its own space and the rest keeps working. For example:
+A section declares which record type it appears for (`for`) and, if needed, only in which view (`view`). If a section breaks, it shows the error in its own space and the rest keeps working. For example:
 
 | Selection | App sections | Plugin sections |
 |---|---|---|
@@ -262,7 +278,7 @@ The right panel shows the details of what is selected, whichever view is open. N
 
 A **project is opened**; everything else **is selected**. There is one selection for the whole window: views read and change it, so plugins work together without knowing each other.
 
-- **What:** concepts, relations, and the records a plugin makes selectable, such as an excerpt or a source. Not groups, nor internal records such as placements and answers.
+- **What:** concepts, relations, and the records a plugin makes selectable, such as an excerpt or a source. Not groups, nor internal records such as nodes and answers.
 - **How:** a click in a view, a search result, a link in the right panel, or a command.
 - **Back to the project:** Esc, a click on empty space, or a click on the project name at the top of the panel, which is needed in views with no empty space, such as the PDF.
 - **Switching view** keeps it; **switching project** clears it.
@@ -394,7 +410,7 @@ To be reviewed during development if it proves unsustainable.
 | CI runs clippy and tests on the new crates. Today `scripts/check.sh` skips both there, because the only crate is the macOS spike | same |
 | `nesso plugin check` on bundled plugins | with the CLI |
 | `cargo-fallow`, first as a report: unused public code, duplication, complexity. If it isn't reliable, `cargo-shear` for unused dependencies | at the end of milestone 1 |
-| First run of the workflows in `.github/`: checks on Linux and PR titles | when the repo is on GitHub |
+| First run of the PR title check | with the first PR |
 | `app`, a skill that opens the app or the gallery for a look | with the first crates |
 | A skill for writing plugins, for our agents and external ones. Other topics become skills, loaded only when needed, instead of making `AGENTS.md` longer | milestone 2 |
 | Visual comparison: an agent compares the gallery's `--snap` images before and after a change, as Isocast does in `anomalyco/isocast` | when the gallery exists |
@@ -402,11 +418,7 @@ To be reviewed during development if it proves unsustainable.
 | `SECURITY.md` | before giving the app to anyone |
 | `CHANGELOG.md`, the release process, and a `release` skill | with the first published version |
 
-## 5. Open questions, postponed, risks
-
-### Open questions
-
-1. Must an agent ask for confirmation before bulk deletions? From how many records?
+## 5. Postponed and risks
 
 ### Postponed
 
