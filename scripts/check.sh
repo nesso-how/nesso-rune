@@ -20,4 +20,11 @@ done | awk '
   END { exit failed }
 '
 
+# Counts merged PRs, whose squash commits end in (#N).
+git log --format=%s | awk '
+  /^refactor: simplify the repo/ { done = 1 }
+  !done && /\(#[0-9]+\)$/ { count++ }
+  END { if (count >= 5) print "warning: " count " PRs since the repo was last simplified; see Workflow in AGENTS.md" }
+'
+
 echo "All checks passed."
