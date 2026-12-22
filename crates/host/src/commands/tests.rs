@@ -442,7 +442,7 @@ fn permissions_cover_everything_a_command_names() {
         let error = nesso.refused(
             command,
             params,
-            &agent("helper", &["relation-type"], &[write]),
+            &agent("helper", &["relation-type", "membership"], &[write]),
         );
         assert_eq!(
             error.code,
@@ -459,24 +459,38 @@ fn permissions_cover_everything_a_command_names() {
     assert!(nesso.has(&a) && nesso.has(&b));
 }
 
+/// Whether the answer would be yes or no, a caller that can't read gets the same one.
 #[test]
-fn naming_a_relation_type_needs_reading_them() {
+fn answers_tell_nothing_the_caller_cannot_read() {
     let mut nesso = Nesso::new();
-    let [a, b] = ["A", "B"].map(|name| nesso.create("concept.create", json!({ "name": name })));
+    let [first, second] =
+        ["Cells", "Tissues"].map(|name| nesso.create("project.create", json!({ "name": name })));
+    let [a, b] = [&first, &second].map(|project| nesso.concept("Cell", project));
+    nesso.run(
+        "project.add-concept",
+        json!({ "project": second, "concept": a }),
+    );
     let relate = |name: &str| json!({ "source": a, "target": b, "type": name });
-    let relation = nesso.create("relation.create", relate("causes"));
-    nesso.run("relation.update", json!({ "id": relation, "type": null }));
+    nesso.create("relation.create", relate("causes"));
+    let unnamed = nesso.create("relation.create", json!({ "source": a, "target": b }));
+    let name = |name: &str| json!({ "id": unnamed, "type": name });
+    let delete = |project: &str| json!({ "id": project, "delete-orphans": true });
 
-    let blind = agent("helper", &[], &["relation", "relation-type"]);
-    let [existing, new] =
-        ["causes", "contains"].map(|name| nesso.refused("relation.create", relate(name), &blind));
-    assert_eq!(existing.code, ErrorCode::Core(Core::PermissionDenied));
-    assert_eq!(existing.message, new.message);
-    let unnamed = json!({ "id": relation, "source": b, "target": a, "type": "" });
-    nesso
-        .storage
-        .run("relation.update", unnamed, &blind)
-        .unwrap();
+    let blind = agent("helper", &[], &["project", "relation"]);
+    for (command, [yes, no]) in [
+        ("relation.create", ["causes", "contains"].map(relate)),
+        ("relation.update", ["causes", "contains"].map(name)),
+        (
+            "project.delete",
+            [first.as_str(), second.as_str()].map(delete),
+        ),
+    ] {
+        let [yes, no] = [yes, no].map(|params| nesso.refused(command, params, &blind));
+        assert_eq!(yes.code, ErrorCode::Core(Core::PermissionDenied));
+        assert_eq!(yes.message, no.message, "{command}");
+    }
+    let clear = json!({ "id": unnamed, "source": b, "target": a, "type": "" });
+    nesso.storage.run("relation.update", clear, &blind).unwrap();
 }
 
 #[test]

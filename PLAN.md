@@ -221,7 +221,7 @@ An npm package with the manifest in the `nesso` field of `package.json`, as toda
 - A field is required unless it says `"optional": true`, as in `"color": { "type": "text", "optional": true }` or `{ "ref": "group", "optional": true }`. Its type is `text`, `number`, `boolean`, or `date`. A record type with a key adds `"key": ["membership"]`, the list of the fields that identify a record. Saved declarations have the same form, so one reader is enough.
 - The manifest uses short names for what the plugin owns, and Nesso adds the plugin's id: `answer` becomes `review.answer`. So a plugin can't declare anything in another's name. Everywhere else, names are always full.
 - The id never changes after publishing, because it ends up in saved data. Two plugins with the same id can't be installed together.
-- `read` and `write` list the record types of the core's permissions. A plugin can always write its own types; at first it can only read those of other plugins.
+- `read` and `write` list the record types of the core's permissions; `write` includes reading. A plugin can always write its own types; at first it can only read those of other plugins.
 - Permissions also hold for the commands a plugin runs: `run` can't change a record type the plugin couldn't change with `apply`.
 
 **Maps records**

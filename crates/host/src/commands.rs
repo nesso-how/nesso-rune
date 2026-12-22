@@ -129,6 +129,10 @@ impl Storage {
         };
         let (id, project, concept) = (take("id"), take("project"), take("concept"));
         let delete_orphans = params.remove("delete-orphans") == Some(Some(Value::Bool(true)));
+        if delete_orphans {
+            // Otherwise the answer would tell which concepts are in other projects.
+            caller.permissions.check_read("membership")?;
+        }
 
         let mut operations = Vec::new();
         if let Some(Some(Value::Text(name))) = params.get("type") {
