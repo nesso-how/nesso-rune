@@ -289,7 +289,7 @@ fn expected(kind: &FieldKind) -> String {
 }
 
 /// Finds the relation type with this name, or creates it. `None` for an empty name.
-fn relation_type(
+pub(crate) fn relation_type(
     name: &str,
     document: &Document,
     permissions: &Permissions,
@@ -321,7 +321,7 @@ fn relation_type(
     Ok(Some(id))
 }
 
-fn add_concept(project: Id, concept: Id) -> Operation {
+pub(crate) fn add_concept(project: Id, concept: Id) -> Operation {
     Operation::Create {
         type_name: "membership".into(),
         id: None,
@@ -339,7 +339,7 @@ fn membership(project: &str, concept: &str) -> Id {
 }
 
 /// A random UUID (version 4). SQLite takes its randomness from the system.
-fn new_id() -> Result<Id, Error> {
+pub(crate) fn new_id() -> Result<Id, Error> {
     let uuid = "SELECT lower(format('%s-%s-4%s-%s%s-%s',
         hex(randomblob(4)), hex(randomblob(2)), substr(hex(randomblob(2)), 2),
         substr('89ab', 1 + (random() & 3), 1), substr(hex(randomblob(2)), 2),

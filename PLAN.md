@@ -80,13 +80,13 @@ The record types, references, keys, and rules of the core are in `ARCHITECTURE.m
 - The project replaces the map as the container. Each project has **one map**, drawn by the Maps plugin.
 - The project says **which** concepts are there; the Maps plugin only says **where** they are and how they look. If a concept has no position yet, the plugin gives it one, unsaved because a view can't write. The first drag saves every missing position on that map in the same change, so nothing moves after a restart.
 - Whether a project is pinned is data, so it syncs.
-- Importing from the current Nesso happens in the host, so the core knows nothing about maps. It reads one of its backup files, the only one that holds every map with its layout and groups, and never touches its data. Each map becomes a project with its positions, colors, and curves; map groups become project groups; concepts, relations, and notes are kept and shared between projects. A concept on no map stays in the graph only. A relation from a concept to itself, which the core refuses, is skipped, and the import says so. An import always adds and never replaces or updates, so importing twice makes two copies, and the dialog says so beforehand: updating would mean choosing who wins when both apps changed a concept, too much for something done once or twice. There is no way back: changes made in one app don't reach the other.
+- Importing from the current Nesso is built in the host, except positions, colors, and curves: see `ARCHITECTURE.md`. The import adds those in the same batch once the record types of Maps exist. Its command, for the CLI and agents, comes with the CLI, on top of the same two functions the window uses.
 
 **Relation types**
 
-Always write "record type" in full: **relation types**, such as "causes", are content chosen by the person studying. The import brings theirs. A type no relation uses is hidden from the list, not deleted: with sync, another device could be creating a relation with it, which would then be lost. Typing its name again brings it back. How to merge two identical relations created on separate devices is decided with sync.
+Always write "record type" in full: **relation types**, such as "causes", are content chosen by the person studying. A type no relation uses is hidden from the list, not deleted: with sync, another device could be creating a relation with it, which would then be lost. Typing its name again brings it back. How to merge two identical relations created on separate devices is decided with sync.
 
-A new arrow has no label until it gets a name. The current Nesso does this with a hidden default type; the import turns that one into no type.
+A new arrow has no label until it gets a name. The current Nesso does this with a hidden default type.
 
 **Deleting**
 
@@ -298,7 +298,7 @@ A **project is opened**; everything else **is selected**. There is one selection
 
 - With no data, the window offers only two choices, new project and import from the current Nesso. The navbar and the right panel appear once there is something to show.
 - A new project opens on its empty map with the cursor in the name field, and reads "Untitled" until it has a name.
-- **Import:** Nesso finds the latest backup by itself and shows its date and contents before importing; another file can be chosen. The dialog says that the current Nesso stays as it is and that later changes there won't arrive. Then the graph opens, with a notification to undo the whole import. Once there is data, the import is still found by typing "import" in the search, the only command listed there for now.
+- **Import:** Nesso finds the latest backup by itself and shows its date and contents before importing; another file can be chosen. The dialog says that the current Nesso stays as it is, that later changes there won't arrive, that importing again adds a second copy, and what is left out. Then the graph opens, with a notification to undo the whole import. Once there is data, the import is still found by typing "import" in the search, the only command listed there for now.
 - **No guided introduction:** one short hint appears on the map when it helps, such as how to add the first concept, or how to connect two once they exist. The current Nesso has a four-step introduction with an example graph; hints are less to build and leave no example to delete.
 
 ### Components
