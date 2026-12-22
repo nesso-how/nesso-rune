@@ -94,19 +94,16 @@ The interface combines the core's deletions so that concepts created by mistake 
 
 - **Delete key in a project**, as today: a concept that is also in another project only leaves this one; a concept that is nowhere else is deleted. The window passes `delete-orphans`.
 - **"…" menu of a concept**: "Remove from project" always keeps it in the graph. "Delete concept" deletes it everywhere, and asks first if it is in other projects.
-- **Deleting a project**, as today: the dialog says that concepts found only there go too, with a checkbox to keep them. The window passes `delete-orphans`, and the checkbox turns it off.
 
 **Saving**
 
-Saving to disk, backups, and restoring them are built in the host: see `ARCHITECTURE.md`. Still to build, each with the part that needs it:
+Saving to disk, backups, restoring them, and the notice when saving fails are built: see `ARCHITECTURE.md`. Still to build, each with the part that needs it:
 
-- **When saving fails**, a notice stays in the window until everything is saved, with the reason and a "Retry" button. Closing before then warns that the last changes would be lost. A failed backup is reported too, apart from saving.
-- **When the document doesn't open**, a dialog says why and offers the latest backup, with its date. Restoring is always the person's choice, because it can lose up to a day of work. Next to "Restore", "Start from empty" sets the file aside, if there is one, and creates a new document; the backups stay. Without it, a person with no backup would be stuck. For a document from a newer Nesso, the dialog suggests updating instead.
+- **When the document doesn't open**, the window says why; it will also offer the latest backup, with its date. Restoring is always the person's choice, because it can lose up to a day of work. Next to "Restore", "Start from empty" sets the file aside, if there is one, and creates a new document; the backups stay. Without it, a person with no backup would be stuck. For a document from a newer Nesso, it suggests updating instead.
 - **When a plugin brings a new version of its type**, the host converts the records before the core opens them. If that fails, the document must still open: the saved declaration stays valid, the records stay as they were, and only that plugin isn't enabled.
 - **A lasting history** is designed with agents and sync. Until then the author of a change is only on its undo step, and who made the earlier changes won't be known.
 - **One owner at a time:** if the window is open, the CLI talks to it and changes show immediately; otherwise the CLI opens the storage directly. No always-on service.
 - **Writing a note** has two levels of undo, as today. While the cursor is in it, undo takes back a bit of text at a time and is the editor's own. Outside, everything written from entering the note to leaving it is one step. The text is still saved as it is written, so the core must let a change join the last undo step.
-- **The data folder** is `nesso-rune`: the current Nesso already uses `nesso`.
 
 **What is not data**
 
@@ -250,7 +247,7 @@ A normal `npm publish` from the author's account, with no registry or package ma
 
 ### Interface
 
-The Explorer on the left and the navbar stay as in the current Nesso. The Explorer has two levels, group → project: no nested folders and no files. Neither is extensible, apart from view tabs and menu commands. A plugin extends the window in two places:
+The Explorer is built: see `ARCHITECTURE.md`. The navbar stays as in the current Nesso. Neither is extensible, apart from view tabs and menu commands. A plugin extends the window in two places:
 
 - **View:** fills the central content, with a tab in the navbar. The map is a view too. A view's controls live in the view.
 - **Section:** a block in the right panel. The app's sections come first. Plugin sections can be collapsed from the start; reordering and hiding them arrive when there are at least two.
@@ -270,11 +267,9 @@ Each "…" menu acts on what it sits next to:
 
 | Menu | Acts on | Contains |
 |---|---|---|
-| Explorer row | that project | rename, pin, move to group, delete, as today |
 | Navbar | the open project | plugin commands only, as today |
 | Top of the right panel | the selected concept or relation | remove from project, delete concept; delete relation |
 
-- A pinned project also appears in its group; when open, only the row in the group is highlighted.
 - **Add connection**, among a concept's connections, asks for the other concept and then the type. It works from the keyboard and in any view, so it stays once the map can draw arrows.
 - The right panel can shrink to 200 px, as today, and every section has to fit. So Maps shows the color as one swatch that opens the presets and a custom color, not as a row of presets.
 - Search results and the connections list show no colors: a color belongs to a concept on one project's map, and to the Maps plugin.
@@ -296,8 +291,8 @@ A **project is opened**; everything else **is selected**. There is one selection
 
 **First launch**
 
-- With no data, the window offers only two choices, new project and import from the current Nesso. The navbar and the right panel appear once there is something to show.
-- A new project opens on its empty map with the cursor in the name field, and reads "Untitled" until it has a name.
+- With no data, the window offers import from the current Nesso next to "New project", which is built. The navbar and the right panel appear once there is something to show.
+- A new project opens on its empty map.
 - **Import:** Nesso finds the latest backup by itself and shows its date and contents before importing; another file can be chosen. The dialog says that the current Nesso stays as it is, that later changes there won't arrive, that importing again adds a second copy, and what is left out. Then the graph opens, with a notification to undo the whole import. Once there is data, the import is still found by typing "import" in the search, the only command listed there for now.
 - **No guided introduction:** one short hint appears on the map when it helps, such as how to add the first concept, or how to connect two once they exist. The current Nesso has a four-step introduction with an example graph; hints are less to build and leave no example to delete.
 
@@ -313,9 +308,8 @@ The app connects the components to the data and gives them to the plugin runtime
 
 | Rule | Checked by |
 |---|---|
-| The app takes controls only from `crates/ui` | the compiler: the app doesn't declare `rune-kit` |
-| Colors come only from the theme | `clippy.toml` in `crates/app` forbids building colors; `nesso plugin check` does the same for plugins |
-| The app doesn't build its own controls | `clippy.toml` in `crates/app` forbids making a box clickable or styling its hover and press; to try when the crates exist. For plugins, which need clicks and drags, `nesso plugin check` only warns |
+| Plugins take colors only from the theme | `nesso plugin check` |
+| Plugins don't build their own controls | `nesso plugin check` only warns, since plugins need clicks and drags |
 | One component per purpose; differences are named variants, not free styling | review |
 | What appears in two places moves to `crates/ui` | review |
 
@@ -381,7 +375,6 @@ Declare the plugin API 1.0 only when Maps, Reading, and Review all work on it.
 Still to add:
 
 ```
-crates/app           the `nesso` program: window, CLI, and MCP
 plugins/             bundled plugins
 fixtures/            sample documents for tests
 ```

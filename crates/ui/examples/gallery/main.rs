@@ -108,6 +108,7 @@ const SCENES: &[(&str, Open)] = &[
         g.show(messages::notification);
         g.message = true;
     }),
+    ("notice", |g| g.show(messages::problem)),
     ("empty-state", |g| g.show(messages::empty)),
     ("split-view", |g| g.show(right_panel::view)),
     ("right-panel", |g| g.show(right_panel::view)),

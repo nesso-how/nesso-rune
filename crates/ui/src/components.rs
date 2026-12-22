@@ -7,6 +7,7 @@ pub mod confirmation;
 pub mod context_menu;
 pub mod empty_state;
 pub mod icon_button;
+pub mod notice;
 pub mod panel_header;
 pub mod search;
 pub mod section;

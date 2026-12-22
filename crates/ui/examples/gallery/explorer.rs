@@ -50,7 +50,7 @@ impl Explorer {
         );
         add(None, "history", "History", "");
         add(Some("history"), "no-projects", "No projects", "");
-        add(None, "ungrouped", "Ungrouped", "");
+        add(None, "ungrouped", "Projects", "");
         add(Some("ungrouped"), "reading", "Reading list", "");
         projects.expand_all();
         projects.set_disabled("no-projects", true);
@@ -79,7 +79,7 @@ pub fn view(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
         .w(g.explorer.width)
         .h_full()
         .fill(theme.c.bg_deep)
-        .child(panel_header(theme, "Projects", actions))
+        .child(panel_header(theme, "", actions))
         .child(
             col()
                 .w_full()

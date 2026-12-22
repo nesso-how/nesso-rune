@@ -1,0 +1,14 @@
+allow-unwrap-in-tests = true
+disallowed-methods = [
+  # Colors come from the theme.
+  { path = "rune::Color::srgba", reason = "take the color from the theme" },
+  { path = "rune::hex", reason = "take the color from the theme" },
+  # Controls come from `crates/ui`.
+  { path = "rune::El::on_press", reason = "use a control from crates/ui, or add it there" },
+  { path = "rune::El::on_press_with", reason = "use a control from crates/ui, or add it there" },
+  { path = "rune::El::on_double_press", reason = "use a control from crates/ui, or add it there" },
+  { path = "rune::El::hover", reason = "use a control from crates/ui, or add it there" },
+  { path = "rune::El::hover_fill", reason = "use a control from crates/ui, or add it there" },
+  { path = "rune::El::press", reason = "use a control from crates/ui, or add it there" },
+  { path = "rune::El::press_fill", reason = "use a control from crates/ui, or add it there" },
+]

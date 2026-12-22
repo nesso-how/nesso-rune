@@ -453,6 +453,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "nesso-app"
+version = "0.1.0"
+dependencies = [
+ "nesso-core",
+ "nesso-host",
+ "nesso-ui",
+ "rune",
+ "serde_json",
+]
+
+[[package]]
 name = "nesso-core"
 version = "0.1.0"
 dependencies = [
