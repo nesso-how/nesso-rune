@@ -34,6 +34,8 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 | Search by name, over concepts and projects | nothing, but real data is unusable without it |
 | Import from the current Nesso | nothing, but it lets us try with real data |
 
+**Order:** saving, commands, components, window, plugins and the map, overview graph and import, then the trial week.
+
 **Done when** the maintainer has used it for a week on real projects. If the old Nesso is still the one they go back to, we find out why before going on.
 
 ### Later
