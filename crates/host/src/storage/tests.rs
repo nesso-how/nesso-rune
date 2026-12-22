@@ -1,0 +1,790 @@
+use super::*;
+use crate::storage::backup::database_path;
+use nesso_core::{Author, Field, FieldKind, Fields, Id, Operation, Record, Value};
+use rusqlite::{Connection, OpenFlags};
+use std::{
+    collections::BTreeMap,
+    io::{BufRead, BufReader, Write},
+    path::PathBuf,
+    process::{Command, Stdio},
+    sync::atomic::{AtomicI64, AtomicU32, Ordering},
+    time::Duration,
+};
+
+const DAY: i64 = 86_400_000;
+/// 2026-12-22 at 09:15 UTC.
+pub(super) const NOW: i64 = 1_797_930_900_000;
+/// Long enough for anything expected, so that a mistake fails instead of hanging.
+const SOON: Duration = Duration::from_secs(20);
+
+/// A new folder, deleted at the end.
+pub(super) struct Folder(PathBuf);
+
+impl Folder {
+    pub(super) fn new() -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let next = NEXT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("nesso-host-{}-{next}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    fn database(&self) -> PathBuf {
+        database_path(&self.0)
+    }
+
+    pub(super) fn open(&self) -> Result<Storage, Error> {
+        Storage::open(&self.0, || NOW, |_| {})
+    }
+
+    fn refused(&self) -> ErrorCode {
+        self.open().err().expect("it must not open").code
+    }
+
+    /// Without the lock or anything else the host does.
+    fn sqlite(&self) -> Connection {
+        Connection::open(self.database()).unwrap()
+    }
+
+    /// Every file with its content, except an empty `-wal`, which SQLite can leave and ignores.
+    fn files(&self) -> BTreeMap<PathBuf, Vec<u8>> {
+        let mut files = BTreeMap::new();
+        let mut folders = vec![self.0.clone()];
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                    continue;
+                }
+                let content = fs::read(&path).unwrap();
+                if !(content.is_empty() && path.to_string_lossy().ends_with("-wal")) {
+                    files.insert(path, content);
+                }
+            }
+        }
+        files
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).ok();
+    }
+}
+
+impl Storage {
+    /// Waits until everything is written and backed up.
+    fn settle(&self) {
+        self.finish().unwrap();
+        self.run(|_| {});
+    }
+
+    fn finish(&self) -> Result<(), Error> {
+        let (answer, saved) = channel();
+        self.send(Message::Finish(answer));
+        saved.recv().unwrap()
+    }
+
+    /// Runs on the thread that writes, after what it is doing.
+    fn run<T: Send + 'static>(&self, run: impl FnOnce(&Connection) -> T + Send + 'static) -> T {
+        let (answer, result) = channel();
+        let run = move |db: &Connection| answer.send(run(db)).unwrap();
+        self.send(Message::Do(Box::new(run)));
+        result.recv().unwrap()
+    }
+
+    /// Lets the file grow by this many pages, as if the disk were almost full.
+    fn limit(&self, pages: i64) {
+        self.run(move |db| {
+            let used: i64 = db
+                .pragma_query_value(None, "page_count", |row| row.get(0))
+                .unwrap();
+            db.pragma_update_and_check(None, "max_page_count", used + pages, |_| Ok(()))
+                .unwrap();
+        });
+    }
+
+    pub(super) fn close_well(self) {
+        self.close().map_err(|(_, error)| error).unwrap();
+    }
+}
+
+pub(super) fn id(digit: char) -> Id {
+    format!("{digit}0000000-0000-4000-8000-000000000000").into()
+}
+
+pub(super) fn text(value: &str) -> Value {
+    Value::Text(value.into())
+}
+
+pub(super) fn fields<const N: usize>(fields: [(&str, Value); N]) -> Fields {
+    fields.map(|(name, value)| (name.into(), value)).into()
+}
+
+pub(super) fn create(type_name: &str, id: Id, fields: Fields) -> Operation {
+    let id = Some(id);
+    let type_name = type_name.into();
+    Operation::Create {
+        type_name,
+        id,
+        fields,
+    }
+}
+
+pub(super) fn concept(id: Id, name: &str) -> Operation {
+    create("concept", id, fields([("name", text(name))]))
+}
+
+pub(super) fn rename(id: Id, name: &str) -> Operation {
+    let fields = [("name".into(), Some(text(name)))].into();
+    Operation::Update { id, fields }
+}
+
+pub(super) fn apply(
+    storage: &mut Storage,
+    operations: Vec<Operation>,
+) -> Result<(), nesso_core::Error> {
+    let batch = Batch {
+        author: Author::Person,
+        command: "test".into(),
+        operations,
+    };
+    storage.apply(batch, &Permissions::All)
+}
+
+pub(super) fn node_type() -> RecordType {
+    let field = |name: &str, kind, required| (name.into(), Field { kind, required });
+    RecordType {
+        version: 3,
+        fields: BTreeMap::from([
+            field("membership", FieldKind::Ref("membership".into()), true),
+            field("about", FieldKind::Ref("concept".into()), false),
+            field("x", FieldKind::Number, true),
+            field("bold", FieldKind::Bool, false),
+            field("color", FieldKind::Text, false),
+            field("at", FieldKind::Date, false),
+        ]),
+        key: vec!["membership".into()],
+    }
+}
+
+/// Every record and declaration.
+pub(super) fn content(document: &Document) -> (Vec<Arc<Record>>, Option<RecordType>) {
+    let types = [
+        "concept",
+        "relation",
+        "relation-type",
+        "project",
+        "membership",
+        "group",
+    ];
+    let node = document.record_type("test.node").ok().cloned();
+    let types = types
+        .into_iter()
+        .chain(node.is_some().then_some("test.node"));
+    let records = types.flat_map(|name| document.list(name, &Fields::new()).unwrap());
+    (records.collect(), node)
+}
+
+fn names(document: &Document) -> Vec<String> {
+    let concepts = document.list("concept", &Fields::new()).unwrap();
+    let name = |concept: &Arc<Record>| match &concept.fields["name"] {
+        Value::Text(name) => name.to_string(),
+        value => panic!("{value:?}"),
+    };
+    concepts.iter().map(name).collect()
+}
+
+/// A closed document with one concept, "saved", and no backup.
+fn saved(folder: &Folder) {
+    let mut storage = folder.open().unwrap();
+    apply(&mut storage, vec![concept(id('a'), "saved")]).unwrap();
+    storage.close_well();
+    fs::remove_dir_all(folder.0.join("backups")).unwrap();
+}
+
+/// Writes one more concept and leaves it in the `-wal`, as a crash does.
+fn crash_after_saving(folder: &Folder) {
+    let mut db = database::connect(&folder.database(), OpenFlags::default()).unwrap();
+    let record = Record {
+        id: id('b'),
+        type_name: "concept".into(),
+        version: 1,
+        fields: fields([("name", text("in the log"))]),
+    };
+    database::write(&mut db, &[Change::Put(record.into())]).unwrap();
+    drop(db);
+    assert!(folder.0.join("nesso.db-wal").metadata().unwrap().len() > 0);
+}
+
+#[test]
+fn the_format_is_the_documented_one() {
+    let folder = Folder::new();
+    let mut storage = folder.open().unwrap();
+    storage.declare("test.node".into(), node_type()).unwrap();
+    let membership: Id = format!("membership:{}:{}", id('d'), id('a')).into();
+    let node = format!("test.node:{membership}");
+    let ends = [("project", id('d')), ("concept", id('a'))];
+    let ends = ends.map(|(name, id)| (name, Value::Ref(id)));
+    let of_node = fields([
+        ("membership", Value::Ref(membership.clone())),
+        ("x", Value::Number(5.0)),
+        ("bold", Value::Bool(true)),
+        ("color", text("\"red\"")),
+        ("at", Value::Date(NOW)),
+    ]);
+    let batch = vec![
+        concept(id('a'), "Memoria"),
+        create("project", id('d'), fields([("name", text(""))])),
+        create("membership", membership.clone(), fields(ends)),
+        create("test.node", node.as_str().into(), of_node),
+    ];
+    apply(&mut storage, batch).unwrap();
+    let before = content(storage.document());
+    storage.close_well();
+    let storage = folder.open().unwrap();
+    assert_eq!(content(storage.document()), before);
+    storage.close_well();
+
+    let db = folder.sqlite();
+    let version: i64 = db
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 1);
+    let row = db.query_row("SELECT * FROM records WHERE id = ?1", [&node], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+    });
+    let expected = format!(
+        r#"{{"at":1797930900000,"bold":true,"color":"\"red\"","membership":{{"@id":"{membership}"}},"x":5.0}}"#
+    );
+    assert_eq!(row, Ok((node, "test.node".to_string(), 3, expected)));
+    let row = db.query_row("SELECT * FROM record_types", [], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+    });
+    let expected = concat!(
+        r#"{"about":{"optional":true,"ref":"concept"},"at":{"optional":true,"type":"date"},"#,
+        r#""bold":{"optional":true,"type":"boolean"},"color":{"optional":true,"type":"text"},"#,
+        r#""membership":{"ref":"membership"},"x":"number"}"#
+    );
+    let key = r#"["membership"]"#.to_string();
+    assert_eq!(
+        row,
+        Ok(("test.node".to_string(), 3, expected.to_string(), key))
+    );
+}
+
+#[test]
+fn a_declaration_has_no_unknown_parts() {
+    let read = |field: &str| json::read_declaration(1, &format!(r#"{{"x":{field}}}"#), "[]");
+    let long = read(r#"{"type":"number","optional":false}"#);
+    assert_eq!(long, read(r#""number""#));
+    assert!(long.is_ok());
+    for field in [
+        r#""list""#,
+        r#"{"type":"list"}"#,
+        r#"{"type":"text","ref":"concept"}"#,
+        r#"{"type":"text","required":true}"#,
+        r#"{"type":"text","optional":1}"#,
+        r#"{"optional":true}"#,
+        "null",
+    ] {
+        assert!(read(field).is_err(), "{field}");
+    }
+}
+
+#[test]
+fn the_settings_are_in_effect() {
+    let folder = Folder::new();
+    let storage = folder.open().unwrap();
+    for (name, value) in [
+        ("journal_mode", "wal"),
+        ("locking_mode", "exclusive"),
+        ("synchronous", "2"),
+        ("fullfsync", "1"),
+        ("checkpoint_fullfsync", "1"),
+    ] {
+        let found = storage.run(move |db| {
+            db.query_row(
+                &format!("SELECT CAST({name} AS TEXT) FROM pragma_{name}"),
+                [],
+                |row| row.get::<_, String>(0),
+            )
+        });
+        assert_eq!(found.as_deref(), Ok(value), "{name}");
+    }
+}
+
+#[test]
+fn a_failed_write_is_tried_again() {
+    let folder = Folder::new();
+    let (told, heard) = channel();
+    let mut storage = Storage::open(
+        &folder.0,
+        || NOW,
+        move |problems| {
+            told.send(problems.clone()).unwrap();
+        },
+    )
+    .unwrap();
+    apply(&mut storage, vec![concept(id('a'), "first")]).unwrap();
+    storage.finish().unwrap();
+
+    storage.limit(2);
+    let long = "x".repeat(100_000);
+    apply(
+        &mut storage,
+        vec![rename(id('a'), "lost?"), concept(id('b'), &long)],
+    )
+    .unwrap();
+    let problems = heard.recv_timeout(SOON).unwrap();
+    assert_eq!(problems.save.as_ref().unwrap().code, ErrorCode::Disk);
+    assert_eq!(storage.problems(), problems);
+
+    // The document still works, and the disk has the state before.
+    apply(&mut storage, vec![rename(id('b'), &format!("{long}2"))]).unwrap();
+    assert!(storage.undo());
+    assert!(storage.finish().is_err());
+    let on_disk = storage.run(|db| names(&database::read(db).unwrap()));
+    assert_eq!(on_disk, ["first"]);
+
+    // Closing gives it back instead of losing changes.
+    let Err((mut storage, error)) = storage.close() else {
+        panic!("it can't have been saved");
+    };
+    assert_eq!(Some(error), problems.save);
+
+    // Room again, and the next change saves everything in order.
+    storage.limit(1_000);
+    apply(&mut storage, vec![Operation::Delete { id: id('a') }]).unwrap();
+    assert_eq!(heard.recv_timeout(SOON).unwrap(), Problems::default());
+    assert_eq!(storage.problems(), Problems::default());
+
+    // Or the caller asks.
+    storage.limit(0);
+    apply(&mut storage, vec![concept(id('c'), &long)]).unwrap();
+    assert!(heard.recv_timeout(SOON).unwrap().save.is_some());
+    storage.limit(1_000);
+    storage.retry();
+    assert_eq!(heard.recv_timeout(SOON).unwrap(), Problems::default());
+
+    let before = content(storage.document());
+    storage.close_well();
+    assert!(heard.recv().is_err(), "told only when something changes");
+    assert_eq!(content(folder.open().unwrap().document()), before);
+}
+
+#[test]
+fn a_document_has_one_owner() {
+    let folder = Folder::new();
+    let storage = folder.open().unwrap();
+    assert_eq!(folder.refused(), ErrorCode::InUse);
+    storage.settle();
+    let backup = &backups(&folder.0).unwrap()[0].path;
+    let error = restore(&folder.0, backup, NOW).unwrap_err();
+    assert_eq!(error.code, ErrorCode::InUse);
+    storage.close_well();
+
+    let mut other = Child::start("a_child_writes", &folder);
+    other.line();
+    assert_eq!(folder.refused(), ErrorCode::InUse);
+    other.kill();
+    folder.open().unwrap().close_well();
+
+    // As during a restore, when for a moment there is no document.
+    let owned = backup::own(&folder.0).unwrap();
+    fs::remove_file(folder.database()).unwrap();
+    assert_eq!(folder.refused(), ErrorCode::InUse);
+    // As a process that is just being started.
+    let _shared = owned.0.try_clone().unwrap();
+    drop(owned);
+    assert_eq!(folder.refused(), ErrorCode::Missing);
+}
+
+#[test]
+fn a_damaged_document_does_not_open_and_stays_as_it_is() {
+    /// Overwrites part of the page where the ids are indexed.
+    fn damage_the_index(folder: &Folder) {
+        let page: u32 = folder
+            .sqlite()
+            .query_row(
+                "SELECT rootpage FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'records'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let mut bytes = fs::read(folder.database()).unwrap();
+        // The last bytes of the page belong to its first entry.
+        bytes[page as usize * 4096 - 10] ^= 1;
+        fs::write(folder.database(), bytes).unwrap();
+    }
+    fn sql(folder: &Folder, sql: &str) {
+        folder.sqlite().execute_batch(sql).unwrap();
+    }
+    let damages: [fn(&Folder); 9] = [
+        |folder| {
+            fs::write(
+                folder.database(),
+                "not a database, but long enough to be one".repeat(20),
+            )
+            .unwrap()
+        },
+        |folder| {
+            let bytes = fs::read(folder.database()).unwrap();
+            fs::write(folder.database(), &bytes[..bytes.len() / 2]).unwrap();
+        },
+        damage_the_index,
+        |folder| sql(folder, "PRAGMA user_version = 0"),
+        |folder| sql(folder, "DROP TABLE record_types"),
+        |folder| sql(folder, "UPDATE records SET fields = '{'"),
+        |folder| sql(folder, r#"UPDATE records SET fields = '{"name":null}'"#),
+        |folder| {
+            sql(
+                folder,
+                r#"UPDATE records SET fields = '{"name":"a","new":1}'"#,
+            )
+        },
+        |folder| sql(folder, "UPDATE records SET type = 'other'"),
+    ];
+    for (at, damage) in damages.into_iter().enumerate() {
+        let folder = Folder::new();
+        saved(&folder);
+        damage(&folder);
+        let before = folder.files();
+        assert_eq!(folder.refused(), ErrorCode::Damaged, "{at}");
+        assert_eq!(folder.files(), before, "{at}");
+    }
+}
+
+#[test]
+fn a_newer_document_stays_as_it_is() {
+    let folder = Folder::new();
+    saved(&folder);
+    folder
+        .sqlite()
+        .execute_batch("PRAGMA user_version = 2; PRAGMA writable_schema = ON; \
+             UPDATE sqlite_schema SET sql = 'CREATE TABLE records IN A NEW WAY' WHERE name = 'records'",
+        )
+        .unwrap();
+    let before = folder.files();
+    assert_eq!(folder.refused(), ErrorCode::NewerFormat);
+    assert_eq!(folder.files(), before);
+
+    // With a log left by a crash, and the newer version only in there.
+    let folder = Folder::new();
+    saved(&folder);
+    crash_after_saving(&folder);
+    let db = database::connect(&folder.database(), OpenFlags::default()).unwrap();
+    db.pragma_update(None, "user_version", 2).unwrap();
+    drop(db);
+    let before = folder.files();
+    assert_eq!(before.len(), 2, "the document and its log");
+    assert_eq!(folder.refused(), ErrorCode::NewerFormat);
+    assert_eq!(folder.files(), before);
+}
+
+#[test]
+fn a_log_left_by_a_crash_is_read() {
+    let folder = Folder::new();
+    saved(&folder);
+    crash_after_saving(&folder);
+    let storage = folder.open().unwrap();
+    assert_eq!(names(storage.document()), ["saved", "in the log"]);
+}
+
+#[test]
+fn a_restored_backup_replaces_the_document() {
+    let folder = Folder::new();
+    saved(&folder);
+    // The day's first opening makes the backup.
+    folder.open().unwrap().close_well();
+    crash_after_saving(&folder);
+    let mut bytes = fs::read(folder.database()).unwrap();
+    bytes[..16].fill(0);
+    fs::write(folder.database(), bytes).unwrap();
+    let before = folder.files();
+    assert_eq!(folder.refused(), ErrorCode::Damaged);
+
+    let backup = backups(&folder.0).unwrap().remove(0);
+    assert_eq!(backup.date, NOW);
+    let invalid = folder.0.join("backups/invalid");
+    fs::write(&invalid, "nothing").unwrap();
+    let error = restore(&folder.0, &invalid, NOW).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Damaged);
+    fs::remove_file(invalid).unwrap();
+    fs::remove_file(folder.0.join("backups/nesso.part")).unwrap();
+    assert_eq!(folder.files(), before, "nothing was set aside");
+
+    restore(&folder.0, &backup.path, NOW + 1_000).unwrap();
+    let after = folder.files();
+    for suffix in ["", "-wal"] {
+        let aside = format!("nesso-unreadable-2026-12-22T091501Z.db{suffix}");
+        let document = folder.0.join(format!("nesso.db{suffix}"));
+        assert_eq!(after[&folder.0.join(aside)], before[&document]);
+    }
+    assert!(!after.contains_key(&folder.0.join("nesso.db-wal")));
+    let storage = folder.open().unwrap();
+    assert_eq!(names(storage.document()), ["saved"]);
+}
+
+#[test]
+fn a_missing_document_is_not_replaced_by_an_empty_one() {
+    let folder = Folder::new();
+    saved(&folder);
+    folder.open().unwrap().close_well();
+    // Also what is left if the computer stops halfway through a restore.
+    for empty in [false, true] {
+        fs::remove_file(folder.database()).unwrap();
+        if empty {
+            fs::write(folder.database(), "").unwrap();
+        }
+        let before = folder.files();
+        assert_eq!(folder.refused(), ErrorCode::Missing);
+        assert_eq!(folder.files(), before);
+        let backup = backups(&folder.0).unwrap().remove(0);
+        restore(&folder.0, &backup.path, NOW + i64::from(empty) * 1_000).unwrap();
+        let storage = folder.open().unwrap();
+        assert_eq!(names(storage.document()), ["saved"]);
+        storage.close_well();
+    }
+
+    // SQLite would delete a log without its database.
+    fs::remove_dir_all(folder.0.join("backups")).unwrap();
+    crash_after_saving(&folder);
+    fs::remove_file(folder.database()).unwrap();
+    let before = folder.files();
+    assert_eq!(folder.refused(), ErrorCode::Missing);
+    assert_eq!(folder.files(), before);
+}
+
+#[test]
+fn the_last_seven_daily_backups_are_kept() {
+    let folder = Folder::new();
+    let now = Arc::new(AtomicI64::new(NOW));
+    let clock = now.clone();
+    let clock = move || clock.load(Ordering::Relaxed);
+    let mut storage = Storage::open(&folder.0, clock, |_| {}).unwrap();
+    let days = || {
+        let backups = backups(&folder.0).unwrap().into_iter();
+        backups
+            .map(|backup| (backup.date - NOW) / DAY)
+            .collect::<Vec<_>>()
+    };
+    apply(&mut storage, vec![concept(id('a'), "day 0")]).unwrap();
+    storage.settle();
+    for day in 1..10 {
+        now.fetch_add(DAY, Ordering::Relaxed);
+        // Reading isn't a reason for another one.
+        storage.settle();
+        assert_eq!(days().first(), Some(&(day - 1)));
+        for change in ["first", "second"] {
+            let name = format!("day {day}, {change}");
+            apply(&mut storage, vec![rename(id('a'), &name)]).unwrap();
+            storage.settle();
+        }
+    }
+    assert_eq!(days(), [9, 8, 7, 6, 5, 4, 3]);
+    storage.close_well();
+
+    let latest = backups(&folder.0).unwrap().remove(0).path;
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY;
+    let backup = database::read(&database::connect(&latest, flags).unwrap()).unwrap();
+    assert_eq!(names(&backup), ["day 9, first"]);
+}
+
+#[test]
+fn a_day_without_changes_has_no_backup() {
+    let folder = Folder::new();
+    saved(&folder);
+    // Opens the document on this day, and returns the days with a backup.
+    let open = |day: i64, change: fn(&mut Storage)| {
+        let mut storage = Storage::open(&folder.0, move || NOW + day * DAY, |_| {}).unwrap();
+        storage.settle();
+        change(&mut storage);
+        storage.settle();
+        assert_eq!(storage.problems(), Problems::default());
+        storage.close_well();
+        assert!(!folder.0.join("backups/nesso.part").exists());
+        let backups = backups(&folder.0).unwrap().into_iter();
+        backups
+            .map(|backup| (backup.date - NOW) / DAY)
+            .collect::<Vec<_>>()
+    };
+    for day in 0..9 {
+        assert_eq!(open(day, |_| {}), [0]);
+    }
+    // The document is the same again, even if its file isn't.
+    let change = |storage: &mut Storage| {
+        apply(storage, vec![rename(id('a'), "changed")]).unwrap();
+        assert!(storage.undo());
+    };
+    assert_eq!(open(9, change), [0]);
+    assert_eq!(open(10, |_| {}), [0]);
+
+    // A change after the day's opening is in the next backup, whenever that is.
+    let change = |storage: &mut Storage| {
+        apply(storage, vec![rename(id('a'), "late")]).unwrap();
+    };
+    assert_eq!(open(11, change), [0]);
+    assert_eq!(open(20, |_| {}), [20, 0]);
+    let declare = |storage: &mut Storage| {
+        storage.declare("test.node".into(), node_type()).unwrap();
+    };
+    assert_eq!(open(21, declare), [20, 0]);
+    assert_eq!(open(22, |_| {}), [22, 20, 0]);
+
+    // The same as the document, but no longer good.
+    let latest = backups(&folder.0).unwrap().remove(0).path;
+    fs::write(latest, "damaged").unwrap();
+    assert_eq!(open(23, |_| {}), [23, 22, 20, 0]);
+}
+
+#[test]
+fn a_failed_backup_leaves_the_older_ones() {
+    let folder = Folder::new();
+    saved(&folder);
+    let backup_folder = folder.0.join("backups");
+    fs::create_dir(&backup_folder).unwrap();
+    for day in 10..17 {
+        fs::write(
+            backup_folder.join(format!("nesso-2026-12-{day}T000000Z.db")),
+            "",
+        )
+        .unwrap();
+    }
+    // This one can't be deleted, and the copy can't be made.
+    let oldest = backup_folder.join("nesso-2026-12-09T000000Z.db");
+    fs::create_dir(&oldest).unwrap();
+    fs::create_dir(backup_folder.join("nesso.part")).unwrap();
+    let (told, heard) = channel();
+    let mut storage = Storage::open(
+        &folder.0,
+        || NOW,
+        move |problems| {
+            told.send(problems.clone()).unwrap();
+        },
+    )
+    .unwrap();
+    let problems = heard.recv_timeout(SOON).unwrap();
+    assert!(problems.backup.is_some());
+    assert_eq!(problems.save, None);
+    assert_eq!(backups(&folder.0).unwrap().len(), 8);
+    apply(&mut storage, vec![rename(id('a'), "still saved")]).unwrap();
+    storage.finish().unwrap();
+
+    fs::remove_dir(backup_folder.join("nesso.part")).unwrap();
+    // What a crash can leave there doesn't end up in the backup.
+    fs::write(backup_folder.join("nesso.part"), "half a copy").unwrap();
+    fs::write(backup_folder.join("nesso.part-journal"), "old").unwrap();
+    for _ in 0..2 {
+        storage.retry();
+        storage.settle();
+        assert!(storage.problems().backup.is_some(), "one is too many");
+        assert_eq!(backups(&folder.0).unwrap()[0].date, NOW);
+    }
+
+    fs::remove_dir(&oldest).unwrap();
+    fs::write(&oldest, "").unwrap();
+    storage.retry();
+    assert_eq!(heard.recv_timeout(SOON).unwrap(), Problems::default());
+    let backups = backups(&folder.0).unwrap();
+    assert_eq!((backups.len(), backups[0].date), (7, NOW));
+    assert!(!backup_folder.join("nesso.part").exists());
+}
+
+/// Another process, which runs one ignored test on a folder.
+struct Child(std::process::Child, BufReader<std::process::ChildStdout>);
+
+impl Child {
+    fn start(test: &str, folder: &Folder) -> Self {
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", "--nocapture"])
+            .arg(format!("storage::tests::{test}"))
+            .env("NESSO_TEST_FOLDER", &folder.0)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let out = BufReader::new(child.stdout.take().unwrap());
+        Self(child, out)
+    }
+
+    /// The next batch it says is saved.
+    fn line(&mut self) -> Option<u32> {
+        let mut line = String::new();
+        while self.1.read_line(&mut line).unwrap() > 0 {
+            if let Some(batch) = line.strip_prefix("saved ") {
+                return Some(batch.trim().parse().unwrap());
+            }
+            line.clear();
+        }
+        None
+    }
+
+    /// Returns the last batch it said was saved, if it wasn't read already.
+    fn kill(mut self) -> Option<u32> {
+        self.0.kill().unwrap();
+        self.0.wait().unwrap();
+        std::iter::from_fn(|| self.line()).last()
+    }
+}
+
+/// Batch n renames 200 concepts to n and adds one named after itself.
+#[test]
+#[ignore = "run by other tests, in another process"]
+fn a_child_writes() {
+    let folder = std::env::var_os("NESSO_TEST_FOLDER").expect("run by other tests");
+    let mut storage = Storage::open(Path::new(&folder), || NOW, |_| {}).unwrap();
+    let first = names(storage.document()).len().saturating_sub(200);
+    let fixed = |at| -> Id { format!("{at:08x}-0000-4000-8000-000000000000").into() };
+    if first == 0 {
+        let concepts = (0..200).map(|at| concept(fixed(at), "0")).collect();
+        apply(&mut storage, concepts).unwrap();
+    }
+    for batch in first + 1..first + 10_000 {
+        let mut operations: Vec<_> = (0..200)
+            .map(|at| rename(fixed(at), &batch.to_string()))
+            .collect();
+        operations.insert(100, concept(fixed(1_000 + batch), &format!("log {batch}")));
+        apply(&mut storage, operations).unwrap();
+        // The others leave batches waiting.
+        if batch % 8 == 0 {
+            storage.finish().unwrap();
+            // Not `println!`, which panics when nobody reads.
+            let mut out = std::io::stdout();
+            writeln!(out, "\nsaved {batch}")
+                .and_then(|()| out.flush())
+                .ok();
+        }
+    }
+}
+
+#[test]
+fn a_killed_process_leaves_whole_batches_in_order() {
+    let folder = Folder::new();
+    let mut batches = 0;
+    for round in 0..10 {
+        let mut child = Child::start("a_child_writes", &folder);
+        let first = child.line().unwrap();
+        std::thread::sleep(Duration::from_millis(round * 7));
+        let said = child.kill().unwrap_or(first);
+
+        let storage = folder.open().unwrap();
+        let mut names = names(storage.document());
+        let logs = names.split_off(200);
+        let last = logs.len() as u32;
+        assert!(
+            last >= said,
+            "batch {said} was saved, but only {last} are there"
+        );
+        assert!(last > batches);
+        batches = last;
+        assert!(
+            names.iter().all(|name| *name == last.to_string()),
+            "half a batch"
+        );
+        let expected = (1..=last).map(|batch| format!("log {batch}"));
+        assert!(logs.into_iter().eq(expected), "a batch is missing");
+        storage.close_well();
+    }
+}
