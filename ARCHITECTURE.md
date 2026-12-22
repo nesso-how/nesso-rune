@@ -206,12 +206,21 @@ They cover each rule above, with real files in temporary folders. `storage/prope
 | Component | What it is |
 |---|---|
 | `button` | Rune Kit's, unchanged |
+| `checkbox` | Rune Kit's, unchanged |
 | `icon_button` | Rune Kit's, with a tooltip that is also its accessible name |
 | `context_menu` | Rune Kit's, opened at a point |
 | `tree` | Rune Kit's, with the row that is open in the window and a button on hover. Tab skips that button: the Menu key and Shift+F10 open the same menu from the row |
+| `split_view` | Rune Kit's, without its title bar. Dragging a panel stops at 200 points instead of closing it, so it can't disappear by mistake |
+| `text_field` | Rune Kit's, under its label |
+| `choice` | a text field that lists the names matching what is typed, and offers to create a new one. Ours, on Rune Kit's list: its combobox opens from a button and has its own field |
+| `section` | Rune Kit's, with a line above and a detail such as a count |
+| `search` | a dialog with a field and grouped results, on the same list as `choice`. It doesn't use Rune Kit's dialog, which stays centered, so the field would move as results change |
+| `confirmation` | Rune Kit's dialog, with room for a checkbox above its two buttons |
+| `toast` | Rune Kit's, on one row with "Undo". The caller decides when it closes |
+| `empty_state` | ours |
 | `panel_header` | ours, with one fixed height so the content below never shifts |
 
-**Gallery.** `cargo run -p nesso-ui --example gallery` opens a window with a scene per component in its states, and the Explorer on sample data. It is an example, so it is never part of the app. A test checks that every component has a scene. To save one as an image, `--settle` is needed: a tree draws its rows only after it knows its height.
+**Gallery.** `cargo run -p nesso-ui --example gallery` opens a window with a scene per component in its states, and the Explorer and the right panel on sample data. It is an example, so it is never part of the app. A test checks that every component has a scene. To save one as an image, `--settle` is needed: a tree draws its rows only after it knows its height.
 
 ```sh
 cargo run -p nesso-ui --example gallery -- --scene explorer --settle --snap explorer.png --theme dark --size 308x560

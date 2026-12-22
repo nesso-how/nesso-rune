@@ -1,7 +1,16 @@
 //! One file per component; the gallery has scenes for each.
 
 pub mod button;
+pub mod checkbox;
+pub mod choice;
+pub mod confirmation;
 pub mod context_menu;
+pub mod empty_state;
 pub mod icon_button;
 pub mod panel_header;
+pub mod search;
+pub mod section;
+pub mod split_view;
+pub mod text_field;
+pub mod toast;
 pub mod tree;

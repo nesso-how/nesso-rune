@@ -2,7 +2,7 @@
 
 Where we want to go, and why. Current phase: **building milestone 1**.
 
-**Next step:** the remaining components in `crates/ui`: right panel, search, and messages.
+**Next step:** the window.
 
 How to read it: what is written here is decided, unless it is marked **Proposal**. The mark on a section covers all of it. When something is built, its description moves to [ARCHITECTURE.md](ARCHITECTURE.md), along with the reason when the choice isn't obvious. So this file gets shorter over time; past versions are in Git.
 
@@ -300,7 +300,7 @@ A **project is opened**; everything else **is selected**. There is one selection
 
 ### Components
 
-The theme, the first components, and the gallery are built: see `ARCHITECTURE.md`. Still to build:
+The theme, the components for the Explorer, the right panel, search, and messages, and the gallery are built: see `ARCHITECTURE.md`. Still to build:
 
 - **The other components we use**, re-exported from Rune Kit, plus the few it lacks. They arrive when a screen needs them, not all at once. We adapt them first through the theme, and with our own code only where that isn't enough.
 - **The same components for plugins**, as `ui.button` and so on: `@rune/ui` has only boxes and text, so each plugin would otherwise draw its own button.
@@ -320,14 +320,9 @@ Milestone 1 still needs these. "Rune Kit" means the component exists there, not 
 
 | Where | Component | Starts from |
 |---|---|---|
-| Everywhere | divider | Rune Kit |
-| Window | resizable panels, scroll area | Rune Kit |
-| Right panel | text field, searchable choice, collapsible section, color picker | Rune Kit |
+| Right panel | color picker, with the map | Rune Kit |
 | | note editor | Rune Kit's `TextArea`, with the Markdown styling tried in the spike |
 | Map | toolbar | Rune Kit |
-| Search | dialog with a field and a list of results | Rune Kit's dialog and field, and its `search` for matching, which already handles accents |
-| Messages | confirmation dialog, notification with "Undo" | Rune Kit |
-| | empty state | ours |
 
 Tabs, tables, switches, and settings wait for a screen that needs them.
 
