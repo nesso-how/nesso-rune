@@ -81,6 +81,8 @@ fn describe(document: &Document) -> Vec<String> {
         .iter()
         .map(|record| {
             let fields = record.fields.iter().map(|(field, value)| match value {
+                // It depends on what was there before; the order has its own test.
+                Value::Number(_) if &**field == "order" => String::new(),
                 Value::Ref(id) => format!(" {field}={}", name(id)),
                 Value::Text(text) => format!(" {field}={text}"),
                 Value::Bool(value) => format!(" {field}={value}"),
@@ -149,6 +151,41 @@ fn importing_again_adds_copies_but_reuses_relation_types() {
 }
 
 #[test]
+fn groups_and_projects_keep_their_order_after_what_was_there() {
+    let folder = Folder::new();
+    let mut storage = folder.open().unwrap();
+    for command in ["group.create", "project.create"] {
+        let params = json!({ "name": "Mine" });
+        storage.run(command, params, &person()).unwrap();
+    }
+    let mut backup = backup();
+    let workspace = &mut backup["records"]["document"]["workspace"];
+    workspace["mapGroups"] =
+        json!([{ "id": "g", "name": "Zoology" }, { "id": "h", "name": "Botany" }]);
+    workspace["maps"] = json!([
+        { "id": "m1", "name": "Whales", "groupId": "g", "members": [] },
+        { "id": "m2", "name": "Notes", "members": [] },
+        { "id": "m3", "name": "Ants", "groupId": "g", "members": [] },
+        { "id": "m4", "name": "Drafts", "members": [] },
+    ]);
+    let import = read_json(&folder, &backup).unwrap();
+    storage.import(import, &person()).unwrap();
+    let names = |type_name, group: Option<&Id>| {
+        let mut records = crate::ordered(storage.document(), type_name);
+        records.retain(|record| record.reference("group") == group);
+        let names = records.iter().map(|record| match &record.fields["name"] {
+            Value::Text(name) => name.to_string(),
+            name => panic!("{name:?}"),
+        });
+        names.collect::<Vec<_>>()
+    };
+    assert_eq!(names("group", None), ["Mine", "Zoology", "Botany"]);
+    assert_eq!(names("project", None), ["Mine", "Notes", "Drafts"]);
+    let zoology = &crate::ordered(storage.document(), "group")[1].id;
+    assert_eq!(names("project", Some(zoology)), ["Whales", "Ants"]);
+}
+
+#[test]
 fn built_in_types_have_the_name_that_was_shown() {
     let shown = |name, language| shown_name(PART_OF, name, language);
     assert_eq!(shown("partOf", None), "is part of");
@@ -176,16 +213,37 @@ fn an_import_needs_permission_for_all_it_writes() {
 }
 
 #[test]
-fn an_empty_backup_adds_nothing() {
+fn an_import_leaves_alone_the_lists_it_adds_nothing_to() {
     let folder = Folder::new();
     let mut storage = folder.open().unwrap();
+    // Numbering it, to put others after it, would be a change.
+    let id = new_id().unwrap();
+    let operation = create("project", id.clone(), named("Mine", None));
+    let batch = Batch {
+        author: Author::Person,
+        command: "test".into(),
+        operations: vec![operation],
+    };
+    storage.apply(batch, &Permissions::All).unwrap();
     let mut backup = backup();
     backup["records"]["document"]["graph"] = Json::Null;
     backup["records"]["document"]["workspace"] = Json::Null;
     let import = read_json(&folder, &backup).unwrap();
     assert_eq!((import.projects, import.concepts), (0, 0));
     storage.import(import, &person()).unwrap();
-    assert!(storage.document().next_undo().is_none());
+    assert_eq!(&*storage.document().next_undo().unwrap().command, "test");
+
+    let graph = json!({ "schemaVersion": 4, "@graph": [] });
+    backup["records"]["document"]["graph"] = graph;
+    backup["records"]["document"]["workspace"] = json!({
+        "mapGroups": [{ "id": "g", "name": "Biology" }],
+        "pinnedMapIds": [],
+        "maps": [{ "id": "m", "name": "Cells", "groupId": "g", "members": [] }],
+    });
+    let import = read_json(&folder, &backup).unwrap();
+    storage.import(import, &person()).unwrap();
+    let mine = storage.document().get(&id).unwrap();
+    assert_eq!(mine.fields, named("Mine", None));
 }
 
 #[test]

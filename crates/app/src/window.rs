@@ -152,6 +152,14 @@ impl Nesso {
 
     /// Runs a command for the person, and shows its result, or why it was refused.
     pub fn run(&mut self, command: &str, params: Json) -> Option<Json> {
+        self.change(|storage, person| storage.run(command, params, person))
+    }
+
+    /// The same for a change made of several commands.
+    pub fn change(
+        &mut self,
+        change: impl FnOnce(&mut Storage, &Caller) -> Result<Json, Error>,
+    ) -> Option<Json> {
         let Phase::Open(storage) = &mut self.phase else {
             self.refused = Some("The document is closing".into());
             return None;
@@ -160,7 +168,7 @@ impl Nesso {
             author: Author::Person,
             permissions: Permissions::All,
         };
-        match storage.run(command, params, &person) {
+        match change(storage, &person) {
             Ok(answer) => {
                 self.refused = None;
                 self.show();

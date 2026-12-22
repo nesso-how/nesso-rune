@@ -20,9 +20,9 @@ It never uses Rune, files, the network, the clock, or randomness: callers pass i
 | `concept` | `name`, optional `note` in Markdown | The common language of plugins |
 | `relation` | `source` and `target`, both concepts; optional `type` | Same |
 | `relation-type` | `name` | Same |
-| `project` | `name`, optional `note`, `group`, `pinned` | Map, review, and reading must know what you are working on |
+| `project` | `name`, optional `note`, `group`, `pinned`, `order` | Map, review, and reading must know what you are working on |
 | `membership` | `project`, `concept`: its key | Says which concepts are in a project |
-| `group` | `name` | Organizes projects in the Explorer |
+| `group` | `name`, optional `order` | Organizes projects in the Explorer |
 | of a plugin, such as `review.answer` | declared by the plugin | Gives plugins their own data with the same guarantees |
 
 All but the last mean something to Nesso; the core keeps plugin records without knowing what they mean. Concepts and relations aren't a plugin because, without a shared meaning, Nesso would be a generic database and every plugin would invent its own concepts.
@@ -80,7 +80,7 @@ Data changes only through batches of `create`, `update`, and `delete`:
 
 ## Host
 
-`crates/host` is a library for everything Nesso does without a window. Today it has three modules: `commands`, `storage`, which keeps the document on disk, and `import`, which reads backups of the previous Nesso.
+`crates/host` is a library for everything Nesso does without a window. Today it has four modules: `commands`, `order`, which sorts groups and projects, `storage`, which keeps the document on disk, and `import`, which reads backups of the previous Nesso.
 
 ### Commands
 
@@ -91,8 +91,10 @@ Everything a person can do to a document, except importing (see below), goes thr
 | `group.create` | `name`, `id?` | `{ id }` |
 | `group.update` | `id`, `name?` | `{}` |
 | `group.delete` | `id` | `{}` |
+| `group.move` | `id`, `before?` | `{}` |
 | `project.create` | `name`, `note?`, `group?`, `pinned?`, `id?` | `{ id }` |
-| `project.update` | `id`, `name?`, `note?`, `group?`, `pinned?` | `{}` |
+| `project.update` | `id`, `name?`, `note?`, `pinned?` | `{}` |
+| `project.move` | `id`, `group?`, `before?` | `{}` |
 | `project.delete` | `id`, `delete-orphans?` | `{}` |
 | `project.add-concept` | `project`, `concept` | `{ id }` of the membership |
 | `project.remove-concept` | `project`, `concept`, `delete-orphans?` | `{}` |
@@ -112,6 +114,7 @@ Everything a person can do to a document, except importing (see below), goes thr
 - It never asks for confirmation; the interface does, before running it.
 - **New ids** come from SQLite's random numbers, seeded by the system, which avoids a dependency. The caller can also choose the id, to know it beforehand.
 - **`concept.create` with a `project`** also adds the new concept to it, in the same step.
+- **`group.move` and `project.move`** put an element before another one, or last without `before`. Without `group` a project stays in its own; `null` takes it out. Only they and the creation, which puts it last, set `order`, a number used only to sort: a move normally changes one record, with a number between its neighbors. The others in the same place are numbered again only when none is left there. What has no `order` comes last, by name; `ordered` gives the result. After a group is deleted, its projects mix with those without a group by number.
 - **`delete-orphans`** also deletes the concepts that are in no other project. It is off unless given, so forgetting it loses nothing. It needs permission to read memberships. `orphans` lists those concepts, for whoever wants to show them first.
 - **A relation's `type` is a name:** it reuses the type with that name, or creates it. Spaces around it and case don't count, but a type written exactly the same wins; among those that differ only in case it takes the first by id. An empty name removes the type. No command renames or deletes a type, so writing its name with a different case doesn't fix it, as in the current Nesso. Giving a name needs permission to read relation types, or the answer would tell which ones exist.
 - **Undo and redo:** a person can do it to any change; an agent or a plugin only to its own, so it can't take back by mistake what a person has just done. Permissions wouldn't be enough: deleting a concept also takes records of plugins the agent can't write, and it couldn't undo that. In the result, `author` is `"person"`, `{ "agent": name }`, or `{ "plugin": name }`.
@@ -134,6 +137,7 @@ Errors have a stable code and say how to fix the problem. Besides the core's: `u
 | hidden default type | no type |
 | position, color, text style, curve, plugin data | not read |
 
+- **Groups and projects** keep their order, after those already there. Pinned maps had an order of their own, which is lost: here pinned projects follow the Explorer.
 - **It always adds**, with new ids, so importing twice makes two copies. Updating would mean choosing who wins when both apps changed a concept, too much for something done once or twice. Changes made in one app don't reach the other.
 - **Built-in relation types** are saved with a code, such as `partOf`, so they get the name that was shown, in the language of the backup, or English if it has none. A name the person changed stays. The hidden default is recognized only if it is the built-in one: which other type is hidden depends on a plugin, and the backup doesn't say.
 - **Left out and counted:** relations from a concept to itself, which the core refuses, and those that become identical because their types have the same name.
@@ -167,7 +171,7 @@ backups/nesso.part                            a copy in progress, never taken fo
 nesso-unreadable-2026-12-22T101500Z.db        set aside by a restore, with its -wal
 ```
 
-The format version is SQLite's `user_version`, now 1. It also goes up when one of Nesso's record types is added or changes, because an older Nesso couldn't read it. So a document from a newer Nesso is recognized before reading it, instead of looking damaged. Two tables:
+The format version is SQLite's `user_version`, now 1. It also goes up when one of Nesso's record types is added or changes, because an older Nesso couldn't read it. So a document from a newer Nesso is recognized before reading it, instead of looking damaged. Adding `order` left it at 1, because no version of the app was out yet and the field is optional. Two tables:
 
 | Table | Columns |
 |---|---|
@@ -234,7 +238,7 @@ They cover each rule above, with real files in temporary folders. `storage/prope
 | `checkbox` | Rune Kit's, unchanged |
 | `icon_button` | Rune Kit's, with a tooltip that is also its accessible name |
 | `context_menu` | Rune Kit's, opened at a point |
-| `tree` | Rune Kit's, with the row that is open in the window and a button on hover. Tab skips that button: the Menu key and Shift+F10 open the same menu from the row |
+| `tree` | Rune Kit's, with the row that is open in the window and a button on hover. Rows can be dragged with Rune's payloads: each half of a row says when something is over it, the app decides where it would go, and a line or an outline shows it. Tab skips that button: the Menu key and Shift+F10 open the same menu from the row |
 | `split_view` | Rune Kit's, without its title bar. Dragging a panel stops at 200 points instead of closing it, so it can't disappear by mistake |
 | `text_field` | Rune Kit's, under its label |
 | `choice` | a text field that lists the names matching what is typed, and offers to create a new one. Ours, on Rune Kit's list: its combobox opens from a button and has its own field |
@@ -257,7 +261,7 @@ cargo run -p nesso-ui --example gallery -- --scene explorer --settle --snap expl
 `crates/app` is the program, `nesso`. Today it is only the window, with the Explorer; the CLI and MCP come later. `NESSO_DATA=/some/folder cargo run -p nesso-app` opens it on another document.
 
 - **The document** has four phases, `Opening`, `Open`, `NotOpen`, and `Closing`, with one transition function, `step`. Opening and closing run off the UI thread. They need no `Attempt`: each happens once at a time, so no answer can be taken for another.
-- **Changes** all go through one function, which runs a host command as the person and then redraws the Explorer from the document. If the command is refused, a notice says why until it is dismissed.
+- **Changes** all go through one function, which runs a host command, or several as one undo step, as the person and then redraws the Explorer from the document. If the command is refused, a notice says why until it is dismissed.
 - **When saving fails**, a notice stays until everything is saved, with the reason and "Retry". A failed backup has its own.
 - **Closing** first keeps the name being written, then waits for the disk. If something can't be saved, the document stays open and the window asks whether to close anyway. While it is still opening there is nothing to lose, so it quits at once. When the system is logging out or shutting down the window blocks until it is saved, because asking to wait would cancel the logout.
 - **When the document doesn't open**, for example because another window has it, the window says why and only lets the person quit.
@@ -265,7 +269,7 @@ cargo run -p nesso-ui --example gallery -- --scene explorer --settle --snap expl
 
 **Title bar.** The headers of the Explorer and of the center take its place, as tall as it is, so the content reaches the top. Rune says how much of the row the system's buttons take: nothing in full screen, or where Linux keeps its own title bar. Notices are in the center, below its header, so they never cover those buttons.
 
-**Explorer.** Two levels, group → project: no nested folders and no files. Pinned projects come first, then the groups, then the projects without one, each by name. A pinned project also appears in its group; when open, only the row in the group is highlighted. "New group" and "New project" are icons at the right of its header, and create the record at once, with the cursor in its name; until it has one it reads "Untitled". The menu of a row can rename, pin, move to a group, and delete, as in the current Nesso. Deleting a project also deletes the concepts found only there, with a checkbox to keep them: concepts created by mistake would otherwise pile up in the graph.
+**Explorer.** Two levels, group → project: no nested folders and no files. Pinned projects come first, then the groups, then the projects without one, in the order the person gives them; the pinned ones follow it too, so they can't be moved there. A pinned project also appears in its group; when open, only the row in the group is highlighted. "New group" and "New project" are icons at the right of its header, and create the record at once, with the cursor in its name; until it has one it reads "Untitled". Dragging a row, or "Move up" and "Move down" in its menu, changes the order; a project can also be dragged to another group or out of them, and the title for projects without a group appears for that even when there are none. A project dropped on a title goes last there. The menu of a row can also rename, pin, move to a group, and delete, as in the current Nesso. Deleting a project also deletes the concepts found only there, with a checkbox to keep them: concepts created by mistake would otherwise pile up in the graph.
 
 With no projects and no concepts, the center asks "What are you studying?" and offers "New project".
 

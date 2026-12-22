@@ -66,11 +66,67 @@ impl Window {
 
     fn click(&mut self, text: &str) {
         let tree = self.ui.accessibility_json();
-        let (x, y) = middle(&tree, text).unwrap_or_else(|| panic!("no {text:?} in {tree:#}"));
+        let at = middle(&tree, text).unwrap_or_else(|| panic!("no {text:?} in {tree:#}"));
+        self.click_at(at);
+    }
+
+    fn click_at(&mut self, (x, y): (f32, f32)) {
         self.ui.pointer_move(x, y);
         self.ui.pointer_down(x, y);
         self.ui.pointer_up(x, y);
         self.frame();
+    }
+
+    /// The Explorer has buttons and rows with the same names.
+    fn click_in_menu(&mut self, item: &str) {
+        let tree = self.ui.accessibility_json();
+        self.click_at(find(&tree, item, &["menu-item", "menu-item-radio"]).unwrap());
+    }
+
+    /// Picks up a row and holds it over another, `part` of the way down.
+    fn drag(&mut self, row: &str, over: &str, part: f32) -> (f32, f32) {
+        let find = |window: &Self, row: &str| {
+            let tree = window.ui.accessibility_json();
+            middle(&tree, row).unwrap_or_else(|| panic!("no {row:?}"))
+        };
+        let (x, y) = find(self, row);
+        self.ui.pointer_move(x, y);
+        self.ui.pointer_down(x, y);
+        self.ui.pointer_move(x, y + 12.0);
+        self.frame();
+        // Found only now: a title can appear when the drag starts.
+        let (x, y) = find(self, over);
+        let y = y + (part - 0.5) * 36.0;
+        self.ui.pointer_move(x, y);
+        self.frame();
+        (x, y)
+    }
+
+    fn drop(&mut self, row: &str, over: &str, part: f32) {
+        let (x, y) = self.drag(row, over, part);
+        self.ui.pointer_up(x, y);
+        self.frame();
+    }
+
+    /// The groups in order, each with its projects, and then the projects without one.
+    fn order(&self) -> String {
+        let Phase::Open(storage) = &self.ui.state.phase else {
+            panic!("the document isn't open");
+        };
+        let document = storage.document();
+        let name = |record: &nesso_core::Record| match &record.fields["name"] {
+            nesso_core::Value::Text(name) => name.chars().take(7).collect::<String>(),
+            _ => panic!("a name is text"),
+        };
+        let projects = nesso_host::ordered(document, "project");
+        let inside = |group: Option<&nesso_core::Id>| {
+            let inside = projects.iter().filter(|p| p.reference("group") == group);
+            inside.map(|p| name(p)).collect::<Vec<_>>().join(", ")
+        };
+        let groups = nesso_host::ordered(document, "group");
+        let groups = groups.iter();
+        let groups = groups.map(|group| format!("{}: {}; ", name(group), inside(Some(&group.id))));
+        groups.collect::<String>() + &inside(None)
     }
 
     fn names(&self, type_name: &str) -> Vec<String> {
@@ -93,13 +149,17 @@ impl Window {
 
 /// The middle of the button or row with this name.
 fn middle(node: &rune::rune_json::Value, name: &str) -> Option<(f32, f32)> {
+    find(node, name, &["button", "tree-item", "check-box"])
+}
+
+fn find(node: &rune::rune_json::Value, name: &str, roles: &[&str]) -> Option<(f32, f32)> {
     let role = node["role"].as_str().unwrap_or_default();
-    if node["name"] == name && ["button", "treeitem", "menuitem", "check-box"].contains(&role) {
+    if node["name"] == name && roles.contains(&role) {
         let side = |i: usize| node["bounds"][i].as_f64().unwrap() as f32;
         return Some((side(0) + side(2) / 2.0, side(1) + side(3) / 2.0));
     }
     let children = node.as_array().or_else(|| node["children"].as_array());
-    children?.iter().find_map(|child| middle(child, name))
+    children?.iter().find_map(|child| find(child, name, roles))
 }
 
 struct Folder(PathBuf);
@@ -163,6 +223,122 @@ fn deleting_a_project_can_keep_its_concepts() {
         assert!(!window.names("project").contains(&"Memory".into()));
         assert_eq!(window.names("concept").len(), left);
     }
+}
+
+#[test]
+fn rows_go_where_they_are_dropped() {
+    let mut window = Window::scene("explorer");
+    let open = window.ui.state.explorer.open.clone();
+    let methods = "Methods of research in the cognitive sciences";
+    let start = "Psychol: Memory, Methods; History: ; Reading, ";
+    assert_eq!(window.order(), start);
+    for (row, over, part, order) in [
+        (
+            "Reading list",
+            methods,
+            0.2,
+            "Psychol: Memory, Reading, Methods; History: ; ",
+        ),
+        (
+            methods,
+            "No projects",
+            0.5,
+            "Psychol: Memory, Reading; History: Methods; ",
+        ),
+        (
+            "Untitled",
+            methods,
+            0.8,
+            "Psychol: Memory, Reading; History: Methods, ; ",
+        ),
+        // The title for the projects without a group appears with the drag.
+        (
+            "Reading list",
+            "Projects",
+            0.5,
+            "Psychol: Memory; History: Methods, ; Reading",
+        ),
+        (
+            "History",
+            "Psychology",
+            0.2,
+            "History: Methods, ; Psychol: Memory; Reading",
+        ),
+        (
+            "History",
+            "Reading list",
+            0.5,
+            "Psychol: Memory; History: Methods, ; Reading",
+        ),
+    ] {
+        window.drop(row, over, part);
+        assert_eq!(window.order(), order, "{row} over {over}");
+        assert_eq!(window.ui.state.refused, None);
+        assert_eq!(window.ui.state.explorer.open, open);
+    }
+}
+
+#[test]
+fn a_drop_counts_even_without_a_frame_before_it() {
+    let mut window = Window::scene("explorer");
+    let tree = window.ui.accessibility_json();
+    let (x, y) = middle(&tree, "Reading list").unwrap();
+    let (to_x, to_y) = middle(&tree, "No projects").unwrap();
+    window.ui.pointer_move(x, y);
+    window.ui.pointer_down(x, y);
+    window.ui.pointer_move(to_x, to_y);
+    window.ui.pointer_up(to_x, to_y);
+    window.frame();
+    assert_eq!(
+        window.order(),
+        "Psychol: Memory, Methods; History: Reading; "
+    );
+}
+
+#[test]
+fn the_menu_moves_a_project() {
+    for (choice, order) in [
+        (
+            "Move down",
+            "Psychol: Methods, Memory; History: ; Reading, ",
+        ),
+        (
+            "Psychology",
+            "Psychol: Memory, Methods; History: ; Reading, ",
+        ),
+        ("History", "Psychol: Methods; History: Memory; Reading, "),
+        (
+            "New group",
+            "Psychol: Methods; History: ; : Memory; Reading, ",
+        ),
+    ] {
+        let mut window = Window::scene("menu");
+        let before = window.order();
+        window.click_in_menu(choice);
+        assert_eq!(window.order(), order, "{choice}");
+        if order != before {
+            window.update(|nesso| {
+                nesso.run("history.undo", json!({}));
+            });
+            assert_eq!(window.order(), before, "{choice}");
+        }
+    }
+}
+
+#[test]
+fn escape_and_pinned_rows_move_nothing() {
+    let mut window = Window::scene("explorer");
+    let before = window.order();
+    let (x, y) = window.drag("Reading list", "History", 0.5);
+    window.press(Key::Escape, Mods::default());
+    window.ui.pointer_up(x, y);
+    window.frame();
+    assert_eq!(window.order(), before);
+
+    // The first "Memory" is the pinned one.
+    window.drop("Memory", "History", 0.5);
+    window.drop("Reading list", "Pinned", 0.5);
+    assert_eq!(window.order(), before);
 }
 
 #[test]

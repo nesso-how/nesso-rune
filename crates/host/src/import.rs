@@ -3,6 +3,7 @@
 use crate::{
     Caller, Error, ErrorCode,
     commands::{add_concept, new_id, relation_type},
+    order::place,
     storage::Storage,
 };
 use nesso_core::{Batch, Fields, Id, Operation, Value};
@@ -242,9 +243,36 @@ impl Import {
 
 impl Storage {
     /// Adds everything as one undo step, or nothing. What is already there doesn't change;
-    /// relation types with the same name are reused.
+    /// relation types with the same name are reused. Groups and projects go last, in the order they
+    /// have in the backup.
     pub fn import(&mut self, import: Import, caller: &Caller) -> Result<(), Error> {
-        let mut operations = import.operations;
+        let mut operations = Vec::new();
+        let mut last = BTreeMap::new();
+        for mut operation in import.operations {
+            if let Operation::Create {
+                type_name, fields, ..
+            } = &mut operation
+                && ["group", "project"].contains(&&**type_name)
+            {
+                let group = match fields.get("group") {
+                    Some(Value::Ref(id)) => Some(id.clone()),
+                    _ => None,
+                };
+                let is_new = group.is_some();
+                let list = (type_name.clone(), group);
+                let order = last.entry(list).or_insert_with(|| {
+                    if is_new {
+                        return Some(Value::Number(1.0));
+                    }
+                    place(self.document(), type_name, "", None, None, &mut operations).flatten()
+                });
+                if let Some(Value::Number(order)) = order {
+                    fields.insert("order".into(), Value::Number(*order));
+                    *order += 1.0;
+                }
+            }
+            operations.push(operation);
+        }
         for (name, relations) in import.types.into_values() {
             let permissions = &caller.permissions;
             let type_id = relation_type(&name, self.document(), permissions, &mut operations)?;

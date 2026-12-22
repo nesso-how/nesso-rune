@@ -550,6 +550,8 @@ pub fn nesso_types() -> BTreeMap<Name, RecordType> {
     let reference = |target: &str| FieldKind::Ref(target.into());
     let name = || field("name", FieldKind::Text, true);
     let note = || field("note", FieldKind::Text, false);
+    // Only for sorting: lower comes first, and what has none goes last.
+    let order = || field("order", FieldKind::Number, false);
     let declare = |name: &str, fields: &[(Name, Field)], key: &[&str]| {
         let declared = RecordType {
             version: 1,
@@ -570,12 +572,13 @@ pub fn nesso_types() -> BTreeMap<Name, RecordType> {
             ],
             &[],
         ),
-        declare("group", &[name()], &[]),
+        declare("group", &[name(), order()], &[]),
         declare(
             "project",
             &[
                 name(),
                 note(),
+                order(),
                 field("group", reference("group"), false),
                 field("pinned", FieldKind::Bool, false),
             ],

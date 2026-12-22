@@ -4,14 +4,16 @@ use crate::{
     messages::Question,
     window::{Nesso, Phase},
 };
-use nesso_core::{Document, Fields, Record, Value};
-use nesso_host::orphans;
+use nesso_core::{Document, Record, Value};
+use nesso_host::{ordered, orphans};
 use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::context_menu::{MenuEntry, MenuItem, context_menu};
 use nesso_ui::components::empty_state::empty_state;
 use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::panel_header::window_header;
-use nesso_ui::components::tree::{self, RowExtras, Tree, TreeItem, TreeModel};
+use nesso_ui::components::tree::{
+    self, Drag, DropMark, RowExtras, Tree, TreeItem, TreeModel, TreeRow,
+};
 use nesso_ui::{Theme, icons};
 use rune::{El, Icon, PointerPress, Tx, col};
 use serde_json::json;
@@ -29,8 +31,18 @@ pub struct Explorer {
     pub open: Option<String>,
     pub menu: Option<(String, PointerPress)>,
     pub groups_open: bool,
+    /// The row being dragged, and where it would go.
+    drag: Option<(String, Option<Place>)>,
     /// No projects and no concepts, as at the first launch.
     empty: bool,
+}
+
+/// Where a group or a project can move, and the row that shows it.
+struct Place {
+    group: Option<String>,
+    /// None to go last.
+    before: Option<String>,
+    mark: (String, DropMark),
 }
 
 struct Row {
@@ -73,6 +85,7 @@ impl Explorer {
             open: None,
             menu: None,
             groups_open: false,
+            drag: None,
             empty: false,
         }
     }
@@ -84,7 +97,13 @@ impl Explorer {
         let cursor = self.rows.cursor().map(str::to_owned);
         self.rows.clear();
 
-        let projects = by_name(document, "project");
+        let groups = ordered(document, "group");
+        let mut projects = ordered(document, "project");
+        projects.sort_by_key(|project| {
+            let group = project.reference("group");
+            let index = groups.iter().position(|record| Some(&record.id) == group);
+            index.unwrap_or(groups.len())
+        });
         for record in projects.iter().filter(|record| pinned(record)) {
             if !self.rows.contains(PINNED) {
                 self.rows.insert_branch(None, PINNED, Row::text("Pinned"));
@@ -97,8 +116,8 @@ impl Explorer {
             let id = format!("{PINNED_ROW}{}", record.id);
             self.rows.insert(Some(PINNED), id, row);
         }
-        for group in by_name(document, "group") {
-            self.rows.insert_branch(None, &*group.id, Row::of(&group));
+        for group in &groups {
+            self.rows.insert_branch(None, &*group.id, Row::of(group));
         }
         for record in &projects {
             let group = record.reference("group").map_or(UNGROUPED, |id| id);
@@ -106,6 +125,14 @@ impl Explorer {
                 self.rows.insert_branch(None, group, Row::text("Projects"));
             }
             self.rows.insert(Some(group), &*record.id, Row::of(record));
+        }
+        let dragged = self.drag.as_ref().and_then(|(id, _)| document.get(id));
+        if dragged.is_some_and(|record| &*record.type_name == "project")
+            && !self.rows.contains(UNGROUPED)
+        {
+            // To take it out of its group.
+            self.rows
+                .insert_branch(None, UNGROUPED, Row::text("Projects"));
         }
         let roots = self.rows.children(None).map(str::to_owned);
         for id in roots.collect::<Vec<_>>() {
@@ -125,7 +152,7 @@ impl Explorer {
             self.rows.select(&cursor);
         }
         self.open.take_if(|id| document.get(id).is_none());
-        self.empty = projects.is_empty() && list(document, "concept").is_empty();
+        self.empty = projects.is_empty() && ordered(document, "concept").is_empty();
     }
 
     pub fn rename(&mut self, row: &str, tx: &mut Tx) {
@@ -135,17 +162,58 @@ impl Explorer {
             self.rows.begin_edit(row, name(&record));
         }
     }
-}
 
-fn list(document: &Document, type_name: &str) -> Vec<Arc<Record>> {
-    let records = document.list(type_name, &Fields::new());
-    records.expect("the core declares Nesso's types")
-}
+    /// The groups, or the projects in the same place. None for a pinned row, which has no order of
+    /// its own.
+    fn siblings(&self, row: &str) -> Vec<&str> {
+        let siblings = self.rows.children(self.rows.parent(row));
+        let siblings = siblings.filter(|id| self.is_movable(id));
+        siblings.collect()
+    }
 
-fn by_name(document: &Document, type_name: &str) -> Vec<Arc<Record>> {
-    let mut records = list(document, type_name);
-    records.sort_by_cached_key(|record| name(record).to_lowercase());
-    records
+    fn is_movable(&self, row: &str) -> bool {
+        let shown = self.rows.get(row);
+        shown.is_some_and(|row| row.record.is_some()) && !row.starts_with(PINNED_ROW)
+    }
+
+    /// Where `dragged` goes if dropped on this half of a row.
+    fn place(&self, dragged: &str, over: &str, lower: bool) -> Option<Place> {
+        let next = |row: &str| {
+            let mut siblings = self.rows.children(self.rows.parent(row));
+            siblings.find(|id| *id == row)?;
+            siblings.next()
+        };
+        let root = self.rows.parent(over).unwrap_or(over);
+        if root == PINNED {
+            return None;
+        }
+        let mut group = None;
+        let (before, mark) = if self.rows.get(dragged)?.record("group").is_some() {
+            let expanded = self.rows.is_expanded(root);
+            let after = root != UNGROUPED && (over != root || lower && !expanded);
+            match if after { next(root) } else { Some(root) } {
+                Some(next) => (Some(next), (next, DropMark::Above)),
+                None => {
+                    let last = self.rows.children(Some(root)).last();
+                    let last = last.filter(|_| expanded).unwrap_or(root);
+                    (None, (last, DropMark::Below))
+                }
+            }
+        } else {
+            group = (root != UNGROUPED).then(|| root.to_owned());
+            match if lower { next(over) } else { Some(over) } {
+                _ if !self.is_movable(over) || over == root => (None, (over, DropMark::Into)),
+                Some(next) => (Some(next), (next, DropMark::Above)),
+                None => (None, (over, DropMark::Below)),
+            }
+        };
+        let before = before.filter(|id| *id != UNGROUPED).map(str::to_owned);
+        (before.as_deref() != Some(dragged)).then(|| Place {
+            group,
+            before,
+            mark: (mark.0.to_owned(), mark.1),
+        })
+    }
 }
 
 fn name(record: &Record) -> &str {
@@ -178,6 +246,50 @@ fn update(nesso: &mut Nesso, row: &str, field: &str, value: impl Into<serde_json
     if let Some(record) = row.and_then(|row| row.record.clone()) {
         let command = format!("{}.update", record.type_name);
         nesso.run(&command, json!({ "id": &*record.id, field: value.into() }));
+    }
+}
+
+/// Puts it before another, or last. `group` is for projects only.
+fn move_to(nesso: &mut Nesso, row: &str, group: Option<&str>, before: Option<&str>) {
+    let Some(record) = nesso
+        .explorer
+        .rows
+        .get(row)
+        .and_then(|row| row.record.as_ref())
+    else {
+        return;
+    };
+    let mut params = json!({ "id": &*record.id, "before": before });
+    if &*record.type_name == "project" {
+        params["group"] = json!(group);
+    }
+    nesso.run(&format!("{}.move", record.type_name), params);
+}
+
+fn on_drag(nesso: &mut Nesso, event: Drag, _: &mut Tx) {
+    let explorer = &mut nesso.explorer;
+    match event {
+        Drag::Start(row) => {
+            explorer.drag = Some((row.to_owned(), None));
+            nesso.show();
+        }
+        Drag::Over(over) => {
+            if let Some((dragged, _)) = &explorer.drag {
+                let place = over.and_then(|(row, lower)| explorer.place(dragged, row, lower));
+                explorer.drag = Some((dragged.clone(), place));
+            }
+        }
+        Drag::Drop { row, over, lower } => {
+            explorer.drag = None;
+            if let Some(place) = explorer.place(row, over, lower) {
+                let (group, before) = (place.group.as_deref(), place.before.as_deref());
+                move_to(nesso, row, group, before);
+            }
+        }
+        Drag::End => {
+            explorer.drag = None;
+            nesso.show();
+        }
     }
 }
 
@@ -257,8 +369,12 @@ fn rows(nesso: &Nesso, theme: &'static Theme) -> El {
         nesso.explorer.open = Some(row.strip_prefix(PINNED_ROW).unwrap_or(row).into())
     })
     .on_rename(|nesso: &mut Nesso, row, name, _| set_name(nesso, row, name))
-    .on_menu(|nesso: &mut Nesso, row, at, _| open_menu(nesso, row, at));
-    tree::tree(theme, KEY, rows, nesso, move |nesso, item, row| {
+    .on_menu(|nesso: &mut Nesso, row, at, _| open_menu(nesso, row, at))
+    .on_drag_payload(|nesso: &Nesso, row| {
+        let movable = nesso.explorer.is_movable(row);
+        movable.then(|| tree::dragged(row))
+    });
+    let extras = move |nesso: &Nesso, item: &Row, row: &TreeRow| {
         let id = row.id.to_owned();
         let button = icon_button(&icons::ELLIPSIS, "More");
         let button = button.on_press(move |nesso: &mut Nesso, tx: &mut Tx| {
@@ -268,12 +384,18 @@ fn rows(nesso: &Nesso, theme: &'static Theme) -> El {
             }
         });
         let menu = nesso.explorer.menu.as_ref();
+        let drag = nesso.explorer.drag.as_ref();
+        let mark = drag.and_then(|(_, place)| Some(&place.as_ref()?.mark));
         RowExtras {
             current: nesso.explorer.open.as_deref() == Some(row.id),
             action: item.record.as_ref().map(|_| button.build(theme)),
             action_shown: menu.is_some_and(|(open, _)| open == row.id),
+            label: item.label.clone(),
+            dragging: drag.is_some(),
+            mark: mark.and_then(|(over, mark)| (over == row.id).then_some(*mark)),
         }
-    })
+    };
+    tree::tree(theme, KEY, rows, nesso, extras, on_drag)
 }
 
 fn open_menu(nesso: &mut Nesso, row: &str, at: PointerPress) {
@@ -330,9 +452,27 @@ fn menu(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
             );
         if group.is_some() {
             let leave = |nesso: &mut Nesso, row: &str, _: &mut Tx| {
-                update(nesso, row, "group", json!(null));
+                move_to(nesso, row, None, None);
             };
             menu = menu.item(item(row, &icons::FOLDER_MINUS, "Remove from group", leave));
+        }
+    }
+    let siblings = explorer.siblings(row);
+    if let Some(index) = siblings.iter().position(|id| *id == row) {
+        let group = explorer.rows.parent(row).filter(|id| *id != UNGROUPED);
+        let shift = |icon, label, before: Option<&&str>| {
+            let (group, before) = (group.map(str::to_owned), before.map(|id| (*id).to_owned()));
+            item(row, icon, label, move |nesso, row, _| {
+                move_to(nesso, row, group.as_deref(), before.as_deref());
+            })
+        };
+        if index > 0 {
+            let before = siblings.get(index - 1);
+            menu = menu.item(shift(&icons::ARROW_UP, "Move up", before));
+        }
+        if index + 1 < siblings.len() {
+            let before = siblings.get(index + 2);
+            menu = menu.item(shift(&icons::ARROW_DOWN, "Move down", before));
         }
     }
     menu.separator()
@@ -345,9 +485,20 @@ fn menu(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
 
 fn groups(explorer: &Explorer, row: &str, current: Option<&str>) -> Vec<MenuEntry> {
     let new = item(row, &icons::FOLDER_PLUS, "New group", |nesso, row, tx| {
-        if let Some(group) = create(nesso, "group", tx) {
-            update(nesso, row, "group", &*group);
-            nesso.explorer.rename(&group, tx);
+        let shown = nesso.explorer.rows.get(row);
+        let Some(project) = shown.and_then(|row| row.record.clone()) else {
+            return;
+        };
+        let group = nesso.change(|storage, person| {
+            storage.transaction("project.move-to-new-group", person, |commands| {
+                let group = commands.run("group.create", json!({ "name": "" }))?;
+                let place = json!({ "id": &*project.id, "group": group["id"] });
+                commands.run("project.move", place)?;
+                Ok(group)
+            })
+        });
+        if let Some(id) = group.as_ref().and_then(|group| group["id"].as_str()) {
+            nesso.explorer.rename(id, tx);
         }
     });
     let mut entries = vec![MenuEntry::item(new)];
@@ -356,14 +507,15 @@ fn groups(explorer: &Explorer, row: &str, current: Option<&str>) -> Vec<MenuEntr
         let Some(group) = shown.filter(|row| row.record("group").is_some()) else {
             continue;
         };
+        let is_current = current == Some(id);
         let (row, id_) = (row.to_owned(), id.to_owned());
         let choose = move |nesso: &mut Nesso| {
             nesso.explorer.menu = None;
-            update(nesso, &row, "group", &*id_);
+            if !is_current {
+                move_to(nesso, &row, Some(&id_), None);
+            }
         };
-        let choice = MenuItem::new(&*group.label)
-            .key(id)
-            .radio(current == Some(id));
+        let choice = MenuItem::new(&*group.label).key(id).radio(is_current);
         entries.push(MenuEntry::item(choice.on_select(choose)));
     }
     entries

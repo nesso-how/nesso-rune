@@ -4,7 +4,7 @@ use nesso_ui::Theme;
 use nesso_ui::components::context_menu::{MenuItem, context_menu};
 use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::panel_header::panel_header;
-use nesso_ui::components::tree::{self, RowExtras, Tree, TreeItem, TreeModel};
+use nesso_ui::components::tree::{self, DropMark, RowExtras, Tree, TreeItem, TreeModel, TreeRow};
 use nesso_ui::icons;
 use rune::{El, PointerPress, Tx, col};
 
@@ -16,6 +16,8 @@ pub struct Explorer {
     projects: TreeModel<Item>,
     open: String,
     pub menu: Option<(String, PointerPress)>,
+    /// The row under one being dragged.
+    pub mark: Option<(&'static str, DropMark)>,
     pub width: f32,
 }
 
@@ -59,6 +61,7 @@ impl Explorer {
             projects,
             open: "genetics".into(),
             menu: None,
+            mark: None,
             width: 260.0,
         }
     }
@@ -141,7 +144,7 @@ pub fn tree(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
         }
     })
     .on_menu(open_menu);
-    tree::tree(theme, KEY, rows, g, move |g, _, row| {
+    let extras = move |g: &Gallery, item: &Item, row: &TreeRow| {
         let id = row.id.to_owned();
         let action =
             icon_button(&icons::ELLIPSIS, "More").on_press(move |g: &mut Gallery, tx: &mut Tx| {
@@ -155,6 +158,13 @@ pub fn tree(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
             current: g.explorer.open == row.id,
             action: (row.depth > 0 && !row.is_disabled()).then(|| action.build(theme)),
             action_shown: g.explorer.menu.as_ref().is_some_and(|(id, _)| id == row.id),
+            label: item.name.clone(),
+            dragging: g.explorer.mark.is_some(),
+            mark: g
+                .explorer
+                .mark
+                .and_then(|(id, mark)| (id == row.id).then_some(mark)),
         }
-    })
+    };
+    tree::tree(theme, KEY, rows, g, extras, |_, _, _| {})
 }
