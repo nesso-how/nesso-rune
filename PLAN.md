@@ -334,7 +334,7 @@ A **project is opened**; everything else **is selected**. There is one selection
 
 - With no data, the window offers only two choices, new project and import from the current Nesso. The navbar and the right panel appear once there is something to show.
 - A new project opens on its empty map with the cursor in the name field, and reads "Untitled" until it has a name.
-- **Import:** Nesso finds the latest backup by itself and shows its date and contents before importing; another file can be chosen. The dialog says that the current Nesso stays as it is and that later changes there won't arrive. Then the graph opens, with a notification to undo the whole import.
+- **Import:** Nesso finds the latest backup by itself and shows its date and contents before importing; another file can be chosen. The dialog says that the current Nesso stays as it is and that later changes there won't arrive. Then the graph opens, with a notification to undo the whole import. Once there is data, the import is still found by typing "import" in the search, the only command listed there for now.
 - **No guided introduction:** one short hint appears on the map when it helps, such as how to add the first concept, or how to connect two once they exist. The current Nesso has a four-step introduction with an example graph; hints are less to build and leave no example to delete.
 
 ### Components
