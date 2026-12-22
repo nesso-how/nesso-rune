@@ -94,7 +94,7 @@ All but the last mean something to Nesso; the core keeps plugin records without 
 - A project is in one group or in none.
 - The project says **which** concepts are there; the Maps plugin only says **where** they are and how they look. If a concept has no position yet, the plugin gives it one.
 - Whether a project is pinned is data, so it syncs.
-- Importing from the current Nesso happens in the host, so the core knows nothing about maps. It reads one of its backup files, the only one that holds every map with its layout and groups, and never touches its data. Each map becomes a project with its positions, colors, and curves; map groups become project groups; concepts, relations, and notes are kept and shared between projects. A concept on no map stays in the graph only. There is no way back: changes made in one app don't reach the other.
+- Importing from the current Nesso happens in the host, so the core knows nothing about maps. It reads one of its backup files, the only one that holds every map with its layout and groups, and never touches its data. Each map becomes a project with its positions, colors, and curves; map groups become project groups; concepts, relations, and notes are kept and shared between projects. A concept on no map stays in the graph only. An import always adds and never replaces or updates, so importing twice makes two copies, and the dialog says so beforehand: updating would mean choosing who wins when both apps changed a concept, too much for something done once or twice. There is no way back: changes made in one app don't reach the other.
 
 **Flat records**
 
