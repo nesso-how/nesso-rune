@@ -406,11 +406,14 @@ Prefer configuration of existing tools over scripts of our own.
 | `nesso plugin check` on bundled plugins | with the CLI |
 | `cargo-fallow`, first as a report: unused public code, duplication, complexity. If it isn't reliable, `cargo-shear` for unused dependencies. A first try found little, and its reports on unused public code say nothing until the app uses that code | with `crates/app` |
 | `app`, a skill that opens the app or the gallery for a look | with `crates/app` |
+| A macOS build in CI, which today runs only on Linux | with `crates/app` |
+| An app to install, made on the maintainer's Mac with `rune bundle`, not signed by Apple. Not tried yet | for the trial week |
+| A release workflow for macOS, started by a `v*` tag: `rune bundle` signs the app and has Apple approve it. Updates wait for milestone 5 | after the trial week, if we go on |
 | A skill for writing plugins, for our agents and external ones. Other topics become skills, loaded only when needed, instead of making `AGENTS.md` longer | milestone 2 |
 | Visual comparison: an agent compares the gallery's `--snap` images before and after a change, as Isocast does in `anomalyco/isocast` | with the next components: right panel, search, and messages |
 | `retro`, a skill that looks at past sessions for repeated corrections | when there are enough sessions to learn from |
 | `SECURITY.md` | before giving the app to anyone |
-| `CHANGELOG.md`, the release process, and a `release` skill | with the first published version |
+| `CHANGELOG.md`, the release process, and a `release` skill | with the release workflow |
 
 ## 5. Postponed and risks
 
