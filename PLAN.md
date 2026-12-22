@@ -418,7 +418,7 @@ Prefer configuration of existing tools over scripts of our own.
 - **Search inside notes.**
 - **Guided introduction:** only if people get stuck with the hints alone.
 - **Heavy views:** a large view is recomputed on every change. When a real one slows down, use Rune's `view.Memo`, similar to React's `useMemo`.
-- **Review plugin:** what gets reviewed, only concepts or also relations and excerpts.
+- **Review plugin:** what gets reviewed, only concepts or also relations and excerpts. Also whether to bring over the review data of the current Nesso, which the import leaves out for now: imported concepts get new ids, so nothing links them to it.
 - **Reading plugin:** highlighting creates an excerpt, which becomes a concept when you rewrite it in your own words. Agreed direction, to pick up when the plugin is designed. Sources and excerpts open inside the project and don't appear in the Explorer.
 - **Fixed content in the right panel**, such as a timer or a chat: only if a real plugin needs it.
 - **Functions shared between plugins:** when a real case needs them. OpenCode Rune already has a similar model (`Contracts`).
