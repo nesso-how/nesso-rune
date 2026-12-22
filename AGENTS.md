@@ -1,0 +1,65 @@
+# Nesso
+
+A local-first learning app in Rust on [Rune](https://github.com/anomalyco/rune). [PLAN.md](PLAN.md) holds the design: what it marks as "Proposal" isn't settled, and nothing in it is built until the code says so.
+
+## Working here
+
+- Leave changes uncommitted and unpushed unless the user asks.
+- Stop and ask before choices that are costly to reverse: core record types, operations, persisted formats, plugin API, permissions, encryption, new dependencies, or user-visible behavior the plan leaves open. Record the answer in `PLAN.md`.
+- Choose the simplest option that fits the decisions. Look for an existing API or component in the pinned Rune revision before writing one. Add abstractions only for a concrete need.
+- Use English for everything in the repo.
+- Before handing work back, run `scripts/check.sh`. After UI changes, also inspect the affected scene.
+- Keep this file to durable rules and boundaries. Turn a rule into a check when a tool can verify it exactly, then remove it from here.
+
+## Workflow
+
+Planning happens on `main`. From the first crate on, every change follows these steps:
+
+1. **Decide.** Small changes in chat, large ones in an issue that records the decisions (`issue` skill).
+2. **Build** on a new branch from `origin/main`, in its own worktree.
+3. **Look** at the affected scenes or the gallery when the interface changes.
+4. **Trim** what the behavior doesn't need, then run `scripts/check.sh`.
+5. **Review** independently (`review` skill) whenever the change touches core data, permissions, the plugin API, or persisted formats; otherwise only on request.
+6. **Open a PR** when the user asks (`pr` skill), with one logical change, squashed on merge. Then delete its branch and worktree if they are clean; leave others untouched.
+
+## Improving how agents work here
+
+This is about the repo's instructions, skills, scripts, and checks, not about the app.
+
+- When a tool or an instruction gets in your way, such as a documented command that fails or a rule that conflicts with another, say so in your reply with a concrete fix instead of silently working around it.
+- When the user repeats a correction or states a lasting rule the code doesn't show, propose the smallest fix: first a check, script, or configuration change, then a new rule. Propose removing rules that no longer hold. Edit instruction files only after approval.
+
+## Architecture
+
+Dependencies point one way: app → host → core, and app → ui. The ui crate knows neither the host nor the core. Plugins reach the host only through the plugin API.
+
+- **Core** decides what is valid: records, operations, undo, references, permissions. It never uses Rune, files, the network, the clock, or randomness; callers pass in times and IDs.
+- **Host** is a library: storage, commands, plugin runtime, sync. It works without a window.
+- **App** is the one program, `nesso`: window, CLI, and MCP. It stays thin. Behavior that both the window and the CLI could use belongs in the host.
+- Before drawing a control, look for it in `crates/ui`. If it is missing, add it there with its gallery scene, not in the screen that needs it.
+- Every document change is a `create`, `update`, or `delete` operation applied by the core, with an author set by the host. No other write path, including for sync, import, and agents.
+- Records are flat: simple fields and references, no lists or nested objects. The core never names a plugin's record type.
+- Everything a person can do in the app is a command, so the CLI and MCP can do it too. MCP only adapts commands.
+- The open project, selection, and layout are app state: never in the document, undo history, or sync.
+- Plugins depend on each other's record types, never on each other's code. Bundled plugins use the same API as everyone else's, with no private access.
+- The server never receives readable content or keys.
+
+## Compatibility
+
+- App, plugin API, record type, and file format versions are independent. Migrate by format version, never by app version.
+- Each owner keeps its migrations in one `migrations.rs`, apart from the current-format parser. Create it with the first migration.
+- Never overwrite data that can't be read; report it. Save a backup before upgrading stored data.
+- A change that plugins can observe bumps the plugin API version in the same change.
+
+## Rust
+
+- Pin every Rune crate to the same revision.
+- Never do file, network, or other blocking work on the UI thread.
+- Model behavior with phases, such as drags, sync, and plugin loading, as one enum and one transition function that returns effects. Don't encode phases in combinations of booleans and `Option`s.
+- Invalid documents, plugins, and messages return errors that say how to fix them; they never panic.
+
+## Tests
+
+- Cover operations, references, undo, permissions, migrations, and sync: people keep this data for years.
+- Test each behavior at the lowest level that shows it.
+- Check the interface with Rune's `--snap`, `--tree`, and `--script` on a scene. Write UI tests only for gestures that change data.

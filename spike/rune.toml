@@ -1,0 +1,2 @@
+[dev]
+patch = ["src/main.rs", "src/graph.rs"]

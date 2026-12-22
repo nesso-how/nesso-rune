@@ -1,0 +1,19 @@
+[package]
+name = "nesso-spike"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+hot = ["rune/hot"]
+
+[dependencies]
+rune = { workspace = true, features = ["native-file-dialog"] }
+rune-headless.workspace = true
+rune-kit.workspace = true
+rune-markdown.workspace = true
+rune-psychoscript = { workspace = true, features = ["watch"] }
+serde_json = "1"

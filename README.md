@@ -1,0 +1,42 @@
+# Nesso on Rune
+
+This repo is a redesign of [Nesso](https://github.com/nesso-how/nesso), the desktop app for learning with a personal knowledge graph, rewritten in Rust on [Rune](https://github.com/anomalyco/rune).
+
+It is an experiment in the planning phase: there is nothing to install yet. To use Nesso, get the [current app](https://github.com/nesso-how/nesso).
+
+## What changes
+
+Nesso today is built around concepts and maps. The redesign covers the whole path of learning: **source → excerpt → note → map → review**.
+
+- **Projects become the container.** A project holds what you are studying. Its map is one way to look at it, next to reading and review.
+- **A small core, and plugins for the rest.** Maps, reading, and review are plugins that use the same API as anyone else's.
+- **Agents work like people do.** They read, edit, and write plugins through a command line and MCP, within permissions you give and can revoke. Every change can be undone.
+- **Local first.** Everything works offline. Sync comes later, through a server that can't read your data.
+
+## Why a rewrite
+
+These changes reach the data model, the plugin API, and the interface at once, so little of the current code would stay as it is.
+
+The current app is a web interface inside Electron. Rune draws a native interface from Rust, which gives us:
+
+- one language for data, storage, and interface, without a browser inside the app;
+- plugins in JavaScript that run in a sandbox and draw native views;
+- interface checks that run without opening a window, useful to both people and agents.
+
+A first trial, in [`spike/`](spike/README.md), showed that the riskiest ideas work:
+
+- **A map can be a plugin.** 233 lines of JavaScript in a sandbox draw a Nesso map with its positions, colors, and curves. You can drag concepts, and saving the script reloads it in place.
+- **Large graphs are fast to draw.** With 5,000 concepts, preparing a frame takes about 6.5 ms of CPU time on an M4 Pro, within the 16.7 ms of a 60 fps screen. This is the built-in Rust view, with labels hidden.
+- **Notes stay plain Markdown.** The editor styles the text on screen without changing the source.
+
+It doesn't save to disk, and we haven't compared its speed with the current app. The first milestone covers saving and daily use.
+
+Rune is young and its API still changes. The first milestone is a basic app, and it will tell us whether to continue.
+
+## In this repo
+
+- [`PLAN.md`](PLAN.md): the design, with what is decided and what is still open.
+- [`AGENTS.md`](AGENTS.md): the rules for working here.
+- [`spike/`](spike/README.md): the first trial of Rune. It is temporary: we take what is useful from it, then delete it.
+
+Run every check with `scripts/check.sh`. It needs `cargo-deny` (`brew install cargo-deny`).

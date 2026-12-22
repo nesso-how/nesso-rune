@@ -1,0 +1,425 @@
+# Nesso on Rune: plan
+
+Where we want to go, and why. Current phase: **planning, setup, and design**. No app code until the maintainer says so.
+
+**Next step:** settle the other proposals milestone 1 needs, starting with the import from the current Nesso (section 3, "Data").
+
+How to read it: what is written here is decided, unless it is marked **Proposal**. The mark on a section covers all of it. When something is built, its description moves to `ARCHITECTURE.md`, which starts with the first crates and describes only what exists.
+
+## 1. Goal
+
+A modern, fast, customizable, and extensible learning app that covers the whole path: **source → excerpt → note → map → review**.
+
+- It works locally and offline. The next step after that is a backend with basic authentication.
+- The design is modular and made to last: a minimal core, with everything else in versioned plugins that have a manifest.
+- It ships with a set of study plugins, and anyone can write their own.
+- External agents connect to the local Nesso, use it as a person would, and write, test, and publish plugins with ease.
+- Desktop first, mobile later.
+
+Out of the plan for now: mobile, web, real-time collaboration, automatic layout, functions shared between plugins.
+
+## 2. Milestones
+
+### 1. Basic app
+
+It answers one question: **does it make sense to continue?** So it holds only what makes it usable for real and tests the riskiest choices.
+
+| Includes | What it tells us |
+|---|---|
+| Explorer with groups and projects | whether the project works as the container |
+| Concepts, relations, and notes in the right panel | whether writing in Rune is pleasant |
+| Map as a plugin | whether the API is enough without private access |
+| Saving to disk, undo, and redo | whether flat records hold up |
+| Import from the current Nesso | it can be tried with real data |
+
+**Done when** the maintainer has used it for a week on real projects. If the old Nesso is still the one they go back to, we find out why before going on.
+
+### Later
+
+In this order for now, each defined when its turn comes:
+
+2. **Agents:** CLI, MCP, permissions, writing plugins.
+3. **Reading:** PDF, sources, excerpts.
+4. **Review.**
+5. **Release:** installing external plugins, publishing, Windows and Linux, updates.
+6. **Backend:** sign-in and encrypted sync.
+
+### Technical trials
+
+**Proposal.** Each one opens the milestone that needs its answer.
+
+- **Maps as records** (1). Succeeds if the core knows projects and groups but not maps, except for importing format v4, and if dragging, Esc, switching map, and deleting work as in the spike. Watch the curves: today they name concepts as plain text, not as references.
+- **SQLite** (1). Changes that survive closing, undo, search, JSON-LD import and export.
+- **CLI** (2). Plugin commands run without a window, and an agent creates, tests, and fixes a plugin without help.
+- **PDF** (3). Try `reader-rune-view` from `anomalyco/darkline` (MIT or Apache 2.0): a viewer that embeds in Rune, with text selection. It uses a different Rune revision from ours. Succeeds if a saved passage is found again after reopening.
+- **Windows and Linux** (5). On Windows, a program with a window doesn't normally write to the terminal: check whether `nesso` needs a small second executable there. On Linux, check that commands run on a machine without a display.
+
+## 3. Design
+
+### Levels
+
+| Level | Question | Contains |
+|---|---|---|
+| Plugin | What do you do with it? | maps, reading, review, import/export, themes, vocabularies |
+| Host | Where is it saved, who connects? | storage, network, commands, plugin runtime, sync |
+| Core | What is valid? | records, operations, undo, references, permissions |
+
+- The **core** receives operations and answers with the new data or an error. It opens no files or windows, doesn't use the network, and doesn't know Rune.
+- The **host** is a library that opens the storage, runs plugins and commands, and handles sync. It opens no window, but it links Rune, because the part of `rune-psychoscript` that runs scripts requires it.
+- **One program**, `nesso`, sits on the host. Started without a command it opens the window, with panels, note editor, and PDF; otherwise it is the CLI, MCP included. A separate CLI would be no lighter, since running plugins requires Rune.
+- The backend is not a host: it can't read the data, so it can use neither the core's rules nor plugins.
+
+Something belongs in the core only if plugins that don't know each other must agree on what it means, or if a plugin's mistake could damage other plugins' data or security. In short: if it must hold without a screen and without a disk, it is core.
+
+### Data
+
+| Core data | Contents | Why in the core |
+|---|---|---|
+| Concept | id, name, Markdown note | The common language of plugins |
+| Relation | concept → type → concept | Same; includes relation types |
+| Project | name, note, group, pinned | Map, review, and reading must know what you are working on |
+| Membership | project, concept | Says which concepts are in a project |
+| Group | name | Organizes projects in the Explorer |
+| Plugin records | fields declared by the plugin | Gives plugins their own data with the same guarantees |
+
+All but the last mean something to Nesso; the core keeps plugin records without knowing what they mean. Concepts and relations aren't a plugin because, without a shared meaning, Nesso would be a generic database and every plugin would invent its own concepts.
+
+**Projects**
+
+- The project replaces the map as the container. Each project has **one map**, drawn by the Maps plugin.
+- A concept can be in several projects. Its name, note, and relations are the same everywhere.
+- A project is in one group or in none.
+- The project says **which** concepts are there; the Maps plugin only says **where** they are and how they look. If a concept has no position yet, the plugin gives it one.
+- Pinned projects sync.
+- **Proposal:** when importing from the current Nesso, each map becomes a project with its placements and curves; groups and notes are kept.
+
+**Flat records**
+
+Every piece of data, from the core or a plugin, has the same shape: `id`, `type`, and a few simple fields. A field is text, number, yes/no, date, or a reference `{"@id": "…"}`. No lists or nested objects: a list becomes several records.
+
+Always write "record type" in full: **relation types**, such as "causes", are content chosen by the person studying.
+
+**References**
+
+- **Required reference:** if its target disappears, so does the record. **Optional:** the field is cleared. All in the same change, so one undo brings everything back.
+- Records stay when their plugin is uninstalled, and are there again if it is reinstalled.
+
+| Action | Effect |
+|---|---|
+| Remove a concept from a project | its membership goes, and with it everything plugins attached to that membership, such as its place on the map; the concept stays in the graph |
+| Delete a concept | its relations and all its memberships go too |
+| Delete a group | its projects stay, without a group |
+
+As today, the dialog for removing a concept from a project has a checkbox to delete the concept completely. The core doesn't know what a place on the map is: it only follows references.
+
+**Keys**
+
+- A type can declare which fields identify it, such as project + concept for membership. The id derives from them, so two devices that add the same concept to the same project offline end up with one membership.
+- Key fields never change. What can change has its own permanent id: changing a relation's type is a normal `update`, and its curve on the map stays attached. The core refuses two identical relations; how to merge two created on separate devices is decided with sync.
+
+**What is not data**
+
+The open project, selection, open note, zoom, and panels are **app state**: they stay out of undo and sync, and change through commands.
+
+### Operations
+
+Data changes only through `create`, `update`, and `delete`, in the same shape for app, plugins, agents, and sync.
+
+```js
+nesso.apply([
+  { create: "concept", id, fields: { label: "Memory" } },
+  { update: id, fields: { notes: "…" } },
+  { delete: id },
+])
+```
+
+- A batch passes in full or not at all, and is undone together.
+- Every operation has an author: person, plugin, or agent. The host adds it, so nobody can claim to be someone else.
+- Only the given fields change, so changes to different fields merge.
+- During a drag, the preview stays in the plugin: it writes once, on release.
+
+### Commands
+
+Everything a person can do in the app is also a command, so it works the same from the interface, the CLI, and MCP.
+
+**Proposal:** a command has an id, a name, declared parameters, and a JSON result. It can make several changes and names the undo entry. Core and plugin commands have the same shape.
+
+### Plugins
+
+Bundled plugins use the same API as everyone else's, with no private access. What they lack is added to the API for all plugins. Example: scripts can't measure text today, so the concept map estimates node widths from the character count. The fix is a function every plugin can call.
+
+Each plugin's details are decided when that plugin is designed.
+
+**API**
+
+The code exports what the manifest declares, with the same ids. It registers nothing:
+
+```js
+const nesso = require("nesso");
+
+module.exports = {
+  commands: { due: (ctx, params) => … },
+  views:    { review: (ctx) => … },
+  sections: { schedule: (ctx) => … },
+};
+```
+
+`ctx` gives the open project and the selection. Four functions are enough to act:
+
+| | What it does |
+|---|---|
+| `get(id)` | reads one record |
+| `list(type, filter)` | reads many |
+| `apply(operations)` | writes |
+| `run(command, params)` | runs a Nesso or plugin command, such as selecting or opening a note |
+
+- A view **describes** what to show; the app draws it and decides when to call it again: when a record type it reads changes, when `ctx` changes, or after one of its events, such as a click. Hidden views aren't recomputed. There is no `watch`.
+- View state, such as the current card of a review, stays in the plugin. For an animation the plugin uses a timer, which also causes a redraw.
+- Commands and calculations work without a window, apart from views and sections. This makes a plugin testable and usable from the CLI.
+
+**Proposal:**
+
+- Layout uses `@rune/ui` as it is; controls such as buttons come from Nesso's components (see "Components").
+- Files, images, notifications, and network are capabilities to declare, added when a plugin really uses them.
+- Errors have a stable code and say how to fix the problem: agents read them too.
+- No API for device state, such as zoom, until a plugin needs to keep it.
+- The overview graph is part of the app, not a plugin, for performance.
+
+**Dependencies**
+
+Plugins depend on each other's record types, never on each other's code. At first they share only data.
+
+**Proposal:** each record type has one owner, who changes and migrates it, and its name starts with the owner's id. A dependency can be optional: without it, the plugin works with fewer features. If it is required, Nesso doesn't enable the plugin and explains why.
+
+**Manifest and permissions**
+
+**Proposal.** An npm package with the manifest in the `nesso` field of `package.json`, as today: a single file, readable without running code.
+
+```json
+{
+  "name": "nesso-plugin-review",
+  "version": "1.2.0",
+  "keywords": ["nesso-plugin"],
+  "nesso": {
+    "id": "review",
+    "api": "1.0",
+    "entry": "init.js",
+    "types": {
+      "review.answer": {
+        "version": 1,
+        "fields": { "concept": { "ref": "concept" }, "at": "date", "rating": "number" }
+      }
+    },
+    "uses": { "reading.excerpt": { "version": 1, "optional": true } },
+    "read": ["concept", "relation", "project", "member"],
+    "write": [],
+    "commands": [{ "id": "due", "label": { "en": "Concepts to review" } }],
+    "views": [{ "id": "review", "label": { "en": "Review" } }],
+    "sections": [{ "id": "schedule", "for": "concept", "label": { "en": "Review" } }]
+  }
+}
+```
+
+- The core checks the declared fields, and TypeScript types are generated from them.
+- Permissions are the record types in `read` and `write`. A plugin can always write its own types; at first it can only read those of other plugins.
+
+**Examples of plugin records**
+
+**Proposal.**
+
+| Plugin | Record type | Contents |
+|---|---|---|
+| Maps | placement | membership, position, color, style |
+| Maps | curve | project, relation, value |
+| Reading | source: the material you study, such as a PDF or a web page | title, address or file |
+| Reading | project source | source, project |
+| Reading | excerpt: a passage you highlight in a source | source, text, location in the source |
+| Review | answer | concept, date, rating |
+
+**Publishing**
+
+A normal `npm publish` from the author's account, with no registry or package manager of our own. **Proposal:** Nesso finds plugins on npm through the `nesso-plugin` keyword, as today.
+
+### Interface
+
+The Explorer on the left and the navbar stay as in the current Nesso. The Explorer has two levels, group → project: no nested folders and no files. Neither is extensible, apart from view tabs and menu commands. A plugin extends the window in two places:
+
+- **View:** fills the central content, with a tab in the navbar. The map is a view too. A view's controls live in the view.
+- **Section:** a block in the right panel. The app's sections come first; plugin sections can be collapsed, reordered, and hidden.
+
+The right panel shows the details of what is selected, whichever view is open. No plugin takes over the whole panel. With no selection, the subject is the project.
+
+**Proposal:** a section declares which record type it appears for (`for`) and, if needed, only in which view (`view`). If a section breaks, it shows the error in its own space and the rest keeps working. For example:
+
+| Selection | App sections | Plugin sections |
+|---|---|---|
+| Concept | name, note, connections, projects | Maps: color and style, only in the map view. Review: next date. Reading: linked excerpts |
+| Relation | type, direction | |
+| Excerpt | | Reading: text, source, create concept |
+| Nothing | project name and note | Reading: project sources |
+
+**Selection**
+
+A **project is opened**; everything else **is selected**. There is one selection for the whole window: views read and change it, so plugins work together without knowing each other.
+
+- **What:** concepts, relations, and the records a plugin makes selectable, such as an excerpt or a source. Not groups, nor internal records such as placements and answers.
+- **How:** a click in a view, a search result, a link in the right panel, or a command.
+- **Back to the project:** Esc, a click on empty space, or a click on the project name at the top of the panel, which is needed in views with no empty space, such as the PDF.
+- **Switching view** keeps it; **switching project** clears it.
+- **Several records at once:** the panel shows the count and only the sections that declare they handle more than one, such as color.
+- Selecting doesn't move the view: "show on map" is a separate command.
+- Text highlighted with the cursor is not a selection: the excerpt is, once created.
+
+### Components
+
+A `crates/ui` crate holds everything that gives Nesso its look. It is not a port of `@nesso-how/ui`: Rune Kit already has buttons, menus, dialogs, fields, tabs, toasts, and split panels. The crate adds:
+
+- **Nesso's look**, light and dark: the current app's colors, borders, and spacing. We start from Rune Kit's components and adapt them, first through its theme values, and with our own code only where those aren't enough.
+- **The components we use**, re-exported from Rune Kit, plus the few it lacks. They arrive when a screen needs them, not all at once.
+- **The same components for plugins**, as `ui.button` and so on: `@rune/ui` has only boxes and text, so each plugin would otherwise draw its own button.
+- **A gallery** with a scene per component, in every state, light and dark. It is a native development program, not part of the app; `--snap` saves each scene as an image for agents. A web version can come later, as a catalog for plugin authors.
+
+It doesn't know the core or the host: it receives values and reports events. The app connects it to the data and gives its components to the plugin runtime.
+
+| Rule | Checked by |
+|---|---|
+| The app takes controls only from `crates/ui` | the compiler: the app doesn't declare `rune-kit` |
+| Colors come only from the theme | `clippy.toml` in `crates/app` forbids building colors; `nesso plugin check` does the same for plugins |
+| The app doesn't build its own controls | `clippy.toml` in `crates/app` forbids making a box clickable or styling its hover and press; to try when the crates exist. For plugins, which need clicks and drags, `nesso plugin check` only warns |
+| Every component has a gallery scene | a test |
+| One component per purpose; differences are named variants, not free styling | review |
+| What appears in two places moves to `crates/ui` | review |
+
+Milestone 1 needs these. "Rune Kit" means the component exists there, not that it already fits.
+
+| Where | Component | Starts from |
+|---|---|---|
+| Everywhere | button, icon button, tooltip, divider | Rune Kit |
+| Window | resizable panels, scroll area | Rune Kit |
+| | panel header | ours |
+| Explorer | tree with inline rename, context menu | Rune Kit |
+| Right panel | text field, searchable choice, collapsible section, color picker | Rune Kit |
+| | note editor | Rune Kit's `TextArea`, with the Markdown styling tried in the spike |
+| Map | toolbar | Rune Kit |
+| Messages | confirmation dialog, notification with "Undo" | Rune Kit |
+| | empty state | ours |
+
+Tabs, tables, switches, and settings wait for a screen that needs them.
+
+### Agents
+
+- The **CLI** is the main entry point: JSON output, composable, natural for plugin authors. **MCP** is a thin adapter (`nesso mcp`) for clients without a terminal, such as Claude Desktop and ChatGPT.
+- An agent receives **permissions** on first connection, which can be revoked. Within them it edits without confirmation; every change carries its name and can be undone.
+- Installing a plugin, widening permissions, and publishing always need a person's confirmation.
+- Limit: a program running under the user's account can still read Nesso's files. Permissions prevent mistakes and abuse through Nesso, not a hostile program.
+
+**Proposal:**
+
+- Agent permissions follow the same model as plugins: record types to read and write, with ready-made levels such as "read" and "read and edit".
+- The document has **one owner at a time**: if the window is open, the CLI talks to it and changes show immediately; otherwise the CLI opens the storage directly. No always-on service.
+- Types, manifest schema, and documentation are generated from a single API definition, so they can't drift apart.
+- Commands for writing a plugin:
+
+| Command | What it does |
+|---|---|
+| `nesso plugin spec` | prints the current API, for people and agents |
+| `nesso plugin new` | creates a plugin that works and passes its tests |
+| `nesso plugin dev` | loads it in the app and reloads it on every save |
+| `nesso plugin test` | runs it without a window on sample data |
+| `nesso plugin snap` | image and structure of its view |
+| `nesso plugin check` | checks the package before publishing |
+
+### Backend
+
+The server receives **encrypted** data and can't read it. Search and plugins always run on the device. Losing every device requires a **recovery key**.
+
+**Proposal:**
+
+- The server starts as transport: authentication, devices, and exchange of operations. It shares only the message format; the device that receives the changes applies the rules and merges them, so offline always works.
+- Sign-in and key are separate: recovering the account isn't enough to recover the data. That takes another connected device or a recovery key.
+- The server still sees accounts, devices, times, and sizes.
+- A future web version will have to decrypt in the browser.
+
+### Compatibility
+
+App, plugin API, record type, and file format versions are independent.
+
+**Proposal:** five contracts can't change freely after release, and the other parts rest on them.
+
+| Contract | Used by | Version |
+|---|---|---|
+| Data | everyone | one per record type |
+| Operations | app, plugins, CLI, MCP, sync | with the format |
+| Commands | palette, CLI, MCP | with the API |
+| Plugin API and manifest | plugins | `major.minor`, as today |
+| JSON-LD format | import, export, backup | its own, with migrations |
+
+Declare the plugin API 1.0 only when Maps, Reading, and Review all work on it.
+
+## 4. Repo
+
+```
+crates/core          data, operations, permissions
+crates/host          storage, commands, plugins, sync
+crates/ui            theme, components, and their gallery
+crates/app           the `nesso` program: window, CLI, and MCP
+plugins/             bundled plugins
+fixtures/            sample documents for tests
+scripts/             checks
+spike/               first trial of Rune, deleted once the new app replaces it
+```
+
+Storage, plugins, and sync start as modules of the host and become crates only if needed. The whole repo is in English, with one `AGENTS.md` in the root. References: `anomalyco/rune`, and OpenCode Rune in `anomalyco/opencode` under `packages/desktop`.
+
+### Tests
+
+An image can't show a lost record, and a test can't say whether a view looks right. So:
+
+- **Data, permissions, sync, and migrations:** automated tests.
+- **Rules that must always hold:** property tests with `proptest`, a test-only dependency, from the core's first operations. Random sequences check that the document stays valid; undo and redo restore it exactly; a rejected batch changes nothing; export and import give back the same data; two devices that receive the same changes end up equal.
+- **Interface:** Rune's `--snap`, `--tree`, and `--script`, inspected by a person or an agent.
+- **Gestures that change data**, such as dragging a concept or cancelling with Esc: a few tests with Rune's `App::headless_runtime`.
+
+To be reviewed during development if it proves unsustainable.
+
+### Still to add
+
+`scripts/check.sh` runs every check, the same locally and in CI. Prefer configuration of existing tools over scripts of our own.
+
+| What | When |
+|---|---|
+| `cargo-deny` bans Rune in the core | in the change that creates the crates, which isn't done without it |
+| `clippy.toml` in `crates/core` forbids files, network, and clock | same |
+| `unwrap()` denied outside tests | same |
+| CI runs clippy and tests on the new crates. Today `scripts/check.sh` skips both there, because the only crate is the macOS spike | same |
+| `nesso plugin check` on bundled plugins | with the CLI |
+| `cargo-fallow`, first as a report: unused public code, duplication, complexity. If it isn't reliable, `cargo-shear` for unused dependencies | at the end of milestone 1 |
+| First run of the workflows in `.github/`: checks on Linux and PR titles | when the repo is on GitHub |
+| `app`, a skill that opens the app or the gallery for a look | with the first crates |
+| A skill for writing plugins, for our agents and external ones. Other topics become skills, loaded only when needed, instead of making `AGENTS.md` longer | milestone 2 |
+| Visual comparison: an agent compares the gallery's `--snap` images before and after a change, as Isocast does in `anomalyco/isocast` | when the gallery exists |
+| `retro`, a skill that looks at past sessions for repeated corrections | when there are enough sessions to learn from |
+| `SECURITY.md` | before giving the app to anyone |
+| `CHANGELOG.md`, the release process, and a `release` skill | with the first published version |
+
+## 5. Open questions, postponed, risks
+
+### Open questions
+
+1. Must an agent ask for confirmation before bulk deletions? From how many records?
+
+### Postponed
+
+- **Heavy views:** a large view is recomputed on every change. When a real one slows down, use Rune's `view.Memo`, similar to React's `useMemo`.
+- **Review plugin:** what gets reviewed, only concepts or also relations and excerpts.
+- **Reading plugin:** highlighting creates an excerpt, which becomes a concept when you rewrite it in your own words. Agreed direction, to pick up when the plugin is designed. Sources and excerpts open inside the project and don't appear in the Explorer.
+- **Fixed content in the right panel**, such as a timer or a chat: only if a real plugin needs it.
+- **Functions shared between plugins:** when a real case needs them. OpenCode Rune already has a similar model (`Contracts`).
+
+### Risks
+
+- Rune is at 0.0.1, with no releases and a changing API.
+- Flat records: a map of 500 concepts means 500 more records. To be measured in the SQLite trial.
+- PsychoScript is young: its limits and performance are known only for the two plugins tried.
+- Plugin record types are public contracts: an incompatible change breaks whoever uses them.
+- Nesso's current plugins (React) must be rewritten.
