@@ -17,7 +17,7 @@ A local-first learning app in Rust on [Rune](https://github.com/anomalyco/rune).
 Planning happens on `main`: commit and push each decision once the user approves it, because new worktrees start from `origin/main`. Code, along with any plan change it brings, follows these steps:
 
 1. **Decide** in chat, and record in `PLAN.md` whatever changes the design. Issues are for bugs, ideas for later, and reports from others (`issue` skill).
-2. **Build** on a new branch from `origin/main`, in its own worktree.
+2. **Build** on a new branch from `origin/main`, in its own worktree. On macOS, first copy `target/` from the main checkout with `cp -c -Rp`, so Rune isn't rebuilt. Never share one build folder between worktrees: Cargo can then run another worktree's code.
 3. **Look** at the affected scenes or the gallery when the interface changes.
 4. **Trim** what the behavior doesn't need, then run `scripts/check.sh`.
 5. **Review** independently (`review` skill) whenever the change touches core data, permissions, the plugin API, or persisted formats; otherwise only on request.
