@@ -217,10 +217,10 @@ impl Storage {
         };
         let result = json!({ "command": *step.command, "author": author });
         if undo {
-            self.undo()
+            self.undo();
         } else {
-            self.redo()
-        };
+            self.redo();
+        }
         Ok(result)
     }
 }

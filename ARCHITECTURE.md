@@ -64,7 +64,7 @@ Data changes only through batches of `create`, `update`, and `delete`:
 - A batch passes in full or not at all, and is undone together. References and the rules about relations are checked once it is complete, so its operations can create a record before the one it points to.
 - Only the given fields change, so changes to different fields merge.
 - Deleting a record that the same batch already took away is not an error: a concept and its relations can be deleted together, in any order.
-- Each batch has an author, person, plugin, or agent, and the name of its command. Both stay on its undo step.
+- Each batch has an author, person, plugin, or agent, and the name of its command. Both stay on its undo step. The host sets the author, so nobody can claim to be someone else.
 - A batch that changes nothing leaves no undo step, and a new one drops redo.
 - Applying, undoing, and redoing return the step, which knows the ids of every record it touched, also through references: the host saves those.
 - A count per record type grows with every change, so a view knows when to redraw.
@@ -111,7 +111,7 @@ Everything a person can do to a document goes through `Storage::run`, whoever as
 - **New ids** come from SQLite's random numbers, seeded by the system, which avoids a dependency. The caller can also choose the id, to know it beforehand.
 - **`concept.create` with a `project`** also adds the new concept to it, in the same step.
 - **`delete-orphans`** also deletes the concepts that are in no other project. It is off unless given, so forgetting it loses nothing. It needs permission to read memberships. `orphans` lists those concepts, for whoever wants to show them first.
-- **A relation's `type` is a name:** it reuses the type with that name, or creates it. Spaces around it and case don't count, but a type written exactly the same wins; among those that differ only in case it takes the first by id. An empty name removes the type. Giving a name needs permission to read relation types, or the answer would tell which ones exist.
+- **A relation's `type` is a name:** it reuses the type with that name, or creates it. Spaces around it and case don't count, but a type written exactly the same wins; among those that differ only in case it takes the first by id. An empty name removes the type. No command renames or deletes a type, so writing its name with a different case doesn't fix it, as in the current Nesso. Giving a name needs permission to read relation types, or the answer would tell which ones exist.
 - **Undo and redo:** a person can do it to any change; an agent or a plugin only to its own, so it can't take back by mistake what a person has just done. Permissions wouldn't be enough: deleting a concept also takes records of plugins the agent can't write, and it couldn't undo that. In the result, `author` is `"person"`, `{ "agent": name }`, or `{ "plugin": name }`.
 
 Errors have a stable code and say how to fix the problem. Besides the core's: `unknown-command`, `invalid-parameter`, and `not-your-change`.
@@ -142,7 +142,7 @@ backups/nesso.part                            a copy in progress, never taken fo
 nesso-unreadable-2026-12-22T101500Z.db        set aside by a restore, with its -wal
 ```
 
-The format version is SQLite's `user_version`, now 1. Two tables:
+The format version is SQLite's `user_version`, now 1. It also goes up when one of Nesso's record types is added or changes, because an older Nesso couldn't read it. So a document from a newer Nesso is recognized before reading it, instead of looking damaged. Two tables:
 
 | Table | Columns |
 |---|---|

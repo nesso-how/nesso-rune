@@ -95,16 +95,15 @@ impl Storage {
         Ok(())
     }
 
-    /// Whether there was something to undo. From outside it is a command, which checks the author.
-    pub(crate) fn undo(&mut self) -> bool {
+    /// From outside it is a command, which checks the author, like redo.
+    pub(crate) fn undo(&mut self) {
         let changes = ids(self.document.undo());
-        self.write(changes)
+        self.write(changes);
     }
 
-    /// Whether there was something to redo.
-    pub(crate) fn redo(&mut self) -> bool {
+    pub(crate) fn redo(&mut self) {
         let changes = ids(self.document.redo());
-        self.write(changes)
+        self.write(changes);
     }
 
     pub fn declare(&mut self, name: Name, declared: RecordType) -> Result<(), nesso_core::Error> {
@@ -138,18 +137,16 @@ impl Storage {
         Ok(())
     }
 
-    /// Hands over the records with these ids as they are now. Returns whether there are any.
-    fn write(&self, ids: Vec<nesso_core::Id>) -> bool {
+    /// Hands over the records with these ids as they are now.
+    fn write(&self, ids: Vec<nesso_core::Id>) {
         let change = |id: nesso_core::Id| match self.document.get(&id) {
             Some(record) => Change::Put(record.clone()),
             None => Change::Delete(id),
         };
         let changes: Vec<_> = ids.into_iter().map(change).collect();
-        let any = !changes.is_empty();
-        if any {
+        if !changes.is_empty() {
             self.send(Message::Write(changes));
         }
-        any
     }
 
     fn send(&self, message: Message) {

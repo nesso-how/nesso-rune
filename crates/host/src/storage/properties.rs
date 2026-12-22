@@ -85,8 +85,8 @@ proptest! {
             // Some are refused, and then nothing is written.
             match action {
                 Action::Apply(operations) => drop(apply(&mut storage, operations)),
-                Action::Undo => drop(storage.undo()),
-                Action::Redo => drop(storage.redo()),
+                Action::Undo => storage.undo(),
+                Action::Redo => storage.redo(),
                 Action::Declare(version) => {
                     let declared = RecordType { version, ..node_type() };
                     drop(storage.declare("test.node".into(), declared));

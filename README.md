@@ -40,4 +40,4 @@ Rune is young and its API still changes. The first milestone is a basic app, and
 - [`AGENTS.md`](AGENTS.md): the rules for working here.
 - [`spike/`](spike/README.md): the first trial of Rune. It is temporary: we take what is useful from it, then delete it.
 
-Run every check with `scripts/check.sh`. It needs `cargo-deny` (`brew install cargo-deny`).
+Run every check with `scripts/check.sh`, as CI does. It needs `cargo-deny` (`brew install cargo-deny`).
