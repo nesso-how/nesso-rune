@@ -21,3 +21,13 @@ jobs:
         with:
           tool: cargo-deny
       - run: scripts/check.sh
+
+  # Only the tests: the job above already does the other checks.
+  macos:
+    if: github.event_name == 'push' || github.event.pull_request.draft == false
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --exclude nesso-spike --locked

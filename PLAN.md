@@ -399,7 +399,6 @@ Prefer configuration of existing tools over scripts of our own.
 | `nesso plugin check` on bundled plugins | with the CLI |
 | `cargo-fallow`, first as a report: unused public code, duplication, complexity. If it isn't reliable, `cargo-shear` for unused dependencies. A first try found little, and its reports on unused public code say nothing until the app uses that code | with `crates/app` |
 | `app`, a skill that opens the app or the gallery for a look | with `crates/app` |
-| A macOS build in CI, which today runs only on Linux | with `crates/app` |
 | An app to install, made on the maintainer's Mac with `rune bundle`, not signed by Apple. Not tried yet | for the trial week |
 | A release workflow for macOS, started by a `v*` tag: `rune bundle` signs the app and has Apple approve it. Updates wait for milestone 5 | after the trial week, if we go on |
 | A skill for writing plugins, for our agents and external ones. Other topics become skills, loaded only when needed, instead of making `AGENTS.md` longer | milestone 2 |
