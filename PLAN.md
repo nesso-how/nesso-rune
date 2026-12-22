@@ -1,8 +1,8 @@
 # Nesso on Rune: plan
 
-Where we want to go, and why. Current phase: **planning, setup, and design**. No app code until the maintainer says so.
+Where we want to go, and why. Current phase: **building milestone 1**.
 
-**Next step:** the design of milestone 1 is settled. The maintainer decides when to start.
+**Next step:** the two technical trials of milestone 1, SQLite first, then maps as records.
 
 How to read it: what is written here is decided, unless it is marked **Proposal**. The mark on a section covers all of it. When something is built, its description moves to `ARCHITECTURE.md`, which starts with the first crates, along with the reason when the choice isn't obvious. So this file gets shorter over time; past versions are in Git.
 
@@ -50,7 +50,7 @@ In this order for now, each defined when its turn comes:
 
 Each one opens the milestone that needs its answer. If it fails, we stop and revisit the decision behind it.
 
-- **Maps as records** (1). Succeeds if the core knows projects and groups but not maps, and if dragging, Esc, switching map, and deleting work as in the spike.
+- **Maps as records** (1). Succeeds if the core knows projects and groups but not maps, and if dragging, Esc, switching map, and deleting work as in the spike. Before reusing the spike's code, check whether Rune Kit's `node_graph` and `zoom_pan` cover part of it.
 - **SQLite** (1). At the start of development, before building on it: changes survive closing, and saving stays fast with many records.
 - **CLI** (2). Plugin commands run without a window, and an agent creates, tests, and fixes a plugin without help.
 - **PDF** (3). Try `reader-rune-view` from `anomalyco/darkline` (MIT or Apache 2.0): a viewer that embeds in Rune, with text selection. It uses a different Rune revision from ours. Succeeds if a saved passage is found again after reopening.
