@@ -264,11 +264,13 @@ An npm package with the manifest in the `nesso` field of `package.json`, as toda
 | Record type | Fields |
 |---|---|
 | node: how a concept appears on a project's map | `membership`, `x`, `y`; optional `color`, `bold`, `italic`, `strikethrough` |
-| curve: how far a relation is bent by hand | `relation`, `source` and `target` (the memberships of its two concepts), `bend` |
+| curve: how far a relation is bent by hand | `project`, `relation`, `source` and `target` (the memberships of its two concepts), `bend` |
 
-- One node per membership, and one curve per relation in each project: those references are their keys.
+- One node per membership, and one curve per relation in each project: those references are their keys. A curve's `source` and `target` are not part of its key, because a relation can be inverted or moved to another concept.
 - **Shared arrows:** relations of the same type that leave or reach the same concept on the same side share one labeled segment that branches, as today. The map works this out while drawing: nothing is stored, and there is no switch. Clicking the segment selects them all; clicking a branch selects that relation. Relations without a type share a segment without a label, and a relation bent by hand stays on its own.
-- A curve points to memberships, not to the project, so removing a concept from the project removes its curves too, and undo brings them back, without any code for it. The project follows from the memberships.
+- A curve also points to memberships, so removing a concept from the project removes its curves too, and undo brings them back, without any code for it.
+- `bend` is measured from the curve's own `source` to its `target`, not along the relation. So inverting a relation keeps the shape and flips only the arrowhead, without writing to the curve; the current Nesso straightens it instead.
+- If a relation moves to another concept, its curve no longer matches and is ignored: the arrow goes back to automatic, as today. Bending it again updates the same record.
 
 **Examples of other plugin records**
 
