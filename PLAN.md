@@ -112,6 +112,8 @@ Saving to disk, backups, and restoring them are built in the host: see `ARCHITEC
 
 The open project, selection, open note, zoom, and panels are **app state**: they stay out of undo and sync, and change through commands.
 
+The open project and the panel widths are remembered in `window.json`, in the data folder. If it can't be read, the window starts from the defaults: nothing in it is worth an error.
+
 ### Commands
 
 Those for projects, groups, concepts, relations, undo, and redo are built in the host: see `ARCHITECTURE.md`. Still to build:
@@ -273,6 +275,7 @@ Each "…" menu acts on what it sits next to:
 | Top of the right panel | the selected concept or relation | remove from project, delete concept; delete relation |
 
 - A pinned project also appears in its group; when open, only the row in the group is highlighted.
+- **Add connection**, among a concept's connections, asks for the other concept and then the type. It works from the keyboard and in any view, so it stays once the map can draw arrows.
 - The right panel can shrink to 200 px, as today, and every section has to fit. So Maps shows the color as one swatch that opens the presets and a custom color, not as a row of presets.
 - Search results and the connections list show no colors: a color belongs to a concept on one project's map, and to the Maps plugin.
 
