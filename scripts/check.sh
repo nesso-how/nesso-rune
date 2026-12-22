@@ -4,12 +4,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 cargo fmt --check
-# CI doesn't build the spike, which was made for macOS and is the only crate so far.
-if [ -z "${CI:-}" ]; then
-  cargo clippy --all-targets --locked -- -D warnings
-  cargo test --locked
-fi
+# CI doesn't build the spike, which was made for macOS.
+cargo clippy --workspace ${CI:+--exclude nesso-spike} --all-targets --locked -- -D warnings
+cargo test --workspace ${CI:+--exclude nesso-spike} --locked
 cargo deny --log-level error --locked check
+# The core has a stricter deny.toml of its own.
+cargo deny --log-level error --locked --manifest-path crates/core/Cargo.toml check bans
 
 # Rune's limits: split a file past 800 lines when it holds more than one thing; 1,500 is the cap.
 git ls-files --cached --others --exclude-standard -- '*.rs' | while IFS= read -r file; do
