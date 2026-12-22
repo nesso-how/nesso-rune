@@ -56,7 +56,7 @@ Dependencies point one way: app → host → core, and app → ui. The ui crate 
 
 - Pin every Rune crate to the same revision.
 - Never do file, network, or other blocking work on the UI thread.
-- Model behavior with phases, such as drags, sync, and plugin loading, as one enum and one transition function that returns effects. Don't encode phases in combinations of booleans and `Option`s.
+- Model behavior with phases, such as drags, sync, and plugin loading, as one enum and one transition function that returns effects. Don't encode phases in combinations of booleans and `Option`s. Where Rune is available, use `rune::machine` for this, and give timers and async replies an `Attempt`, so a late one changes nothing.
 - Invalid documents, plugins, and messages return errors that say how to fix them; they never panic.
 
 ## Tests
