@@ -2,7 +2,7 @@
 
 Where we want to go, and why. Current phase: **building milestone 1**.
 
-**Next step:** the remaining technical trial of milestone 1, maps as records.
+**Next step:** the core crate, starting from the code of the maps trial.
 
 How to read it: what is written here is decided, unless it is marked **Proposal**. The mark on a section covers all of it. When something is built, its description moves to `ARCHITECTURE.md`, which starts with the first crates, along with the reason when the choice isn't obvious. So this file gets shorter over time; past versions are in Git.
 
@@ -50,7 +50,6 @@ In this order for now, each defined when its turn comes:
 
 Each one opens the milestone that needs its answer. If it fails, we stop and revisit the decision behind it.
 
-- **Maps as records** (1). Succeeds if the core knows projects and groups but not maps, and if dragging, Esc, switching map, and deleting work as in the spike, and curves behave as in "Maps records" when a relation is inverted, moved, or undone. Before reusing the spike's code, check whether Rune Kit's `node_graph` and `zoom_pan` cover part of it.
 - **CLI** (2). Plugin commands run without a window, and an agent creates, tests, and fixes a plugin without help.
 - **PDF** (3). Try `reader-rune-view` from `anomalyco/darkline` (MIT or Apache 2.0): a viewer that embeds in Rune, with text selection. It uses a different Rune revision from ours. Succeeds if a saved passage is found again after reopening.
 - **Windows and Linux** (5). On Windows, a program with a window doesn't normally write to the terminal: check whether `nesso` needs a small second executable there. On Linux, check that commands run on a machine without a display.
@@ -91,7 +90,7 @@ All but the last mean something to Nesso; the core keeps plugin records without 
 - The project replaces the map as the container. Each project has **one map**, drawn by the Maps plugin.
 - A concept can be in several projects. Its name, note, and relations are the same everywhere.
 - A project is in one group or in none.
-- The project says **which** concepts are there; the Maps plugin only says **where** they are and how they look. If a concept has no position yet, the plugin gives it one.
+- The project says **which** concepts are there; the Maps plugin only says **where** they are and how they look. If a concept has no position yet, the plugin gives it one, unsaved because a view can't write. The first drag saves every missing position on that map in the same change, so nothing moves after a restart.
 - Whether a project is pinned is data, so it syncs.
 - Importing from the current Nesso happens in the host, so the core knows nothing about maps. It reads one of its backup files, the only one that holds every map with its layout and groups, and never touches its data. Each map becomes a project with its positions, colors, and curves; map groups become project groups; concepts, relations, and notes are kept and shared between projects. A concept on no map stays in the graph only. An import always adds and never replaces or updates, so importing twice makes two copies, and the dialog says so beforehand: updating would mean choosing who wins when both apps changed a concept, too much for something done once or twice. There is no way back: changes made in one app don't reach the other.
 
@@ -99,7 +98,7 @@ All but the last mean something to Nesso; the core keeps plugin records without 
 
 Every piece of data, from the core or a plugin, has the same shape: `id`, `type`, and a few simple fields. A field is text, number, yes/no, date, or a reference `{"@id": "…"}`. No lists or nested objects: a list becomes several records.
 
-Always write "record type" in full: **relation types**, such as "causes", are content chosen by the person studying. The import brings theirs, and typing a new name in a relation's type field creates one. A type no relation uses is hidden from the list, not deleted: with sync, another device could be creating a relation with it, which would then be lost. Typing its name again brings it back.
+Always write "record type" in full: **relation types**, such as "causes", are content chosen by the person studying. The import brings theirs, and typing a new name in a relation's type field creates one. A type no relation uses is hidden from the list, not deleted: with sync, another device could be creating a relation with it, which would then be lost. Typing its name again brings it back. Deleting a type is still a valid operation, for example for an agent, but the core refuses it when it would leave two identical relations without a type, and says which ones to change.
 
 A relation's type is optional: a new arrow has no label until it gets a name, and clearing the name removes the type. The current Nesso does this with a hidden default type; the import turns that one into no type.
 
@@ -181,7 +180,7 @@ Rules:
 
 ### Plugins
 
-Bundled plugins use the same API as everyone else's, with no private access. What they lack is added to the API for all plugins. Example: scripts can't measure text today, so the concept map estimates node widths from the character count. The fix is a function every plugin can call.
+Bundled plugins use the same API as everyone else's, with no private access. What they lack is added to the API for all plugins. Example: a map needs the width of a text, so every plugin can measure one.
 
 Each plugin's details are decided when that plugin is designed.
 
@@ -194,12 +193,12 @@ const nesso = require("nesso");
 
 module.exports = {
   commands: { due: (ctx, params) => … },
-  views:    { review: (ctx) => … },
-  sections: { schedule: (ctx) => … },
+  views:    { review: (view, ctx) => … },
+  sections: { schedule: (view, ctx) => … },
 };
 ```
 
-`ctx` gives the open project and the selection. Four functions are enough to act:
+`ctx` gives the open project and the selection, always a list, even for one record. `view` is Rune's own argument, which also says whether the theme is dark. Four functions are enough to act:
 
 | | What it does |
 |---|---|
@@ -212,6 +211,7 @@ module.exports = {
 - View state, such as the current card of a review, stays in the plugin. For an animation the plugin uses a timer, which also causes a redraw.
 - Commands and calculations work without a window, apart from views and sections. This makes a plugin testable and usable from the CLI.
 - Layout uses `@rune/ui` as it is; controls such as buttons come from Nesso's components (see "Components").
+- To draw, a view also has `ui.scene`, a canvas with zoom, layers of shapes and text, and areas that react to clicks and drags, and `nesso.measure(text, style)`, which gives a text's width. The maps trial needed both. Their shape can change until milestone 2, when others start writing plugins.
 - Files, images, notifications, and network are capabilities to declare, added when a plugin really uses them.
 - Errors have a stable code and say how to fix the problem: agents read them too.
 - No API for device state, such as zoom, until a plugin needs to keep it. So at first a map opens showing everything after a restart, not where it was left; to revisit if it annoys during the trial week.
@@ -260,6 +260,7 @@ An npm package with the manifest in the `nesso` field of `package.json`, as toda
 - The manifest uses short names for what the plugin owns, and Nesso adds the plugin's id: `answer` becomes `review.answer`. So a plugin can't declare anything in another's name. Everywhere else, names are always full.
 - The id never changes after publishing, because it ends up in saved data. Two plugins with the same id can't be installed together.
 - Permissions are the record types in `read` and `write`, not single changes: whoever can rename a concept can also delete it. A plugin can always write its own types; at first it can only read those of other plugins.
+- Permissions also hold for the commands a plugin runs: `run` can't change a record type the plugin couldn't change with `apply`. What a deletion takes with it through references is always allowed, whatever its type.
 
 **Maps records**
 
@@ -273,6 +274,7 @@ An npm package with the manifest in the `nesso` field of `package.json`, as toda
 - A curve also points to memberships, so removing a concept from the project removes its curves too, and undo brings them back, without any code for it.
 - `bend` is measured from the curve's own `source` to its `target`, not along the relation. So inverting a relation keeps the shape and flips only the arrowhead, without writing to the curve; the current Nesso straightens it instead.
 - If a relation moves to another concept, its curve no longer matches and is ignored: the arrow goes back to automatic, as today. Bending it again updates the same record.
+- A map of 200 concepts must stay smooth while dragging, under 16.7 ms a frame in a release build; the trial took about 10 on an M4 Pro. Larger maps work, but aren't worth more code: 500 concepts took about 25.
 
 **Examples of other plugin records**
 
