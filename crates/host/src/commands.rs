@@ -2,7 +2,7 @@
 
 use crate::{Error, ErrorCode, storage::Storage};
 use nesso_core::{
-    Author, Batch, Document, Field, FieldKind, Fields, Id, Name, Operation, Permissions, Value,
+    Author, Document, Field, FieldKind, Fields, Id, Name, Operation, Permissions, Value,
     nesso_types,
 };
 use rusqlite::Connection;
@@ -120,7 +120,96 @@ pub fn orphans(document: &Document, project: &str) -> Vec<Id> {
 impl Storage {
     /// Runs a command in full, as one undo step, or not at all.
     pub fn run(&mut self, command: &str, params: Json, caller: &Caller) -> Result<Json, Error> {
+        let found = find(command)?;
+        let undo = match found.action {
+            Action::Undo => true,
+            Action::Redo => false,
+            _ => {
+                return self.transaction(command, caller, |commands| commands.run(command, params));
+            }
+        };
+        found.read(params, self.document())?;
+        self.travel(undo, &caller.author)
+    }
+
+    /// Runs several commands as one undo step with this name, or none of them if `change` or any
+    /// command fails, even if `change` ignores that error. Each sees what the ones before it did.
+    pub fn transaction<T>(
+        &mut self,
+        name: &str,
+        caller: &Caller,
+        change: impl FnOnce(&mut Transaction) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        self.change(caller.author.clone(), name.into(), |changes| {
+            let mut transaction = Transaction {
+                changes,
+                caller,
+                failed: None,
+            };
+            let value = change(&mut transaction)?;
+            transaction.failed.map_or(Ok(value), Err)
+        })
+    }
+
+    /// Undoes or redoes. Only a person can do it to the changes of others.
+    fn travel(&mut self, undo: bool, author: &Author) -> Result<Json, Error> {
+        let document = self.document();
+        let step = if undo {
+            document.next_undo()
+        } else {
+            document.next_redo()
+        };
+        let Some(step) = step else {
+            return Ok(Json::Null);
+        };
+        if *author != Author::Person && *author != step.author {
+            let message = format!(
+                "The last change, {}, isn't yours; leave it, or ask the person to do this",
+                step.command
+            );
+            return Err(Error::new(ErrorCode::NotYourChange, message));
+        }
+        let author = match &step.author {
+            Author::Person => json!("person"),
+            Author::Plugin(name) => json!({ "plugin": **name }),
+            Author::Agent(name) => json!({ "agent": **name }),
+        };
+        let result = json!({ "command": *step.command, "author": author });
+        if undo {
+            self.undo();
+        } else {
+            self.redo();
+        }
+        Ok(result)
+    }
+}
+
+/// Commands being run as one undo step: see [`Storage::transaction`].
+pub struct Transaction<'a, 'd> {
+    changes: &'a mut nesso_core::Transaction<'d>,
+    caller: &'a Caller,
+    /// The first error of a command.
+    failed: Option<Error>,
+}
+
+impl Transaction<'_, '_> {
+    /// The document with the changes made so far.
+    pub fn document(&self) -> &Document {
+        self.changes.document()
+    }
+
+    /// Runs any command but undo and redo.
+    pub fn run(&mut self, command: &str, params: Json) -> Result<Json, Error> {
+        let result = self.try_run(command, params);
+        if let Err(error) = &result {
+            self.failed.get_or_insert_with(|| error.clone());
+        }
+        result
+    }
+
+    fn try_run(&mut self, command: &str, params: Json) -> Result<Json, Error> {
         let command = find(command)?;
+        let caller = self.caller;
         let document = self.document();
         let mut params = command.read(params, document)?;
         let mut take = |name: &str| match params.remove(name).flatten() {
@@ -142,8 +231,13 @@ impl Storage {
         let mut created = None;
         // `read` has checked that the required parameters are there.
         match command.action {
-            Action::Undo => return self.travel(true, &caller.author),
-            Action::Redo => return self.travel(false, &caller.author),
+            Action::Undo | Action::Redo => {
+                let message = format!(
+                    "{} can't be part of another change; run it on its own",
+                    command.id
+                );
+                return Err(Error::new(ErrorCode::UnknownCommand, message));
+            }
             Action::Create(type_name) => {
                 let id = id.map_or_else(new_id, Ok)?;
                 let fields = params.into_iter();
@@ -183,45 +277,8 @@ impl Storage {
                 }
             }
         }
-        let batch = Batch {
-            author: caller.author.clone(),
-            command: command.id.as_str().into(),
-            operations,
-        };
-        self.apply(batch, &caller.permissions)?;
+        self.changes.apply(operations, &caller.permissions)?;
         Ok(created.map_or_else(|| json!({}), |id| json!({ "id": *id })))
-    }
-
-    /// Undoes or redoes. Only a person can do it to the changes of others.
-    fn travel(&mut self, undo: bool, author: &Author) -> Result<Json, Error> {
-        let document = self.document();
-        let step = if undo {
-            document.next_undo()
-        } else {
-            document.next_redo()
-        };
-        let Some(step) = step else {
-            return Ok(Json::Null);
-        };
-        if *author != Author::Person && *author != step.author {
-            let message = format!(
-                "The last change, {}, isn't yours; leave it, or ask the person to do this",
-                step.command
-            );
-            return Err(Error::new(ErrorCode::NotYourChange, message));
-        }
-        let author = match &step.author {
-            Author::Person => json!("person"),
-            Author::Plugin(name) => json!({ "plugin": **name }),
-            Author::Agent(name) => json!({ "agent": **name }),
-        };
-        let result = json!({ "command": *step.command, "author": author });
-        if undo {
-            self.undo();
-        } else {
-            self.redo();
-        }
-        Ok(result)
     }
 }
 

@@ -7,6 +7,8 @@ use proptest::{collection::vec, option, prelude::*, sample::select};
 #[derive(Clone, Debug)]
 enum Action {
     Apply(Vec<Operation>),
+    /// Several batches as one step, and whether it fails at the end.
+    Transaction(Vec<Vec<Operation>>, bool),
     Undo,
     Redo,
     /// With this version, which only works while there are no nodes.
@@ -61,7 +63,9 @@ fn action() -> impl Strategy<Value = Action> {
         letters().prop_map(member),
     ];
     prop_oneof![
-        8 => vec(operation, 1..3).prop_map(Action::Apply),
+        8 => vec(operation.clone(), 1..3).prop_map(Action::Apply),
+        3 => (vec(vec(operation, 1..3), 1..4), any::<bool>())
+            .prop_map(|(batches, fails)| Action::Transaction(batches, fails)),
         3 => Just(Action::Undo),
         2 => Just(Action::Redo),
         1 => (1..3_u32).prop_map(Action::Declare),
@@ -85,6 +89,15 @@ proptest! {
             // Some are refused, and then nothing is written.
             match action {
                 Action::Apply(operations) => drop(apply(&mut storage, operations)),
+                Action::Transaction(batches, fails) => {
+                    let change = |transaction: &mut Transaction| {
+                        for operations in batches {
+                            drop(transaction.apply(operations, &Permissions::All));
+                        }
+                        if fails { Err(()) } else { Ok(()) }
+                    };
+                    storage.change(Author::Person, "test".into(), change).ok();
+                }
                 Action::Undo => storage.undo(),
                 Action::Redo => storage.redo(),
                 Action::Declare(version) => {

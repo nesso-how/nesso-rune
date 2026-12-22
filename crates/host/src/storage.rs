@@ -10,7 +10,7 @@ pub use writer::Problems;
 
 use crate::{Error, ErrorCode};
 use database::Change;
-use nesso_core::{Batch, Document, Name, Permissions, RecordType, Step};
+use nesso_core::{Author, Batch, Document, Name, Permissions, RecordType, Step, Transaction};
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
@@ -111,6 +111,19 @@ impl Storage {
         let changes = ids(self.document.apply(batch, permissions)?);
         self.write(changes);
         Ok(())
+    }
+
+    /// Makes several changes as one undo step, written once they are complete, or none of them.
+    pub(crate) fn change<T, E>(
+        &mut self,
+        author: Author,
+        command: Name,
+        change: impl FnOnce(&mut Transaction) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let (value, step) = self.document.transaction(author, command, change)?;
+        let changes = ids(step);
+        self.write(changes);
+        Ok(value)
     }
 
     /// From outside it is a command, which checks the author, like redo.

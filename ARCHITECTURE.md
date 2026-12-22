@@ -62,9 +62,10 @@ A `name` is required but can be empty, so a project can exist before it has one.
 Data changes only through batches of `create`, `update`, and `delete`:
 
 - A batch passes in full or not at all, and is undone together. References and the rules about relations are checked once it is complete, so its operations can create a record before the one it points to.
+- `Document::transaction` makes several batches one undo step. Each is checked on its own and sees those before it. If the caller gives up, for example because one was refused, the document goes back to how it was, redo included.
 - Only the given fields change, so changes to different fields merge.
 - Deleting a record that the same batch already took away is not an error: a concept and its relations can be deleted together, in any order.
-- Each batch has an author, person, plugin, or agent, and the name of its command. Both stay on its undo step. The host sets the author, so nobody can claim to be someone else.
+- Each undo step has an author, person, plugin, or agent, and the name of its command, given once for all its batches. The host sets the author, so nobody can claim to be someone else.
 - A batch that changes nothing leaves no undo step, and a new one drops redo.
 - Applying, undoing, and redoing return the step, which knows the ids of every record it touched, also through references: the host saves those.
 - A count per record type grows with every change, so a view knows when to redraw.
@@ -83,7 +84,7 @@ Data changes only through batches of `create`, `update`, and `delete`:
 
 ### Commands
 
-Everything a person can do to a document, except importing (see below), goes through `Storage::run`, whoever asks: it takes a command's id, its parameters as JSON, and the caller, that is author and permissions. `commands()` lists them all with their readable names and parameters. `?` marks an optional parameter:
+Everything a person can do to a document, except importing (see below), goes through `Storage::run`, or `Storage::transaction` for several at once, whoever asks: it takes a command's id, its parameters as JSON, and the caller, that is author and permissions. `commands()` lists them all with their readable names and parameters. `?` marks an optional parameter:
 
 | Command | Parameters | Result |
 |---|---|---|
@@ -106,7 +107,8 @@ Everything a person can do to a document, except importing (see below), goes thr
 - They are few and general: less code, and less for an agent to learn. The cost is that undo says "update project", not "rename project".
 - The record's fields come from the core's declarations, so the two can't drift apart. A reference is written as a plain id, since the parameter's type already says what it is.
 - An update changes only the parameters it is given; `null` clears an optional one.
-- Each command is one core batch, so it passes in full or not at all, and leaves one undo step with its id, or none if nothing changed. Undo and redo move through those steps instead. The caller's author and permissions apply to everything it names, such as each concept `delete-orphans` deletes.
+- Each command is one core batch, so it passes in full or not at all, and, run on its own, leaves one undo step with its id, or none if nothing changed. Undo and redo move through those steps instead. The caller's author and permissions apply to everything it names, such as each concept `delete-orphans` deletes.
+- `Storage::transaction` runs several commands as one undo step, with a name given by the caller, such as creating a group and moving a project into it. They all pass or none does, even if the caller ignores an error, and nothing goes to disk before the last one. Each sees what the ones before it did. Undo and redo can't be among them.
 - It never asks for confirmation; the interface does, before running it.
 - **New ids** come from SQLite's random numbers, seeded by the system, which avoids a dependency. The caller can also choose the id, to know it beforehand.
 - **`concept.create` with a `project`** also adds the new concept to it, in the same step.
@@ -141,7 +143,7 @@ Errors have a stable code and say how to fix the problem. Besides the core's: `u
 
 One SQLite database, through `rusqlite` with SQLite bundled, as OpenCode does on Rune. The document is read once into memory. A change goes to the core first; what it touched is then written by one background thread, in order. So the caller never waits for the disk, except when opening and closing.
 
-- There is no "Save" button. Each batch is written in full or not at all, and those waiting share one transaction, so a queue empties quickly. A crash can lose the changes still waiting, normally only the last one.
+- There is no "Save" button. Each undo step is written in full or not at all, and those waiting share one transaction, so a queue empties quickly. A crash can lose the changes still waiting, normally only the last one.
 - `Storage::open` receives the folder, the clock, and a function to call when saving starts or stops failing. It never chooses the folder itself, so tests never touch real data.
 - A document has one owner, through a lock on its folder. SQLite's own lock isn't enough: it belongs to the file, which a restore replaces.
 - `rusqlite` is used without its default features: they bring a dependency whose license `deny.toml` doesn't allow.

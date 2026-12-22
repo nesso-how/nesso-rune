@@ -173,28 +173,39 @@ impl Document {
     }
 
     /// Applies a batch in full, as one undo step, or not at all, and returns the step, if anything
-    /// changed. References are checked once it is complete, so a record can be created before the
-    /// one it points to.
-    ///
-    /// `permissions` cover the records the operations name. What a deletion takes with it through
-    /// references is always allowed.
+    /// changed. [`Transaction::apply`] says what is checked.
     pub fn apply(
         &mut self,
         batch: Batch,
         permissions: &Permissions,
     ) -> Result<Option<&Step>, Error> {
-        let mut changes = Changes::new();
-        let result = batch
-            .operations
-            .into_iter()
-            .try_for_each(|operation| self.run(operation, permissions, &mut changes))
-            .and_then(|()| self.check_links(changes.keys().filter_map(|id| self.records.get(id))));
-        if let Err(error) = result {
-            for (id, before) in changes {
-                self.set(&id, before);
+        let change =
+            |transaction: &mut Transaction| transaction.apply(batch.operations, permissions);
+        let ((), step) = self.transaction(batch.author, batch.command, change)?;
+        Ok(step)
+    }
+
+    /// Makes several changes as one undo step, or none of them if `change` fails. Returns what
+    /// `change` returned, and the step, if anything changed.
+    pub fn transaction<T, E>(
+        &mut self,
+        author: Author,
+        command: Name,
+        change: impl FnOnce(&mut Transaction) -> Result<T, E>,
+    ) -> Result<(T, Option<&Step>), E> {
+        let mut transaction = Transaction {
+            document: self,
+            changes: Changes::new(),
+        };
+        let result = change(&mut transaction);
+        let mut changes = transaction.changes;
+        let value = match result {
+            Ok(value) => value,
+            Err(error) => {
+                self.restore(changes);
+                return Err(error);
             }
-            return Err(error);
-        }
+        };
         changes.retain(|id, before| {
             let changed = self.records.get(id) != before.as_ref();
             if !changed {
@@ -204,16 +215,16 @@ impl Document {
             changed
         });
         if changes.is_empty() {
-            return Ok(None);
+            return Ok((value, None));
         }
         self.count(&changes);
         self.redo.clear();
         self.undo.push(Step {
-            author: batch.author,
-            command: batch.command,
+            author,
+            command,
             changes,
         });
-        Ok(self.undo.last())
+        Ok((value, self.undo.last()))
     }
 
     /// The step that [`undo`](Self::undo) would take back.
@@ -398,6 +409,12 @@ impl Document {
         before
     }
 
+    fn restore(&mut self, changes: Changes) {
+        for (id, before) in changes {
+            self.set(&id, before);
+        }
+    }
+
     /// Puts back what a step changed, and turns it into the step that does the opposite.
     fn reverse(&mut self, mut step: Step) -> Step {
         for (id, record) in &mut step.changes {
@@ -473,6 +490,48 @@ impl Document {
                 identical.join("; ")
             ),
         ))
+    }
+}
+
+/// Changes being made as one undo step: see [`Document::transaction`]. Each batch sees those before
+/// it.
+pub struct Transaction<'a> {
+    document: &'a mut Document,
+    changes: Changes,
+}
+
+impl Transaction<'_> {
+    pub fn document(&self) -> &Document {
+        self.document
+    }
+
+    /// Applies these operations in full or not at all. References are checked once they are
+    /// complete, so a record can be created before the one it points to.
+    ///
+    /// `permissions` cover the records the operations name. What a deletion takes with it through
+    /// references is always allowed.
+    pub fn apply(
+        &mut self,
+        operations: Vec<Operation>,
+        permissions: &Permissions,
+    ) -> Result<(), Error> {
+        let document = &mut *self.document;
+        let mut changes = Changes::new();
+        let result = operations
+            .into_iter()
+            .try_for_each(|operation| document.run(operation, permissions, &mut changes))
+            .and_then(|()| {
+                let changed = changes.keys().filter_map(|id| document.records.get(id));
+                document.check_links(changed)
+            });
+        if let Err(error) = result {
+            document.restore(changes);
+            return Err(error);
+        }
+        for (id, before) in changes {
+            self.changes.entry(id).or_insert(before);
+        }
+        Ok(())
     }
 }
 

@@ -13,6 +13,8 @@ type Records = BTreeMap<Id, Arc<Record>>;
 #[derive(Clone, Debug)]
 enum Action {
     Apply(Vec<Operation>),
+    /// Several batches as one step, going on after those refused, and whether it fails at the end.
+    Transaction(Vec<Vec<Operation>>, bool),
     Undo,
     Redo,
 }
@@ -126,7 +128,9 @@ fn operation() -> impl Strategy<Value = Operation> {
 
 fn actions() -> impl Strategy<Value = Vec<Action>> {
     let action = prop_oneof![
-        12 => vec(operation(), 1..4).prop_map(Action::Apply),
+        10 => vec(operation(), 1..4).prop_map(Action::Apply),
+        4 => (vec(vec(operation(), 1..3), 1..5), prop::bool::weighted(0.3))
+            .prop_map(|(batches, fails)| Action::Transaction(batches, fails)),
         2 => Just(Action::Undo),
         1 => Just(Action::Redo),
     ];
@@ -254,6 +258,27 @@ proptest! {
                     let refused = result.is_err();
                     let changed = result.ok().flatten().map(ids);
                     if refused {
+                        prop_assert_eq!(&document.records, &before);
+                    }
+                    if document.records != before {
+                        past.push(before.clone());
+                        future.clear();
+                    }
+                    changed
+                }
+                Action::Transaction(batches, fails) => {
+                    let result = document.transaction(Author::Person, "test".into(), |transaction| {
+                        for operations in batches {
+                            let before = transaction.document().records.clone();
+                            if transaction.apply(operations, &Permissions::All).is_err() {
+                                assert_eq!(transaction.document().records, before);
+                            }
+                            assert_valid(transaction.document());
+                        }
+                        if fails { Err(()) } else { Ok(()) }
+                    });
+                    let changed = result.ok().and_then(|((), step)| step.map(ids));
+                    if fails {
                         prop_assert_eq!(&document.records, &before);
                     }
                     if document.records != before {

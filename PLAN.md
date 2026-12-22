@@ -115,8 +115,8 @@ The open project and the panel widths are remembered in `window.json`, in the da
 
 Those for projects, groups, concepts, relations, undo, and redo are built in the host: see `ARCHITECTURE.md`. Still to build:
 
-- **Commands of plugins**, with the same shape: an id that starts with its owner, such as `review.due`, a readable name, declared parameters with the same types as record fields, numbers and dates included, and a JSON result or an error.
-- **Several changes as one undo step.** A command that runs others passes in full or not at all: if one of them fails, the document goes back to how it was. Built when plugins or the note editor need it, and before multiple selection on the map, because deleting several concepts and relations together is one step. Creating a concept already related to another one also comes with the map, which has to save its position in the same step.
+- **Commands of plugins**, with the same shape: an id that starts with its owner, such as `review.due`, a readable name, declared parameters with the same types as record fields, numbers and dates included, and a JSON result or an error. One that runs others is one undo step.
+- **Creating a concept already related to another one** comes with the map, which has to save its position in the same step.
 - **A command that needs the window**, such as selecting a concept or opening a note, declares it and returns a clear error without one. All others work without a window.
 
 Continuous gestures aren't commands: during a drag the preview stays in the plugin, which runs one command, on release. The interface shows "Rename" and "Pin", though both run `project.update`. Which permissions agents get is decided in milestone 2.
