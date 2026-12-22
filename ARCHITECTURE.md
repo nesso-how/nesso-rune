@@ -79,11 +79,11 @@ Data changes only through batches of `create`, `update`, and `delete`:
 
 ## Host
 
-`crates/host` is a library for everything Nesso does without a window. Today it has two modules: `commands`, and `storage`, which keeps the document on disk.
+`crates/host` is a library for everything Nesso does without a window. Today it has three modules: `commands`, `storage`, which keeps the document on disk, and `import`, which reads backups of the previous Nesso.
 
 ### Commands
 
-Everything a person can do to a document goes through `Storage::run`, whoever asks: it takes a command's id, its parameters as JSON, and the caller, that is author and permissions. `commands()` lists them all with their readable names and parameters. `?` marks an optional parameter:
+Everything a person can do to a document, except importing (see below), goes through `Storage::run`, whoever asks: it takes a command's id, its parameters as JSON, and the caller, that is author and permissions. `commands()` lists them all with their readable names and parameters. `?` marks an optional parameter:
 
 | Command | Parameters | Result |
 |---|---|---|
@@ -115,6 +115,27 @@ Everything a person can do to a document goes through `Storage::run`, whoever as
 - **Undo and redo:** a person can do it to any change; an agent or a plugin only to its own, so it can't take back by mistake what a person has just done. Permissions wouldn't be enough: deleting a concept also takes records of plugins the agent can't write, and it couldn't undo that. In the result, `author` is `"person"`, `{ "agent": name }`, or `{ "plugin": name }`.
 
 Errors have a stable code and say how to fix the problem. Besides the core's: `unknown-command`, `invalid-parameter`, and `not-your-change`.
+
+### Importing from the previous Nesso
+
+"Previous" is the Nesso before Rune, which `PLAN.md` calls current. The host reads one of its backup files, the only ones that hold every map with its groups, and never touches its data. It takes two steps, so that the window can show what would come in before anything changes:
+
+1. `import::read` checks a file and gives its date, how many groups, projects, concepts, and relations it would add, and how many relations it leaves out. It needs no document, so it can run away from the UI thread. `import::latest` finds the latest automatic backup, only in the folder the previous Nesso uses now: an older one elsewhere could pass for the latest.
+2. `Storage::import` adds it all as one undo step named `import`, or nothing, with the caller's author and permissions. A reading can be imported once.
+
+| Previous Nesso | Here |
+|---|---|
+| map, with name, notes, and pin | project |
+| map group | group |
+| concept and its notes | concept, shared between projects as it was between maps; one on no map stays in the graph only |
+| relation type | the type with the same name, already there or new, found as `relation.create` does |
+| hidden default type | no type |
+| position, color, text style, curve, plugin data | not read |
+
+- **It always adds**, with new ids, so importing twice makes two copies. Updating would mean choosing who wins when both apps changed a concept, too much for something done once or twice. Changes made in one app don't reach the other.
+- **Built-in relation types** are saved with a code, such as `partOf`, so they get the name that was shown, in the language of the backup, or English if it has none. A name the person changed stays. The hidden default is recognized only if it is the built-in one: which other type is hidden depends on a plugin, and the backup doesn't say.
+- **Left out and counted:** relations from a concept to itself, which the core refuses, and those that become identical because their types have the same name.
+- **Only the last format is read.** For an older one, `older-format` says to make a new backup with the previous Nesso updated, which already knows how to convert it. A newer one is `newer-format`, and a file that isn't a valid backup is `damaged`.
 
 ### Saving
 

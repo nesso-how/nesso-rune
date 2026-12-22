@@ -21,7 +21,7 @@ pub(super) const NOW: i64 = 1_797_930_900_000;
 const SOON: Duration = Duration::from_secs(20);
 
 /// A new folder, deleted at the end.
-pub(crate) struct Folder(PathBuf);
+pub(crate) struct Folder(pub(crate) PathBuf);
 
 impl Folder {
     pub(crate) fn new() -> Self {

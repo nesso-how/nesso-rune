@@ -38,6 +38,8 @@ pub enum ErrorCode {
     NewerFormat,
     /// Only a person can undo or redo the changes of others.
     NotYourChange,
+    /// A backup of the previous Nesso from before its last format.
+    OlderFormat,
     UnknownCommand,
 }
 
@@ -53,6 +55,7 @@ impl ErrorCode {
             Self::Missing => "missing",
             Self::NewerFormat => "newer-format",
             Self::NotYourChange => "not-your-change",
+            Self::OlderFormat => "older-format",
             Self::UnknownCommand => "unknown-command",
         }
     }
