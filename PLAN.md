@@ -433,7 +433,7 @@ To be reviewed during development if it proves unsustainable.
 | What | When |
 |---|---|
 | `nesso plugin check` on bundled plugins | with the CLI |
-| `cargo-fallow`, first as a report: unused public code, duplication, complexity. If it isn't reliable, `cargo-shear` for unused dependencies | at the end of milestone 1 |
+| `cargo-fallow`, first as a report: unused public code, duplication, complexity. If it isn't reliable, `cargo-shear` for unused dependencies | at the first simplification (see Workflow in `AGENTS.md`) |
 | `app`, a skill that opens the app or the gallery for a look | with the first crates |
 | A skill for writing plugins, for our agents and external ones. Other topics become skills, loaded only when needed, instead of making `AGENTS.md` longer | milestone 2 |
 | Visual comparison: an agent compares the gallery's `--snap` images before and after a change, as Isocast does in `anomalyco/isocast` | when the gallery exists |

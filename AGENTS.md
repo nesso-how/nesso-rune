@@ -22,6 +22,7 @@ Planning happens on `main`: commit and push each decision once the user approves
 4. **Trim** what the behavior doesn't need, then run `scripts/check.sh`.
 5. **Review** independently (`review` skill) whenever the change touches core data, permissions, the plugin API, or persisted formats; otherwise only on request.
 6. **Open a PR** when the user asks (`pr` skill), with one logical change, squashed on merge. Then delete its branch and worktree if they are clean; leave others untouched.
+7. **Simplify** the whole repo when `scripts/check.sh` says it is due, in a new session and a PR of its own, titled `refactor: simplify the repo`, that changes no behavior. Look for what to delete, merge, or replace with something Rune has, including tests, docs, and these instructions.
 
 ## Improving how agents work here
 
