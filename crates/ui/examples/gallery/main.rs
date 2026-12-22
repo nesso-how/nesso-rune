@@ -6,13 +6,17 @@
 //! ```
 
 mod explorer;
+mod messages;
+mod right_panel;
 
 use nesso_ui::components::button::{Button, ButtonVariant};
+use nesso_ui::components::choice::ComboboxState;
 use nesso_ui::components::context_menu::{MenuItem, context_menu};
 use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::panel_header::panel_header;
+use nesso_ui::components::text_field::{TextInput, text_field};
 use nesso_ui::{FAMILIES, FONTS, Theme, icons, root, theme, tooltips};
-use rune::{App, AppSpec, Cx, El, PointerPress, ScrollSpec, col, row, text};
+use rune::{App, AppSpec, Cx, El, PointerPress, ScrollSpec, TextEdit, col, row, text};
 use rune_kit::State;
 
 type Scene = fn(&Gallery, &'static Theme, &mut Vec<El>) -> El;
@@ -25,6 +29,13 @@ struct Gallery {
     dark: Option<bool>,
     explorer: explorer::Explorer,
     menu: Option<PointerPress>,
+    right: right_panel::RightPanel,
+    search: ComboboxState,
+    /// The search result chosen last.
+    chosen: String,
+    /// Whether the confirmation or the toast is open.
+    message: bool,
+    checked: bool,
 }
 
 impl Gallery {
@@ -35,6 +46,11 @@ impl Gallery {
             dark: None,
             explorer: explorer::Explorer::new(),
             menu: None,
+            right: right_panel::RightPanel::new(),
+            search: ComboboxState::default(),
+            chosen: String::new(),
+            message: false,
+            checked: false,
         }
     }
 
@@ -61,6 +77,43 @@ const SCENES: &[(&str, Open)] = &[
     ("tree-rename", |g| {
         g.show(explorer::tree);
         g.explorer.rename("cells");
+    }),
+    ("text-field", |g| g.show(text_fields)),
+    ("choice", |g| g.show(choice)),
+    ("choice-open", |g| {
+        g.show(choice);
+        g.right.type_kind("");
+    }),
+    ("choice-new", |g| {
+        g.show(choice);
+        g.right.type_kind("exa");
+    }),
+    ("section", |g| {
+        g.show(|g, theme, _| col().w(320.0).child(right_panel::projects(g, theme)));
+    }),
+    ("checkbox", |g| g.show(messages::checkboxes)),
+    ("search", |g| {
+        g.show(messages::search_dialog);
+        messages::open_search(g, "mem");
+    }),
+    ("search-empty", |g| {
+        g.show(messages::search_dialog);
+        messages::open_search(g, "xyz");
+    }),
+    ("confirmation", |g| {
+        g.show(messages::confirm);
+        g.message = true;
+    }),
+    ("toast", |g| {
+        g.show(messages::notification);
+        g.message = true;
+    }),
+    ("empty-state", |g| g.show(messages::empty)),
+    ("split-view", |g| g.show(right_panel::view)),
+    ("right-panel", |g| g.show(right_panel::view)),
+    ("right-panel-narrow", |g| {
+        g.show(right_panel::view);
+        g.right.pane.set_width(200.0);
     }),
     ("explorer", |g| g.show(explorer::view)),
     ("explorer-narrow", |g| {
@@ -113,6 +166,25 @@ fn icon_buttons(_: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
         line("Focus", State::Focus),
         line("Disabled", State::Disabled),
     ])
+}
+
+fn text_fields(g: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
+    let (empty, long) = (
+        TextEdit::new(""),
+        TextEdit::new("A name too long for the field it is in"),
+    );
+    let input = |edit| TextInput::new(edit).placeholder("Untitled");
+    col().w(200.0).gap(16.0).children([
+        right_panel::name(g, theme),
+        text_field(theme, "Empty", input(&empty)),
+        text_field(theme, "Focus", input(&long).state(State::Focus)),
+        text_field(theme, "Disabled", input(&long).disabled(true)),
+        text_field(theme, "Invalid", input(&long).invalid(true)),
+    ])
+}
+
+fn choice(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
+    col().w(320.0).child(right_panel::kind(g, theme, overlays))
 }
 
 fn states<const N: usize>(theme: &Theme, label: &'static str, items: [El; N]) -> El {
@@ -223,6 +295,8 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    use rune::{Env, Key, KeyEvent, Mods, Runtime};
+
     use super::*;
 
     #[test]
@@ -241,5 +315,36 @@ mod tests {
                 "add a scene named {name:?} to SCENES in the gallery"
             );
         }
+    }
+
+    #[test]
+    fn a_choice_takes_a_listed_name_a_new_one_or_none() {
+        let kind_after = |text: &str, keys: &[Key]| {
+            let env = Env::new(false, 1.0);
+            let mut ui = Runtime::new(Gallery::new(), view, (900.0, 640.0), env);
+            ui.state.show(choice);
+            ui.frame(0.0);
+            let press = |ui: &mut Runtime<Gallery>, key| {
+                let mods = Mods::default();
+                ui.key(KeyEvent { key, mods });
+                ui.frame(0.1);
+            };
+            press(&mut ui, Key::Tab);
+            for letter in text.chars() {
+                press(&mut ui, Key::Text(letter.into()));
+            }
+            for key in keys {
+                press(&mut ui, key.clone());
+            }
+            ui.state.right.kind.clone()
+        };
+        assert_eq!(kind_after("", &[Key::Enter]), "causes");
+        assert_eq!(kind_after("exa", &[Key::Enter]), "is an example of");
+        assert_eq!(kind_after("exa", &[Key::Down, Key::Enter]), "exa");
+        assert_eq!(kind_after("PRECEDE", &[Key::Enter]), "précède");
+        assert_eq!(kind_after("precede", &[Key::Down, Key::Enter]), "precede");
+        assert_eq!(kind_after("exa", &[Key::Escape]), "causes");
+        assert_eq!(kind_after("exa", &[Key::Tab]), "causes");
+        assert_eq!(kind_after("", &[Key::Backspace, Key::Enter]), "");
     }
 }

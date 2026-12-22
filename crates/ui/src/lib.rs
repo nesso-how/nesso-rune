@@ -3,6 +3,7 @@
 
 pub mod components;
 pub mod icons;
+mod options;
 mod theme;
 
 pub use rune_kit::{Kit as Theme, root};
