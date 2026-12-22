@@ -215,6 +215,16 @@ impl Document {
         Ok(self.undo.last())
     }
 
+    /// The step that [`undo`](Self::undo) would take back.
+    pub fn next_undo(&self) -> Option<&Step> {
+        self.undo.last()
+    }
+
+    /// The step that [`redo`](Self::redo) would apply again.
+    pub fn next_redo(&self) -> Option<&Step> {
+        self.redo.last()
+    }
+
     /// Takes back the last batch and returns its step, if there was one.
     pub fn undo(&mut self) -> Option<&Step> {
         let step = self.undo.pop()?;
@@ -479,12 +489,12 @@ fn unlink(index: &mut BTreeMap<Arc<str>, BTreeSet<Id>>, key: &str, id: &Id) {
 fn already_exists(type_name: &str, id: &str) -> Error {
     Error::new(
         ErrorCode::AlreadyExists,
-        format!("{type_name} {id} already exists; update it instead"),
+        format!("{type_name} {id} already exists; use it as it is, or update it"),
     )
 }
 
 /// The record types that mean something to Nesso. Any change to them needs a new version.
-fn nesso_types() -> BTreeMap<Name, RecordType> {
+pub fn nesso_types() -> BTreeMap<Name, RecordType> {
     let field = |name: &str, kind, required| (Name::from(name), Field { kind, required });
     let reference = |target: &str| FieldKind::Ref(target.into());
     let name = || field("name", FieldKind::Text, true);

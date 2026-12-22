@@ -18,10 +18,10 @@ pub(super) const NOW: i64 = 1_797_930_900_000;
 const SOON: Duration = Duration::from_secs(20);
 
 /// A new folder, deleted at the end.
-pub(super) struct Folder(PathBuf);
+pub(crate) struct Folder(PathBuf);
 
 impl Folder {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let next = NEXT.fetch_add(1, Ordering::Relaxed);
         let name = format!("nesso-host-{}-{next}", std::process::id());
@@ -34,7 +34,7 @@ impl Folder {
         database_path(&self.0)
     }
 
-    pub(super) fn open(&self) -> Result<Storage, Error> {
+    pub(crate) fn open(&self) -> Result<Storage, Error> {
         Storage::open(&self.0, || NOW, |_| {})
     }
 
@@ -76,9 +76,9 @@ impl Drop for Folder {
 
 impl Storage {
     /// Waits until everything is written and backed up.
-    fn settle(&self) {
+    pub(crate) fn settle(&self) {
         self.finish().unwrap();
-        self.run(|_| {});
+        self.run_on_writer(|_| {});
     }
 
     fn finish(&self) -> Result<(), Error> {
@@ -88,7 +88,10 @@ impl Storage {
     }
 
     /// Runs on the thread that writes, after what it is doing.
-    fn run<T: Send + 'static>(&self, run: impl FnOnce(&Connection) -> T + Send + 'static) -> T {
+    fn run_on_writer<T: Send + 'static>(
+        &self,
+        run: impl FnOnce(&Connection) -> T + Send + 'static,
+    ) -> T {
         let (answer, result) = channel();
         let run = move |db: &Connection| answer.send(run(db)).unwrap();
         self.send(Message::Do(Box::new(run)));
@@ -97,7 +100,7 @@ impl Storage {
 
     /// Lets the file grow by this many pages, as if the disk were almost full.
     fn limit(&self, pages: i64) {
-        self.run(move |db| {
+        self.run_on_writer(move |db| {
             let used: i64 = db
                 .pragma_query_value(None, "page_count", |row| row.get(0))
                 .unwrap();
@@ -111,7 +114,7 @@ impl Storage {
     }
 }
 
-pub(super) fn id(digit: char) -> Id {
+pub(crate) fn id(digit: char) -> Id {
     format!("{digit}0000000-0000-4000-8000-000000000000").into()
 }
 
@@ -142,7 +145,7 @@ pub(super) fn rename(id: Id, name: &str) -> Operation {
     Operation::Update { id, fields }
 }
 
-pub(super) fn apply(
+pub(crate) fn apply(
     storage: &mut Storage,
     operations: Vec<Operation>,
 ) -> Result<(), nesso_core::Error> {
@@ -171,7 +174,7 @@ pub(super) fn node_type() -> RecordType {
 }
 
 /// Every record and declaration.
-pub(super) fn content(document: &Document) -> (Vec<Arc<Record>>, Option<RecordType>) {
+pub(crate) fn content(document: &Document) -> (Vec<Arc<Record>>, Option<RecordType>) {
     let types = [
         "concept",
         "relation",
@@ -305,7 +308,7 @@ fn the_settings_are_in_effect() {
         ("fullfsync", "1"),
         ("checkpoint_fullfsync", "1"),
     ] {
-        let found = storage.run(move |db| {
+        let found = storage.run_on_writer(move |db| {
             db.query_row(
                 &format!("SELECT CAST({name} AS TEXT) FROM pragma_{name}"),
                 [],
@@ -346,7 +349,7 @@ fn a_failed_write_is_tried_again() {
     apply(&mut storage, vec![rename(id('b'), &format!("{long}2"))]).unwrap();
     assert!(storage.undo());
     assert!(storage.finish().is_err());
-    let on_disk = storage.run(|db| names(&database::read(db).unwrap()));
+    let on_disk = storage.run_on_writer(|db| names(&database::read(db).unwrap()));
     assert_eq!(on_disk, ["first"]);
 
     // Closing gives it back instead of losing changes.

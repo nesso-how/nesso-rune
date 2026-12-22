@@ -24,25 +24,36 @@ impl std::error::Error for Error {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ErrorCode {
+    /// The core refused a change.
+    Core(nesso_core::ErrorCode),
     /// Something in the file isn't valid; a backup helps.
     Damaged,
     /// The disk or the system refused, for example for lack of space or permissions.
     Disk,
     InUse,
+    /// A command got an unknown parameter, a wrong one, or not all it needs.
+    InvalidParameter,
     /// The document isn't there, but something of it is, such as its backups.
     Missing,
     NewerFormat,
+    /// Only a person can undo or redo the changes of others.
+    NotYourChange,
+    UnknownCommand,
 }
 
 impl ErrorCode {
     /// The code outside Rust. It never changes, because plugins and agents rely on it.
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Core(code) => code.as_str(),
             Self::Damaged => "damaged",
             Self::Disk => "disk",
             Self::InUse => "in-use",
+            Self::InvalidParameter => "invalid-parameter",
             Self::Missing => "missing",
             Self::NewerFormat => "newer-format",
+            Self::NotYourChange => "not-your-change",
+            Self::UnknownCommand => "unknown-command",
         }
     }
 }
@@ -67,10 +78,9 @@ impl From<std::io::Error> for Error {
     }
 }
 
-/// A document that the core refuses.
 impl From<nesso_core::Error> for Error {
     fn from(error: nesso_core::Error) -> Self {
-        damaged(error)
+        Self::new(ErrorCode::Core(error.code), error.message)
     }
 }
 

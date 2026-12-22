@@ -1,0 +1,352 @@
+//! Everything a person can do to a document, for the window, the CLI, MCP, and plugins.
+
+use crate::{Error, ErrorCode, storage::Storage};
+use nesso_core::{
+    Author, Batch, Document, Field, FieldKind, Fields, Id, Name, Operation, Permissions, Value,
+    nesso_types,
+};
+use rusqlite::Connection;
+use serde_json::{Value as Json, json};
+use std::collections::BTreeMap;
+
+pub struct Command {
+    /// It never changes, because plugins and agents rely on it.
+    pub id: String,
+    pub label: String,
+    pub params: BTreeMap<Name, Field>,
+    action: Action,
+}
+
+#[derive(Clone, Copy)]
+enum Action {
+    /// These three act on a record type.
+    Create(&'static str),
+    Update,
+    Delete,
+    AddConcept,
+    RemoveConcept,
+    Undo,
+    Redo,
+}
+
+/// Who runs a command, and what they may change.
+pub struct Caller {
+    pub author: Author,
+    pub permissions: Permissions,
+}
+
+/// Parameters already checked against their declaration; `None` for `null`.
+type Params = BTreeMap<Name, Option<Value>>;
+
+pub fn commands() -> Vec<Command> {
+    let param = |name: &str, kind, required| (Name::from(name), Field { kind, required });
+    let reference = |target: &str| FieldKind::Ref(target.into());
+    let delete_orphans = || param("delete-orphans", FieldKind::Bool, false);
+    let command = |id: &str, label: &str, params: &[(Name, Field)], action| Command {
+        id: id.into(),
+        label: label.into(),
+        params: params.iter().cloned().collect(),
+        action,
+    };
+
+    let types = nesso_types();
+    let mut commands = Vec::new();
+    for name in ["group", "project", "concept", "relation"] {
+        let mut create = types[name].fields.clone();
+        if name == "relation" {
+            // Its name, not its id.
+            create.extend([param("type", FieldKind::Text, false)]);
+        }
+        let mut update = create.clone();
+        update.values_mut().for_each(|field| field.required = false);
+        let mut delete = BTreeMap::new();
+        create.extend([param("id", FieldKind::Text, false)]);
+        update.extend([param("id", reference(name), true)]);
+        delete.extend([param("id", reference(name), true)]);
+        match name {
+            "concept" => create.extend([param("project", reference("project"), false)]),
+            "project" => delete.extend([delete_orphans()]),
+            _ => {}
+        }
+        for (verb, label, params, action) in [
+            ("create", "Create", create, Action::Create(name)),
+            ("update", "Update", update, Action::Update),
+            ("delete", "Delete", delete, Action::Delete),
+        ] {
+            commands.push(Command {
+                id: format!("{name}.{verb}"),
+                label: format!("{label} {name}"),
+                params,
+                action,
+            });
+        }
+    }
+    let project = param("project", reference("project"), true);
+    let concept = param("concept", reference("concept"), true);
+    commands.extend([
+        command(
+            "project.add-concept",
+            "Add concept to project",
+            &[project.clone(), concept.clone()],
+            Action::AddConcept,
+        ),
+        command(
+            "project.remove-concept",
+            "Remove concept from project",
+            &[project, concept, delete_orphans()],
+            Action::RemoveConcept,
+        ),
+        command("history.undo", "Undo", &[], Action::Undo),
+        command("history.redo", "Redo", &[], Action::Redo),
+    ]);
+    commands
+}
+
+/// The concepts that are in this project only, which `delete-orphans` deletes.
+pub fn orphans(document: &Document, project: &str) -> Vec<Id> {
+    let memberships = |field: &str, id: &str| {
+        let filter = Fields::from([(field.into(), Value::Ref(id.into()))]);
+        let found = document.list("membership", &filter);
+        found.expect("the core declares memberships with these fields")
+    };
+    memberships("project", project)
+        .iter()
+        .filter_map(|membership| membership.reference("concept"))
+        .filter(|concept| memberships("concept", concept).len() == 1)
+        .cloned()
+        .collect()
+}
+
+impl Storage {
+    /// Runs a command in full, as one undo step, or not at all.
+    pub fn run(&mut self, command: &str, params: Json, caller: &Caller) -> Result<Json, Error> {
+        let command = find(command)?;
+        let document = self.document();
+        let mut params = command.read(params, document)?;
+        let mut take = |name: &str| match params.remove(name).flatten() {
+            Some(Value::Ref(id) | Value::Text(id)) => Some(id),
+            _ => None,
+        };
+        let (id, project, concept) = (take("id"), take("project"), take("concept"));
+        let delete_orphans = params.remove("delete-orphans") == Some(Some(Value::Bool(true)));
+        if delete_orphans {
+            // Otherwise the answer would tell which concepts are in other projects.
+            caller.permissions.check_read("membership")?;
+        }
+
+        let mut operations = Vec::new();
+        if let Some(Some(Value::Text(name))) = params.get("type") {
+            let id = relation_type(name, document, &caller.permissions, &mut operations)?;
+            params.insert("type".into(), id.map(Value::Ref));
+        }
+        let mut created = None;
+        // `read` has checked that the required parameters are there.
+        match command.action {
+            Action::Undo => return self.travel(true, &caller.author),
+            Action::Redo => return self.travel(false, &caller.author),
+            Action::Create(type_name) => {
+                let id = id.map_or_else(new_id, Ok)?;
+                let fields = params.into_iter();
+                operations.push(Operation::Create {
+                    type_name: type_name.into(),
+                    id: Some(id.clone()),
+                    fields: fields.filter_map(|(k, v)| Some((k, v?))).collect(),
+                });
+                if let Some(project) = project {
+                    operations.push(add_concept(project, id.clone()));
+                }
+                created = Some(id);
+            }
+            Action::Update => operations.push(Operation::Update {
+                id: id.unwrap_or_default(),
+                fields: params,
+            }),
+            Action::Delete => {
+                let id = id.unwrap_or_default();
+                if delete_orphans {
+                    let orphans = orphans(document, &id).into_iter();
+                    operations.extend(orphans.map(|id| Operation::Delete { id }));
+                }
+                operations.push(Operation::Delete { id });
+            }
+            Action::AddConcept => {
+                let (project, concept) = (project.unwrap_or_default(), concept.unwrap_or_default());
+                created = Some(membership(&project, &concept));
+                operations.push(add_concept(project, concept));
+            }
+            Action::RemoveConcept => {
+                let (project, concept) = (project.unwrap_or_default(), concept.unwrap_or_default());
+                let id = membership(&project, &concept);
+                operations.push(Operation::Delete { id });
+                if delete_orphans && orphans(document, &project).contains(&concept) {
+                    operations.push(Operation::Delete { id: concept });
+                }
+            }
+        }
+        let batch = Batch {
+            author: caller.author.clone(),
+            command: command.id.as_str().into(),
+            operations,
+        };
+        self.apply(batch, &caller.permissions)?;
+        Ok(created.map_or_else(|| json!({}), |id| json!({ "id": *id })))
+    }
+
+    /// Undoes or redoes. Only a person can do it to the changes of others.
+    fn travel(&mut self, undo: bool, author: &Author) -> Result<Json, Error> {
+        let document = self.document();
+        let step = if undo {
+            document.next_undo()
+        } else {
+            document.next_redo()
+        };
+        let Some(step) = step else {
+            return Ok(Json::Null);
+        };
+        if *author != Author::Person && *author != step.author {
+            let message = format!(
+                "The last change, {}, isn't yours; leave it, or ask the person to do this",
+                step.command
+            );
+            return Err(Error::new(ErrorCode::NotYourChange, message));
+        }
+        let author = match &step.author {
+            Author::Person => json!("person"),
+            Author::Plugin(name) => json!({ "plugin": **name }),
+            Author::Agent(name) => json!({ "agent": **name }),
+        };
+        let result = json!({ "command": *step.command, "author": author });
+        if undo {
+            self.undo()
+        } else {
+            self.redo()
+        };
+        Ok(result)
+    }
+}
+
+fn find(id: &str) -> Result<Command, Error> {
+    let mut commands = commands();
+    if let Some(index) = commands.iter().position(|command| command.id == id) {
+        return Ok(commands.swap_remove(index));
+    }
+    let known: Vec<_> = commands.into_iter().map(|command| command.id).collect();
+    let known = known.join(", ");
+    let message = format!("There is no command {id:?}; use one of {known}");
+    Err(Error::new(ErrorCode::UnknownCommand, message))
+}
+
+impl Command {
+    /// Checks the parameters: known, present, of the right type, and pointing to records that
+    /// exist.
+    fn read(&self, params: Json, document: &Document) -> Result<Params, Error> {
+        let command = &self.id;
+        let refuse = |problem| {
+            let message = format!("{command}: {problem}");
+            Err(Error::new(ErrorCode::InvalidParameter, message))
+        };
+        let Json::Object(params) = params else {
+            return refuse("pass the parameters as a JSON object".into());
+        };
+        let mut read = Params::new();
+        for (name, json) in params {
+            let Some(field) = self.params.get(name.as_str()) else {
+                let known: Vec<_> = self.params.keys().map(|name| &**name).collect();
+                let known = known.join(", ");
+                return refuse(format!("remove {name}; the parameters are: {known}"));
+            };
+            let value = match (&field.kind, &json) {
+                (_, Json::Null) => None,
+                (FieldKind::Text, Json::String(text)) => Some(Value::Text(text.as_str().into())),
+                (FieldKind::Bool, Json::Bool(value)) => Some(Value::Bool(*value)),
+                (FieldKind::Ref(target), Json::String(id))
+                    if document.get(id).is_some_and(|r| r.type_name == *target) =>
+                {
+                    Some(Value::Ref(id.as_str().into()))
+                }
+                // No command takes numbers or dates yet.
+                (kind, _) => {
+                    let expected = expected(kind);
+                    return refuse(format!("{name} must be {expected}, not {json}"));
+                }
+            };
+            read.insert(name.into(), value);
+        }
+        for (name, field) in &self.params {
+            if field.required && read.get(name).is_none_or(Option::is_none) {
+                return refuse(format!("add {name}: {}", expected(&field.kind)));
+            }
+        }
+        Ok(read)
+    }
+}
+
+fn expected(kind: &FieldKind) -> String {
+    match kind {
+        FieldKind::Ref(target) => format!("the id of an existing {target}"),
+        kind => kind.to_string(),
+    }
+}
+
+/// Finds the relation type with this name, or creates it. `None` for an empty name.
+fn relation_type(
+    name: &str,
+    document: &Document,
+    permissions: &Permissions,
+    operations: &mut Vec<Operation>,
+) -> Result<Option<Id>, Error> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Ok(None);
+    }
+    // Otherwise the answer would tell which names exist.
+    permissions.check_read("relation-type")?;
+    let types = document.list("relation-type", &Fields::new())?;
+    let find = |same: &dyn Fn(&str) -> bool| {
+        let mut types = types.iter();
+        types.find(|found| matches!(&found.fields["name"], Value::Text(name) if same(name.trim())))
+    };
+    // The list is in order of id, so the choice is always the same.
+    let found = find(&|other| other == name)
+        .or_else(|| find(&|other| other.to_lowercase() == name.to_lowercase()));
+    if let Some(found) = found {
+        return Ok(Some(found.id.clone()));
+    }
+    let id = new_id()?;
+    operations.push(Operation::Create {
+        type_name: "relation-type".into(),
+        id: Some(id.clone()),
+        fields: [("name".into(), Value::Text(name.into()))].into(),
+    });
+    Ok(Some(id))
+}
+
+fn add_concept(project: Id, concept: Id) -> Operation {
+    Operation::Create {
+        type_name: "membership".into(),
+        id: None,
+        fields: [
+            ("project".into(), Value::Ref(project)),
+            ("concept".into(), Value::Ref(concept)),
+        ]
+        .into(),
+    }
+}
+
+/// The id the core derives from the key.
+fn membership(project: &str, concept: &str) -> Id {
+    format!("membership:{project}:{concept}").into()
+}
+
+/// A random UUID (version 4). SQLite takes its randomness from the system.
+fn new_id() -> Result<Id, Error> {
+    let uuid = "SELECT lower(format('%s-%s-4%s-%s%s-%s',
+        hex(randomblob(4)), hex(randomblob(2)), substr(hex(randomblob(2)), 2),
+        substr('89ab', 1 + (random() & 3), 1), substr(hex(randomblob(2)), 2),
+        hex(randomblob(6))))";
+    let id: String = Connection::open_in_memory()?.query_row(uuid, [], |row| row.get(0))?;
+    Ok(id.into())
+}
+
+#[cfg(test)]
+mod tests;

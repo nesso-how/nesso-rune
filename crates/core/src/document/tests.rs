@@ -333,7 +333,8 @@ fn permissions_cover_what_operations_name() {
         write: ["concept".into()].into(),
     };
     assert!(permissions.check_read("project").is_ok());
-    assert!(permissions.check_read("concept").is_err());
+    assert!(permissions.check_read("concept").is_ok());
+    assert!(permissions.check_read("relation").is_err());
     let mut run = |operation| {
         let batch = Batch {
             author: Author::Plugin("test".into()),

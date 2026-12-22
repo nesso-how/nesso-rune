@@ -69,7 +69,7 @@ Data changes only through batches of `create`, `update`, and `delete`:
 - Applying, undoing, and redoing return the step, which knows the ids of every record it touched, also through references: the host saves those.
 - A count per record type grows with every change, so a view knows when to redraw.
 
-**Permissions** are the record types a caller can read and write, not single changes: whoever can rename a concept can also delete it. A batch is checked against the permissions passed with it, for the records its operations name. What a deletion takes with it through references is always allowed, whatever its type. The same check is available on its own, for reading and for commands.
+**Permissions** are the record types a caller can read and write, not single changes: whoever can rename a concept can also delete it. Writing includes reading, because the answer to a change already tells something about what is there, such as an identical relation. A batch is checked against the permissions passed with it, for the records its operations name. What a deletion takes with it through references is always allowed, whatever its type. The same check is available on its own, for reading and for commands.
 
 **Errors** have a stable code, in `ErrorCode`, and a message that says how to fix the problem: agents read them too. Invalid input never panics.
 
@@ -79,7 +79,42 @@ Data changes only through batches of `create`, `update`, and `delete`:
 
 ## Host
 
-`crates/host` is a library for everything Nesso does without a window. Today it has one module, `storage`, which keeps the document on disk.
+`crates/host` is a library for everything Nesso does without a window. Today it has two modules: `commands`, and `storage`, which keeps the document on disk.
+
+### Commands
+
+Everything a person can do to a document goes through `Storage::run`, whoever asks: it takes a command's id, its parameters as JSON, and the caller, that is author and permissions. `commands()` lists them all with their readable names and parameters. `?` marks an optional parameter:
+
+| Command | Parameters | Result |
+|---|---|---|
+| `group.create` | `name`, `id?` | `{ id }` |
+| `group.update` | `id`, `name?` | `{}` |
+| `group.delete` | `id` | `{}` |
+| `project.create` | `name`, `note?`, `group?`, `pinned?`, `id?` | `{ id }` |
+| `project.update` | `id`, `name?`, `note?`, `group?`, `pinned?` | `{}` |
+| `project.delete` | `id`, `delete-orphans?` | `{}` |
+| `project.add-concept` | `project`, `concept` | `{ id }` of the membership |
+| `project.remove-concept` | `project`, `concept`, `delete-orphans?` | `{}` |
+| `concept.create` | `name`, `note?`, `project?`, `id?` | `{ id }` |
+| `concept.update` | `id`, `name?`, `note?` | `{}` |
+| `concept.delete` | `id` | `{}` |
+| `relation.create` | `source`, `target`, `type?`, `id?` | `{ id }` |
+| `relation.update` | `id`, `source?`, `target?`, `type?` | `{}` |
+| `relation.delete` | `id` | `{}` |
+| `history.undo`, `history.redo` | | `{ command, author }`, or `null` if there is nothing left |
+
+- They are few and general: less code, and less for an agent to learn. The cost is that undo says "update project", not "rename project".
+- The record's fields come from the core's declarations, so the two can't drift apart. A reference is written as a plain id, since the parameter's type already says what it is.
+- An update changes only the parameters it is given; `null` clears an optional one.
+- Each command is one core batch, so it passes in full or not at all, and leaves one undo step with its id, or none if nothing changed. Undo and redo move through those steps instead. The caller's author and permissions apply to everything it names, such as each concept `delete-orphans` deletes.
+- It never asks for confirmation; the interface does, before running it.
+- **New ids** come from SQLite's random numbers, seeded by the system, which avoids a dependency. The caller can also choose the id, to know it beforehand.
+- **`concept.create` with a `project`** also adds the new concept to it, in the same step.
+- **`delete-orphans`** also deletes the concepts that are in no other project. It is off unless given, so forgetting it loses nothing. It needs permission to read memberships. `orphans` lists those concepts, for whoever wants to show them first.
+- **A relation's `type` is a name:** it reuses the type with that name, or creates it. Spaces around it and case don't count, but a type written exactly the same wins; among those that differ only in case it takes the first by id. An empty name removes the type. Giving a name needs permission to read relation types, or the answer would tell which ones exist.
+- **Undo and redo:** a person can do it to any change; an agent or a plugin only to its own, so it can't take back by mistake what a person has just done. Permissions wouldn't be enough: deleting a concept also takes records of plugins the agent can't write, and it couldn't undo that. In the result, `author` is `"person"`, `{ "agent": name }`, or `{ "plugin": name }`.
+
+Errors have a stable code and say how to fix the problem. Besides the core's: `unknown-command`, `invalid-parameter`, and `not-your-change`.
 
 ### Saving
 

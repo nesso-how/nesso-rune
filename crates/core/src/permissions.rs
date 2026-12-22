@@ -1,7 +1,8 @@
 use crate::{Error, ErrorCode, Name};
 use alloc::{collections::BTreeSet, format};
 
-/// The record types a caller can read and write. [`Document::apply`](crate::Document::apply)
+/// The record types a caller can read and write. Writing includes reading, because the answer to a
+/// change already tells something about what is there. [`Document::apply`](crate::Document::apply)
 /// checks writes; the host checks reads, and commands before running them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Permissions {
@@ -15,7 +16,11 @@ pub enum Permissions {
 impl Permissions {
     pub fn check_read(&self, type_name: &str) -> Result<(), Error> {
         match self {
-            Self::Only { read, .. } if !read.contains(type_name) => Err(denied("read", type_name)),
+            Self::Only { read, write }
+                if !read.contains(type_name) && !write.contains(type_name) =>
+            {
+                Err(denied("read", type_name))
+            }
             _ => Ok(()),
         }
     }
