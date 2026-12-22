@@ -173,7 +173,7 @@ impl RecordType {
 
     /// The id that the key gives a record with these fields, which may still be invalid; `None` for
     /// a type without a key.
-    pub(crate) fn key_id(&self, type_name: &str, fields: &Fields) -> Option<Id> {
+    pub fn key_id(&self, type_name: &str, fields: &Fields) -> Option<Id> {
         if self.key.is_empty() {
             return None;
         }

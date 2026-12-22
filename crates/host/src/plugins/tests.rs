@@ -1,0 +1,567 @@
+use super::*;
+use crate::storage::tests::{Folder, content, id};
+use nesso_core::Permissions;
+use std::sync::Arc;
+
+/// Counts how many times a concept was studied. It can read concepts and write projects.
+fn manifest() -> Json {
+    json!({
+        "id": "tally",
+        "api": "0.1",
+        "types": {
+            "count": {
+                "version": 1,
+                "key": ["concept"],
+                "fields": {
+                    "concept": { "ref": "concept" },
+                    "times": "number",
+                    "last": { "type": "date", "optional": true }
+                }
+            }
+        },
+        "read": ["concept"],
+        "write": ["project"]
+    })
+}
+
+const COUNT: &str = r#"
+    const state = { runs: 0 };
+    const nesso = require("nesso");
+    const ref = (id) => ({ "@id": id });
+    const count = ({ concept, by = 1, at }) => {
+      const [found] = nesso.list("tally.count", { concept: ref(concept) });
+      const times = (found?.fields.times ?? 0) + by;
+      nesso.apply([found
+        ? { update: found.id, fields: { times, last: at } }
+        : { create: "tally.count", fields: { concept: ref(concept), times, last: at } }]);
+      return nesso.get(`tally.count:${concept}`);
+    };
+"#;
+
+struct Nesso {
+    storage: Storage,
+    plugins: Plugins,
+    folder: Folder,
+}
+
+fn person() -> Caller {
+    Caller {
+        author: Author::Person,
+        permissions: Permissions::All,
+    }
+}
+
+fn package(nesso: &Json) -> String {
+    json!({ "name": "nesso-plugin-tally", "nesso": nesso }).to_string()
+}
+
+impl Nesso {
+    fn new() -> Self {
+        let folder = Folder::new();
+        let mut nesso = Self {
+            storage: folder.open().unwrap(),
+            plugins: Plugins::default(),
+            folder,
+        };
+        let params = json!({ "id": *id('a'), "name": "Memory" });
+        nesso
+            .storage
+            .run("concept.create", params, &person())
+            .unwrap();
+        nesso
+    }
+
+    /// With one command, `test`, whose body is this code.
+    fn with(body: &str) -> Self {
+        let mut nesso = Self::new();
+        nesso.enable(json!({ "test": { "label": "Test" } }), body);
+        nesso
+    }
+
+    fn enable(&mut self, commands: Json, test: &str) {
+        let mut manifest = manifest();
+        manifest["commands"] = commands;
+        let code =
+            format!("{COUNT} module.exports = {{ commands: {{ test: (p) => {{ {test} }} }} }};");
+        self.add(&manifest, &code).unwrap();
+    }
+
+    fn add(&mut self, manifest: &Json, code: &str) -> Result<(), Error> {
+        let files = Sources::single(code).with("package.json", package(manifest));
+        self.plugins.enable(files, &mut self.storage)
+    }
+
+    fn run(&mut self, command: &str, params: Json) -> Result<Json, Error> {
+        self.plugins
+            .run(command, params, &person(), &mut self.storage)
+    }
+
+    /// Runs `test`, which must fail and leave everything as it was.
+    fn refused(&mut self) -> Error {
+        let before = self.records();
+        let error = self.run("tally.test", json!({})).unwrap_err();
+        assert_eq!(self.records(), before);
+        let step = self.storage.document().next_undo().unwrap();
+        assert_eq!(&*step.command, "concept.create");
+        error
+    }
+
+    fn records(&self) -> Vec<Arc<Record>> {
+        let document = self.storage.document();
+        let counts = document.list("tally.count", &Fields::new());
+        let counts = counts.unwrap_or_default().into_iter();
+        content(document).0.into_iter().chain(counts).collect()
+    }
+}
+
+#[test]
+fn a_command_reads_and_writes_as_its_plugin() {
+    let mut nesso = Nesso::new();
+    let commands = json!({
+        "test": {
+            "label": "Count a study",
+            "params": {
+                "concept": { "ref": "concept" },
+                "by": { "type": "number", "optional": true },
+                "at": { "type": "date", "optional": true }
+            }
+        }
+    });
+    nesso.enable(commands, "return count(p)");
+    let listed = nesso.plugins.commands().pop().unwrap();
+    assert_eq!(
+        (&*listed.id, &*listed.label),
+        ("tally.test", "Count a study")
+    );
+
+    let concept = &*id('a');
+    nesso
+        .run("tally.test", json!({ "concept": concept }))
+        .unwrap();
+    let params = json!({ "concept": concept, "by": 1.5, "at": 1_797_930_900_000_i64 });
+    let record = nesso.run("tally.test", params).unwrap();
+    let expected = json!({
+        "id": format!("tally.count:{concept}"),
+        "type": "tally.count",
+        "fields": { "concept": { "@id": concept }, "times": 2.5, "last": 1_797_930_900_000_i64 }
+    });
+    assert_eq!(record, expected);
+
+    // A person can undo it, and sees whose it was.
+    let step = json!({ "command": "tally.test", "author": { "plugin": "tally" } });
+    assert_eq!(nesso.run("history.undo", json!({})), Ok(step));
+    let count = nesso
+        .storage
+        .document()
+        .get(&format!("tally.count:{concept}"));
+    assert_eq!(count.unwrap().fields["times"], Value::Number(1.0));
+
+    for (params, problem) in [
+        (
+            json!({}),
+            "tally.test: add concept: the id of an existing concept",
+        ),
+        (
+            json!({ "concept": "x" }),
+            "concept must be the id of an existing concept",
+        ),
+        (
+            json!({ "concept": concept, "by": "2" }),
+            "by must be a finite number",
+        ),
+        (
+            json!({ "concept": concept, "at": 1.5 }),
+            "at must be a date",
+        ),
+    ] {
+        let error = nesso.run("tally.test", params).unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidParameter);
+        assert!(error.message.contains(problem), "{error}");
+    }
+    let error = nesso.run("tally.other", json!({})).unwrap_err();
+    assert_eq!(error.code, ErrorCode::UnknownCommand);
+    assert!(
+        error.message.ends_with("history.redo, tally.test"),
+        "{error}"
+    );
+}
+
+#[test]
+fn everything_a_command_does_is_one_step() {
+    let mut nesso = Nesso::with(
+        r#"const { id } = nesso.run("project.create", { name: "Biology" });
+        if (!nesso.get(id)) throw new Error("it must see its own changes");
+        const project = crypto.randomUUID();
+        nesso.apply([
+          { create: "project", id: project, fields: { name: "", note: "Draft" } },
+          { update: project, fields: { name: "Cells", note: null } },
+        ]);
+        const concept = "a0000000-0000-4000-8000-000000000000";
+        nesso.apply([
+          { create: "tally.count", fields: { concept: ref(concept), times: 1 } },
+          { update: `tally.count:${concept}`, fields: { last: 5 } },
+        ]);
+        nesso.apply([{ delete: id }]);
+        return nesso.get(id);"#,
+    );
+    let before = nesso.records();
+    assert_eq!(nesso.run("tally.test", json!({})), Ok(Json::Null));
+    let projects = nesso.storage.document().list("project", &Fields::new());
+    let [project] = &projects.unwrap()[..] else {
+        panic!("one was deleted");
+    };
+    let name = ("name".into(), Value::Text("Cells".into()));
+    assert_eq!(project.fields, Fields::from([name]));
+    let count = nesso.storage.document().list("tally.count", &Fields::new());
+    assert_eq!(count.unwrap()[0].fields["last"], Value::Date(5));
+    nesso.run("history.undo", json!({})).unwrap();
+    assert_eq!(nesso.records(), before);
+}
+
+#[test]
+fn a_command_that_fails_changes_nothing() {
+    let change = r#"nesso.run("project.create", { name: "Lost" });"#;
+    let caught = "even if it catches the error";
+    for (code, expected, message) in [
+        (
+            r#"throw new Error("Nothing to count")"#,
+            "plugin-failed",
+            "Nothing to count",
+        ),
+        ("null.x", "plugin-failed", "init.js:"),
+        (
+            "return (async () => 1)()",
+            "plugin-failed",
+            "can't be async",
+        ),
+        // Uncaught, so it says where.
+        (
+            r#"nesso.run("concept.delete", { id: "x" })"#,
+            "invalid-parameter",
+            "init.js:",
+        ),
+        (
+            r#"try { nesso.run("concept.delete", { id: "x" }) } catch {}"#,
+            "invalid-parameter",
+            caught,
+        ),
+        (
+            r#"try { nesso.apply([{ delete: "x" }]) } catch {}"#,
+            "not-found",
+            caught,
+        ),
+        (
+            r#"nesso.apply({ delete: "x" })"#,
+            "invalid-parameter",
+            "a list",
+        ),
+        (
+            r#"nesso.apply([{ delete: "x", id: "x" }])"#,
+            "invalid-parameter",
+            "An operation is",
+        ),
+        (
+            r#"nesso.apply([{ update: "x", fields: {} }])"#,
+            "not-found",
+            "no record",
+        ),
+        (
+            r#"nesso.apply([{ create: "project" }])"#,
+            "invalid-value",
+            "as an object",
+        ),
+        (
+            r#"nesso.apply([{ create: "project", fields: { name: null } }])"#,
+            "invalid-value",
+            "leave it out",
+        ),
+        (
+            r#"count({ concept: "a0000000-0000-4000-8000-000000000000", by: NaN })"#,
+            "invalid-value",
+            "times can't be",
+        ),
+        (
+            r#"try { nesso.apply([{ delete: 1n }]) } catch {}"#,
+            "invalid-parameter",
+            caught,
+        ),
+        (
+            r#"nesso.apply({ toJSON() { throw { toString: null } } })"#,
+            "invalid-parameter",
+            "written as JSON",
+        ),
+        (
+            r#"Promise.resolve().then(() => { try { nesso.list("project") } catch {} })"#,
+            "invalid-parameter",
+            "after it returns",
+        ),
+        (
+            r#"Promise.resolve().then(() => nesso.apply([])); return 1"#,
+            "invalid-parameter",
+            "after it returns",
+        ),
+        (
+            r#"nesso.run("history.undo")"#,
+            "unknown-command",
+            "on its own",
+        ),
+        (
+            r#"nesso.run("tally.test")"#,
+            "unknown-command",
+            "There is no command",
+        ),
+    ] {
+        let error = Nesso::with(&format!("{change} {code}")).refused();
+        assert_eq!(error.code.as_str(), expected, "{code}: {error}");
+        assert!(error.message.starts_with("tally.test: "), "{error}");
+        assert!(error.message.contains(message), "{code}: {error}");
+    }
+}
+
+#[test]
+fn a_plugin_has_only_its_permissions() {
+    for code in [
+        r#"nesso.apply([{ update: "a0000000-0000-4000-8000-000000000000", fields: { name: "" } }])"#,
+        r#"nesso.run("concept.create", { name: "" })"#,
+    ] {
+        let error = Nesso::with(code).refused();
+        assert_eq!(
+            error.code,
+            ErrorCode::Core(Core::PermissionDenied),
+            "{error}"
+        );
+    }
+    // The code is there for whoever wants to go on.
+    let read = r#"try { nesso.get(1n) } catch {} try { nesso.list("relation") } catch (error) { return error.code }"#;
+    let answer = Nesso::with(read).run("tally.test", json!({}));
+    assert_eq!(answer, Ok("permission-denied".into()));
+
+    // Otherwise an agent could do what only the plugin may.
+    let mut nesso = Nesso::with("return 1");
+    let agent = Caller {
+        author: Author::Agent("helper".into()),
+        permissions: Permissions::All,
+    };
+    let result = nesso
+        .plugins
+        .run("tally.test", json!({}), &agent, &mut nesso.storage);
+    let code = ErrorCode::Core(Core::PermissionDenied);
+    assert_eq!(result.unwrap_err().code, code);
+}
+
+#[test]
+fn a_plugin_that_never_ends_is_stopped() {
+    for (code, message) in [
+        ("while (true) {}", "too long"),
+        ("task.defer(() => { while (true) {} })", "too long"),
+        (
+            "const all = []; while (true) all.push(new Array(1000).fill(0))",
+            "too much memory",
+        ),
+    ] {
+        let mut nesso = Nesso::with(&format!(
+            r#"state.runs += 1;
+            if (nesso.list("project").length) return state.runs;
+            nesso.run("project.create", {{ name: "Lost" }});
+            try {{ {code} }} catch {{}}"#
+        ));
+        let error = nesso.refused();
+        assert_eq!(error.code, ErrorCode::PluginFailed);
+        assert!(error.message.contains(message), "{error}");
+        // It starts again, without the variables it had.
+        nesso.run("project.create", json!({ "name": "" })).unwrap();
+        assert_eq!(nesso.run("tally.test", json!({})), Ok(1.into()));
+        assert_eq!(nesso.run("tally.test", json!({})), Ok(2.into()));
+    }
+}
+
+#[test]
+fn a_plugin_stopped_after_its_answer_starts_again() {
+    let mut nesso = Nesso::with(
+        r#"if (nesso.list("project").length) return 1;
+        task.defer(() => { while (true) {} });
+        throw new Error("Nothing to count");"#,
+    );
+    let error = nesso.refused();
+    assert!(error.message.contains("Nothing to count"), "{error}");
+    nesso.run("project.create", json!({ "name": "" })).unwrap();
+    assert_eq!(nesso.run("tally.test", json!({})), Ok(1.into()));
+}
+
+#[test]
+fn a_wrong_manifest_says_what_to_fix() {
+    let changed = |path: &str, value: Json| {
+        let mut manifest = manifest();
+        let (parent, name) = path.rsplit_once('/').unwrap();
+        manifest.pointer_mut(parent).unwrap()[name] = value;
+        manifest
+    };
+    let count = "/types/count";
+    for (manifest, problem) in [
+        (json!([]), "nesso must be an object"),
+        (changed("/api", json!("2.0")), "nesso.api must be \"0.1\""),
+        (
+            changed("/views", json!({})),
+            "remove nesso.views; nesso can have api, commands, id",
+        ),
+        (
+            changed("/id", json!("Tally")),
+            "nesso.id must be a name in lowercase letters",
+        ),
+        (
+            changed("/id", json!("project")),
+            "nesso.id can't be \"project\", which is Nesso's",
+        ),
+        (
+            changed("/read", json!("concept")),
+            "nesso.read must be a list of names",
+        ),
+        (
+            changed("/write", json!(["count"])),
+            "nesso.write: there is no record type \"count\"",
+        ),
+        (
+            changed(&format!("{count}/version"), json!("1")),
+            "nesso.types.count.version must be",
+        ),
+        (
+            changed(&format!("{count}/keys"), json!([])),
+            "remove nesso.types.count.keys",
+        ),
+        (
+            changed(&format!("{count}/fields/times"), json!("int")),
+            "fields.times must be \"text\"",
+        ),
+        (
+            changed(&format!("{count}/fields/times"), json!({ "ref": "x" })),
+            "no record type \"x\"",
+        ),
+        (
+            changed("/commands", json!({ "Do": {} })),
+            "nesso.commands.Do must be a name",
+        ),
+        (
+            changed("/commands", json!({ "do": {} })),
+            "nesso.commands.do.label must be",
+        ),
+        // The core checks these.
+        (
+            changed(&format!("{count}/key"), json!(["times"])),
+            "key field times must be",
+        ),
+        (
+            changed("/types/Total", json!({ "version": 1 })),
+            "\"tally.Total\" must be named",
+        ),
+    ] {
+        let mut nesso = Nesso::new();
+        let error = nesso.add(&manifest, "").unwrap_err();
+        assert!(error.message.contains(problem), "{error}");
+        assert_eq!(nesso.plugins.commands().len(), commands().len());
+    }
+}
+
+#[test]
+fn code_that_does_not_match_the_manifest_is_refused() {
+    let mut nesso = Nesso::new();
+    let mut manifest = manifest();
+    manifest["commands"] = json!({ "test": { "label": "Test" } });
+    for (code, problem) in [
+        ("module.exports = {", "init.js"),
+        ("module.exports = {}", "commands.test must be both"),
+        (
+            "module.exports = { commands: { test() {}, other() {} } }",
+            "commands.other must be both",
+        ),
+        (
+            r#"require("nesso").list("concept")"#,
+            "only while a command runs",
+        ),
+        (r#"require("fs")"#, "module not found"),
+        ("while (true) {}", "ran longer than"),
+        (
+            "module.exports = { commands: { get test() { task.defer(() => { while (true) {} }); return () => {} } } }",
+            "ran longer than",
+        ),
+    ] {
+        let error = nesso.add(&manifest, code).unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidPlugin);
+        assert!(error.message.starts_with("Plugin tally: "), "{error}");
+        assert!(error.message.contains(problem), "{error}");
+    }
+    let no_code = Sources::new().with("package.json", package(&manifest));
+    for (files, problem) in [
+        (no_code, "add init.js"),
+        (Sources::single(""), "no package.json"),
+    ] {
+        let error = nesso.plugins.enable(files, &mut nesso.storage).unwrap_err();
+        assert!(error.message.contains(problem), "{error}");
+    }
+
+    let code = "module.exports = { commands: { test() {} } }";
+    nesso.add(&manifest, code).unwrap();
+    let error = nesso.add(&manifest, code).unwrap_err();
+    assert!(error.message.contains("already enabled"), "{error}");
+}
+
+#[test]
+fn records_outlive_their_plugin() {
+    let mut nesso = Nesso::with(r#"count({ concept: "a0000000-0000-4000-8000-000000000000" })"#);
+    nesso.run("tally.test", json!({})).unwrap();
+    let before = nesso.records();
+    let folder = nesso.folder;
+    nesso.storage.close().map_err(|(_, error)| error).unwrap();
+
+    // Without the plugin, the document opens with its records.
+    let mut nesso = Nesso {
+        storage: folder.open().unwrap(),
+        plugins: Plugins::default(),
+        folder,
+    };
+    assert_eq!(nesso.records(), before);
+
+    // A new version of the type can't convert them yet, so only the plugin isn't enabled.
+    let mut newer = manifest();
+    newer["types"]["count"]["version"] = json!(2);
+    let error = nesso.add(&newer, "").unwrap_err();
+    assert_eq!(error.code, ErrorCode::Core(Core::RecordTypeInUse));
+    assert_eq!(nesso.records(), before);
+    assert_eq!(nesso.plugins.commands().len(), commands().len());
+    nesso.add(&manifest(), "").unwrap();
+
+    // They still follow the concept they belong to.
+    nesso
+        .run("concept.delete", json!({ "id": *id('a') }))
+        .unwrap();
+    assert!(nesso.records().is_empty());
+}
+
+#[test]
+fn a_refused_plugin_changes_no_declaration() {
+    let mut nesso = Nesso::new();
+    let mut manifest = manifest();
+    manifest["types"]["another"] = json!({ "version": 1 });
+    manifest["commands"] = json!({ "test": { "label": "Test" } });
+    let code = r#"const [another] = nesso.list("tally.another");
+        if (another) return nesso.apply([{ delete: another.id }]);
+        count({ concept: "a0000000-0000-4000-8000-000000000000" });
+        nesso.apply([{ create: "tally.another", id: crypto.randomUUID(), fields: {} }]);"#;
+    let code = format!("{COUNT} module.exports = {{ commands: {{ test() {{ {code} }} }} }};");
+    nesso.add(&manifest, &code).unwrap();
+    nesso.run("tally.test", json!({})).unwrap();
+    nesso.run("tally.test", json!({})).unwrap();
+
+    // Only `count` has records, but undo can bring back one of `another`.
+    nesso.plugins = Plugins::default();
+    for name in ["another", "count"] {
+        manifest["types"][name]["version"] = json!(2);
+    }
+    let error = nesso.add(&manifest, &code).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Core(Core::RecordTypeInUse));
+    nesso.run("history.undo", json!({})).unwrap();
+    let another = nesso
+        .storage
+        .document()
+        .list("tally.another", &Fields::new());
+    assert_eq!(another.unwrap()[0].version, 1);
+}

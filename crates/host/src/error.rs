@@ -33,6 +33,8 @@ pub enum ErrorCode {
     InUse,
     /// A command got an unknown parameter, a wrong one, or not all it needs.
     InvalidParameter,
+    /// A plugin's manifest or code doesn't let Nesso enable it.
+    InvalidPlugin,
     /// The document isn't there, but something of it is, such as its backups.
     Missing,
     NewerFormat,
@@ -40,6 +42,8 @@ pub enum ErrorCode {
     NotYourChange,
     /// A backup of the previous Nesso from before its last format.
     OlderFormat,
+    /// The code of a plugin threw an error, or was stopped.
+    PluginFailed,
     UnknownCommand,
 }
 
@@ -52,10 +56,12 @@ impl ErrorCode {
             Self::Disk => "disk",
             Self::InUse => "in-use",
             Self::InvalidParameter => "invalid-parameter",
+            Self::InvalidPlugin => "invalid-plugin",
             Self::Missing => "missing",
             Self::NewerFormat => "newer-format",
             Self::NotYourChange => "not-your-change",
             Self::OlderFormat => "older-format",
+            Self::PluginFailed => "plugin-failed",
             Self::UnknownCommand => "unknown-command",
         }
     }

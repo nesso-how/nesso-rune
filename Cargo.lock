@@ -476,6 +476,7 @@ version = "0.1.0"
 dependencies = [
  "nesso-core",
  "proptest",
+ "rune-psychoscript",
  "rusqlite",
  "serde_json",
 ]

@@ -9,16 +9,17 @@ use rusqlite::Connection;
 use serde_json::{Value as Json, json};
 use std::collections::BTreeMap;
 
+#[derive(Clone)]
 pub struct Command {
     /// It never changes, because plugins and agents rely on it.
     pub id: String,
     pub label: String,
     pub params: BTreeMap<Name, Field>,
-    action: Action,
+    pub(crate) action: Action,
 }
 
 #[derive(Clone, Copy)]
-enum Action {
+pub(crate) enum Action {
     /// These three act on a record type.
     Create(&'static str),
     Update,
@@ -28,9 +29,12 @@ enum Action {
     RemoveConcept,
     Undo,
     Redo,
+    /// See [`Plugins::run`](crate::Plugins::run).
+    Plugin,
 }
 
 /// Who runs a command, and what they may change.
+#[derive(Clone)]
 pub struct Caller {
     pub author: Author,
     pub permissions: Permissions,
@@ -146,7 +150,7 @@ pub fn orphans(document: &Document, project: &str) -> Vec<Id> {
 impl Storage {
     /// Runs a command in full, as one undo step, or not at all.
     pub fn run(&mut self, command: &str, params: Json, caller: &Caller) -> Result<Json, Error> {
-        let found = find(command)?;
+        let found = find(command, commands())?;
         let undo = match found.action {
             Action::Undo => true,
             Action::Redo => false,
@@ -166,14 +170,28 @@ impl Storage {
         caller: &Caller,
         change: impl FnOnce(&mut Transaction) -> Result<T, Error>,
     ) -> Result<T, Error> {
+        self.lend(name, caller, |mut transaction| {
+            let result = change(&mut transaction);
+            (transaction, result)
+        })
+    }
+
+    /// As [`transaction`](Self::transaction), for a script, whose functions can't borrow it.
+    pub(crate) fn lend<T>(
+        &mut self,
+        name: &str,
+        caller: &Caller,
+        change: impl FnOnce(Transaction) -> (Transaction, Result<T, Error>),
+    ) -> Result<T, Error> {
         self.change(caller.author.clone(), name.into(), |changes| {
-            let mut transaction = Transaction {
+            let (transaction, result) = change(Transaction {
                 changes,
-                caller,
+                caller: caller.clone(),
                 failed: None,
-            };
-            let value = change(&mut transaction)?;
-            transaction.failed.map_or(Ok(value), Err)
+            });
+            let failed = transaction.failed;
+            let result = result.and_then(|value| failed.map_or(Ok(value), Err));
+            (transaction.changes, result)
         })
     }
 
@@ -211,14 +229,14 @@ impl Storage {
 }
 
 /// Commands being run as one undo step: see [`Storage::transaction`].
-pub struct Transaction<'a, 'd> {
-    changes: &'a mut nesso_core::Transaction<'d>,
-    caller: &'a Caller,
-    /// The first error of a command.
-    failed: Option<Error>,
+pub struct Transaction {
+    pub(crate) changes: nesso_core::Transaction,
+    pub(crate) caller: Caller,
+    /// The first error of a change.
+    pub(crate) failed: Option<Error>,
 }
 
-impl Transaction<'_, '_> {
+impl Transaction {
     /// The document with the changes made so far.
     pub fn document(&self) -> &Document {
         self.changes.document()
@@ -226,7 +244,15 @@ impl Transaction<'_, '_> {
 
     /// Runs any command but undo and redo.
     pub fn run(&mut self, command: &str, params: Json) -> Result<Json, Error> {
-        let result = self.try_run(command, params);
+        self.attempt(|transaction| transaction.try_run(command, params))
+    }
+
+    /// Makes a change that takes back all the others if it fails.
+    pub(crate) fn attempt<T>(
+        &mut self,
+        change: impl FnOnce(&mut Self) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let result = change(self);
         if let Err(error) = &result {
             self.failed.get_or_insert_with(|| error.clone());
         }
@@ -234,9 +260,9 @@ impl Transaction<'_, '_> {
     }
 
     fn try_run(&mut self, command: &str, params: Json) -> Result<Json, Error> {
-        let command = find(command)?;
-        let caller = self.caller;
-        let document = self.document();
+        let command = find(command, commands())?;
+        let caller = &self.caller;
+        let document = self.changes.document();
         let mut params = command.read(params, document)?;
         let mut take = |name: &str| match params.remove(name).flatten() {
             Some(Value::Ref(id) | Value::Text(id)) => Some(id),
@@ -258,7 +284,7 @@ impl Transaction<'_, '_> {
         let mut created = None;
         // `read` has checked that the required parameters are there.
         match command.action {
-            Action::Undo | Action::Redo => {
+            Action::Undo | Action::Redo | Action::Plugin => {
                 let message = format!(
                     "{} can't be part of another change; run it on its own",
                     command.id
@@ -338,8 +364,7 @@ impl Transaction<'_, '_> {
     }
 }
 
-fn find(id: &str) -> Result<Command, Error> {
-    let mut commands = commands();
+pub(crate) fn find(id: &str, mut commands: Vec<Command>) -> Result<Command, Error> {
     if let Some(index) = commands.iter().position(|command| command.id == id) {
         return Ok(commands.swap_remove(index));
     }
@@ -352,7 +377,7 @@ fn find(id: &str) -> Result<Command, Error> {
 impl Command {
     /// Checks the parameters: known, present, of the right type, and pointing to records that
     /// exist.
-    fn read(&self, params: Json, document: &Document) -> Result<Params, Error> {
+    pub(crate) fn read(&self, params: Json, document: &Document) -> Result<Params, Error> {
         let command = &self.id;
         let refuse = |problem| {
             let message = format!("{command}: {problem}");
@@ -372,12 +397,15 @@ impl Command {
                 (_, Json::Null) => None,
                 (FieldKind::Text, Json::String(text)) => Some(Value::Text(text.as_str().into())),
                 (FieldKind::Bool, Json::Bool(value)) => Some(Value::Bool(*value)),
+                (FieldKind::Number, Json::Number(number)) => number.as_f64().map(Value::Number),
+                (FieldKind::Date, Json::Number(date)) if date.is_i64() => {
+                    date.as_i64().map(Value::Date)
+                }
                 (FieldKind::Ref(target), Json::String(id))
                     if document.get(id).is_some_and(|r| r.type_name == *target) =>
                 {
                     Some(Value::Ref(id.as_str().into()))
                 }
-                // No command takes numbers or dates yet.
                 (kind, _) => {
                     let expected = expected(kind);
                     return refuse(format!("{name} must be {expected}, not {json}"));

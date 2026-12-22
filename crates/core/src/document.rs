@@ -7,6 +7,7 @@ use alloc::{
     sync::Arc,
     vec::Vec,
 };
+use core::mem;
 
 #[derive(Clone, Debug)]
 pub enum Operation {
@@ -82,12 +83,7 @@ impl Document {
     ) -> Result<Self, Error> {
         let mut document = Self {
             types: nesso_types(),
-            records: BTreeMap::new(),
-            by_type: BTreeMap::new(),
-            referrers: BTreeMap::new(),
-            revisions: BTreeMap::new(),
-            undo: Vec::new(),
-            redo: Vec::new(),
+            ..Self::empty()
         };
         for (name, declared) in types {
             document.declare(name, declared)?;
@@ -103,21 +99,25 @@ impl Document {
         Ok(document)
     }
 
+    /// Without even Nesso's record types: only to stand in for a document that is elsewhere.
+    fn empty() -> Self {
+        Self {
+            types: BTreeMap::new(),
+            records: BTreeMap::new(),
+            by_type: BTreeMap::new(),
+            referrers: BTreeMap::new(),
+            revisions: BTreeMap::new(),
+            undo: Vec::new(),
+            redo: Vec::new(),
+        }
+    }
+
     /// Adds a plugin's record type, under its full name. A declaration can be replaced only while
     /// it has no records: they would have to be converted first.
     pub fn declare(&mut self, name: Name, declared: RecordType) -> Result<(), Error> {
-        declared.check(&name)?;
+        self.check_declaration(&name, &declared)?;
         if self.types.get(&name) == Some(&declared) {
             return Ok(());
-        }
-        if self.by_type.contains_key(&name) {
-            return Err(Error::new(
-                ErrorCode::RecordTypeInUse,
-                format!(
-                    "The declaration of {name} can't change while it has records; convert or \
-                     delete them first"
-                ),
-            ));
         }
         // Undo and redo can't bring back records of the old declaration, nor go past them.
         for history in [&mut self.undo, &mut self.redo] {
@@ -128,6 +128,21 @@ impl Document {
             history.drain(..last.map_or(0, |last| last + 1));
         }
         self.types.insert(name, declared);
+        Ok(())
+    }
+
+    /// Whether [`declare`](Self::declare) would accept it, to know before declaring several.
+    pub fn check_declaration(&self, name: &str, declared: &RecordType) -> Result<(), Error> {
+        declared.check(name)?;
+        if self.by_type.contains_key(name) && self.types.get(name) != Some(declared) {
+            return Err(Error::new(
+                ErrorCode::RecordTypeInUse,
+                format!(
+                    "The declaration of {name} can't change while it has records; convert or \
+                     delete them first"
+                ),
+            ));
+        }
         Ok(())
     }
 
@@ -179,25 +194,30 @@ impl Document {
         batch: Batch,
         permissions: &Permissions,
     ) -> Result<Option<&Step>, Error> {
-        let change =
-            |transaction: &mut Transaction| transaction.apply(batch.operations, permissions);
+        let change = |mut transaction: Transaction| {
+            let result = transaction.apply(batch.operations, permissions);
+            (transaction, result)
+        };
         let ((), step) = self.transaction(batch.author, batch.command, change)?;
         Ok(step)
     }
 
     /// Makes several changes as one undo step, or none of them if `change` fails. Returns what
     /// `change` returned, and the step, if anything changed.
+    ///
+    /// `change` owns the transaction, with the document in it, and gives it back: a script's
+    /// functions can't borrow it.
     pub fn transaction<T, E>(
         &mut self,
         author: Author,
         command: Name,
-        change: impl FnOnce(&mut Transaction) -> Result<T, E>,
+        change: impl FnOnce(Transaction) -> (Transaction, Result<T, E>),
     ) -> Result<(T, Option<&Step>), E> {
-        let mut transaction = Transaction {
-            document: self,
+        let (transaction, result) = change(Transaction {
+            document: mem::replace(self, Self::empty()),
             changes: Changes::new(),
-        };
-        let result = change(&mut transaction);
+        });
+        *self = transaction.document;
         let mut changes = transaction.changes;
         let value = match result {
             Ok(value) => value,
@@ -495,14 +515,14 @@ impl Document {
 
 /// Changes being made as one undo step: see [`Document::transaction`]. Each batch sees those before
 /// it.
-pub struct Transaction<'a> {
-    document: &'a mut Document,
+pub struct Transaction {
+    document: Document,
     changes: Changes,
 }
 
-impl Transaction<'_> {
+impl Transaction {
     pub fn document(&self) -> &Document {
-        self.document
+        &self.document
     }
 
     /// Applies these operations in full or not at all. References are checked once they are
@@ -515,7 +535,7 @@ impl Transaction<'_> {
         operations: Vec<Operation>,
         permissions: &Permissions,
     ) -> Result<(), Error> {
-        let document = &mut *self.document;
+        let document = &mut self.document;
         let mut changes = Changes::new();
         let result = operations
             .into_iter()

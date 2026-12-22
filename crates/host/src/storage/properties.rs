@@ -90,11 +90,11 @@ proptest! {
             match action {
                 Action::Apply(operations) => drop(apply(&mut storage, operations)),
                 Action::Transaction(batches, fails) => {
-                    let change = |transaction: &mut Transaction| {
+                    let change = |mut transaction: Transaction| {
                         for operations in batches {
                             drop(transaction.apply(operations, &Permissions::All));
                         }
-                        if fails { Err(()) } else { Ok(()) }
+                        (transaction, if fails { Err(()) } else { Ok(()) })
                     };
                     storage.change(Author::Person, "test".into(), change).ok();
                 }

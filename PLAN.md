@@ -100,7 +100,7 @@ The interface combines the core's deletions so that concepts created by mistake 
 Saving to disk, backups, restoring them, and the notice when saving fails are built: see `ARCHITECTURE.md`. Still to build, each with the part that needs it:
 
 - **When the document doesn't open**, the window says why; it will also offer the latest backup, with its date. Restoring is always the person's choice, because it can lose up to a day of work. Next to "Restore", "Start from empty" sets the file aside, if there is one, and creates a new document; the backups stay. Without it, a person with no backup would be stuck. For a document from a newer Nesso, it suggests updating instead.
-- **When a plugin brings a new version of its type**, the host converts the records before the core opens them. If that fails, the document must still open: the saved declaration stays valid, the records stay as they were, and only that plugin isn't enabled.
+- **When a plugin brings a new version of its type**, the document opens as it is, and the records are converted when the plugin is enabled. If that fails, they stay as they were and only that plugin isn't enabled, which is what happens today whenever there are records.
 - **A lasting history** is designed with agents and sync. Until then the author of a change is only on its undo step, and who made the earlier changes won't be known.
 - **One owner at a time:** if the window is open, the CLI talks to it and changes show immediately; otherwise the CLI opens the storage directly. No always-on service.
 - **Writing a note** has two levels of undo, as today. While the cursor is in it, undo takes back a bit of text at a time and is the editor's own. Outside, everything written from entering the note to leaving it is one step. The text is still saved as it is written, so the core must let a change join the last undo step.
@@ -113,60 +113,37 @@ The open project and the panel widths are remembered in `window.json`, in the da
 
 ### Commands
 
-Those for projects, groups, concepts, relations, undo, and redo are built in the host: see `ARCHITECTURE.md`. Still to build:
+Nesso's own and those of plugins are built in the host: see `ARCHITECTURE.md`. Still to build:
 
-- **Commands of plugins**, with the same shape: an id that starts with its owner, such as `review.due`, a readable name, declared parameters with the same types as record fields, numbers and dates included, and a JSON result or an error. One that runs others is one undo step.
 - **Creating a concept already related to another one** comes with the map, which has to save its position in the same step.
 - **A command that needs the window**, such as selecting a concept or opening a note, declares it and returns a clear error without one. All others work without a window.
 
-Continuous gestures aren't commands: during a drag the preview stays in the plugin, which runs one command, on release. The interface shows "Rename" and "Pin", though both run `project.update`. Which permissions agents get is decided in milestone 2.
+Continuous gestures aren't commands: during a drag the preview stays in the plugin, which runs one command, on release. The interface shows "Rename" and "Pin", though both run `project.update`. Which permissions agents get is decided in milestone 2, and with them whether an agent can run the commands of plugins: until then only a person can.
 
 ### Plugins
 
 Bundled plugins use the same API as everyone else's, with no private access. What they lack is added to the API for all plugins. Example: a map needs the width of a text, so every plugin can measure one.
 
-Each plugin's details are decided when that plugin is designed.
+Each plugin's details are decided when that plugin is designed. The manifest, record types, permissions, commands, and the four functions to read and write are built in the host: see `ARCHITECTURE.md`. The API can change until others start writing plugins, when this app replaces the current Nesso.
 
 **API**
 
-The code exports what the manifest declares, with the same ids. It registers nothing:
+Views and sections are exported beside the commands, with the ids the manifest declares:
 
 ```js
-const nesso = require("nesso");
-
 module.exports = {
-  commands: { due: (ctx, params) => … },
   views:    { review: (view, ctx) => … },
   sections: { schedule: (view, ctx) => … },
 };
 ```
 
-`ctx` gives the open project and the selection, always a list, even for one record. `view` is Rune's own argument, which also says whether the theme is dark. Four functions are enough to act:
-
-| | What it does |
-|---|---|
-| `get(id)` | reads one record |
-| `list(type, filter)` | reads many |
-| `apply(operations)` | writes |
-| `run(command, params)` | runs a Nesso or plugin command, such as selecting or opening a note |
-
-```js
-nesso.apply([
-  { create: "concept", id, fields: { name: "Memory" } },
-  { update: id, fields: { note: "…" } },
-  { delete: id },
-])
-```
-
-Operations have this same shape for the app, agents, and sync.
+`ctx` gives the open project and the selection, always a list, even for one record. `view` is Rune's own argument, which also says whether the theme is dark. `get` and `list` work here too; to change something, an event runs a command. Agents and sync will write operations in the same shape as `apply`.
 
 - A view **describes** what to show; the app draws it and decides when to call it again: when a record type it reads changes, when `ctx` changes, or after one of its events, such as a click. Hidden views aren't recomputed. There is no `watch`.
 - View state, such as the current card of a review, stays in the plugin. For an animation the plugin uses a timer, which also causes a redraw.
-- Commands and calculations work without a window, apart from views and sections. This makes a plugin testable and usable from the CLI.
 - Layout uses `@rune/ui` as it is; controls such as buttons come from Nesso's components (see "Components").
-- To draw, a view also has `ui.scene`, a canvas with zoom, layers of shapes and text, and areas that react to clicks and drags, and `nesso.measure(text, style)`, which gives a text's width. The maps trial needed both. Their shape can change until others start writing plugins, when this app replaces the current Nesso.
+- To draw, a view also has `ui.scene`, a canvas with zoom, layers of shapes and text, and areas that react to clicks and drags, and `nesso.measure(text, style)`, which gives a text's width. The maps trial needed both.
 - Files, images, notifications, and network are capabilities to declare, added when a plugin really uses them.
-- Errors have a stable code and say how to fix the problem, like the core's.
 - No API for device state, such as zoom, until a plugin needs to keep it. So at first a map opens showing everything after a restart, not where it was left; to revisit if it annoys during the trial week.
 - The overview graph, with every concept, is part of the app, not a plugin, for performance. It behaves as in the current Nesso: **Graph** in the Explorer opens it, a click highlights the neighbors and shows the note, and a double click opens the project that contains the concept. With nothing selected, the right panel shows a short hint. Names and notes can be edited there, but creating a concept needs an open project.
 
@@ -174,47 +151,24 @@ Operations have this same shape for the app, agents, and sync.
 
 Plugins depend on each other's record types, never on each other's code. At first they share only data.
 
-- Each record type has one owner, the only one who changes and migrates it. Other plugins can at most read it.
+- Each record type has one owner, the only one who changes and migrates it. Other plugins can at most read it; today they can't.
 - A dependency can be optional: without it, the plugin works with fewer features.
 - If a required one is missing, Nesso doesn't enable the plugin and says what to install.
 
 Built when a plugin first reads another's data, probably with Reading and Review. Until then it stays open what happens to a plugin when the owner changes the format of the data it reads.
 
-**Manifest and permissions**
+**Manifest**
 
-An npm package with the manifest in the `nesso` field of `package.json`, as today: a single file, readable without running code.
+Still to add to the one in `ARCHITECTURE.md`; until they work, declaring them is an error:
 
 ```json
-{
-  "name": "nesso-plugin-review",
-  "version": "1.2.0",
-  "keywords": ["nesso-plugin"],
-  "nesso": {
-    "id": "review",
-    "api": "1.0",
-    "entry": "init.js",
-    "types": {
-      "answer": {
-        "version": 1,
-        "fields": { "concept": { "ref": "concept" }, "at": "date", "rating": "number" }
-      }
-    },
-    "uses": { "reading.excerpt": { "version": 1, "optional": true } },
-    "read": ["concept", "relation", "project", "membership"],
-    "write": [],
-    "commands": [{ "id": "due", "label": { "en": "Concepts to review" }, "params": { "project": { "ref": "project" } } }],
-    "views": [{ "id": "review", "label": { "en": "Review" } }],
-    "sections": [{ "id": "schedule", "for": "concept", "label": { "en": "Review" } }]
-  }
-}
+"uses": { "reading.excerpt": { "version": 1, "optional": true } },
+"views": { "review": { "label": "Review" } },
+"sections": { "schedule": { "for": "concept", "label": "Review" } }
 ```
 
 - TypeScript types are generated from the declared fields, which the core checks.
-- A field is required unless it says `"optional": true`, as in `"color": { "type": "text", "optional": true }` or `{ "ref": "group", "optional": true }`. Its type is `text`, `number`, `boolean`, or `date`. A record type with a key adds `"key": ["membership"]`, the list of the fields that identify a record. Saved declarations have the same form, so one reader is enough.
-- The manifest uses short names for what the plugin owns, and Nesso adds the plugin's id: `answer` becomes `review.answer`. So a plugin can't declare anything in another's name. Everywhere else, names are always full.
-- The id never changes after publishing, because it ends up in saved data. Two plugins with the same id can't be installed together.
-- `read` and `write` list the record types of the core's permissions; `write` includes reading. A plugin can always write its own types; at first it can only read those of other plugins.
-- Permissions also hold for the commands a plugin runs: `run` can't change a record type the plugin couldn't change with `apply`.
+- The id never changes after publishing, because it ends up in saved data.
 
 **Maps records**
 
@@ -429,6 +383,7 @@ Prefer configuration of existing tools over scripts of our own.
 - PsychoScript is young: its limits and performance are known only for the two plugins tried.
 - Plugin record types are public contracts: an incompatible change breaks whoever uses them.
 - A plugin can still freeze the window: PsychoScript can't stop one slow regular expression, and stops some built-in functions late. Accepted while all plugins are ours; to solve before others install theirs. A thread of its own isn't enough, because views run on the window's.
+- A permission error reveals that a record exists, and its type, to a plugin that can't read it; never its content. Nesso's commands do the same. Accepted while all plugins are ours; to solve everywhere before opening to agents and other people's plugins.
 - Nesso's current plugins (React) must be rewritten.
 
 ### Reported upstream
