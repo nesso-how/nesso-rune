@@ -203,6 +203,66 @@ fn every_command_is_one_undo_step_with_its_name() {
 }
 
 #[test]
+fn several_commands_are_one_undo_step_or_none() {
+    let mut nesso = Nesso::new();
+    let project = nesso.create("project.create", json!({ "name": "Cells" }));
+    let before = nesso.records();
+    let mut into_new_group = |project: &str| {
+        let name = "project.move-to-new-group";
+        nesso.storage.transaction(name, &person(), |commands| {
+            let group = commands.run("group.create", json!({ "name": "Biology" }))?;
+            assert!(
+                commands
+                    .document()
+                    .get(group["id"].as_str().unwrap())
+                    .is_some()
+            );
+            commands.run(
+                "project.update",
+                json!({ "id": project, "group": group["id"] }),
+            )
+        })
+    };
+
+    // The group goes too when the project isn't there.
+    let error = into_new_group("missing").unwrap_err();
+    assert_eq!(error.code, ErrorCode::InvalidParameter);
+    into_new_group(&project).unwrap();
+    assert!(nesso.field(&project, "group").is_some());
+    let step = json!({ "command": "project.move-to-new-group", "author": "person" });
+    assert_eq!(nesso.run("history.undo", json!({})), step);
+    assert_eq!(nesso.records(), before);
+
+    // Ignoring the error of a command doesn't keep the others.
+    let result = nesso.storage.transaction("test", &person(), |commands| {
+        commands
+            .run("concept.delete", json!({ "id": "missing" }))
+            .ok();
+        commands.run("group.create", json!({ "name": "" }))
+    });
+    assert_eq!(result.unwrap_err().code, ErrorCode::InvalidParameter);
+    assert_eq!(nesso.records(), before);
+
+    // Undoing in the middle would take back something else, and permissions hold for each command.
+    let helper = agent("helper", &[], &["group"]);
+    for (command, params, code) in [
+        ("history.undo", json!({}), ErrorCode::UnknownCommand),
+        (
+            "project.delete",
+            json!({ "id": project }),
+            ErrorCode::Core(Core::PermissionDenied),
+        ),
+    ] {
+        let result = nesso.storage.transaction("test", &helper, |commands| {
+            commands.run("group.create", json!({ "name": "" }))?;
+            commands.run(command, params)
+        });
+        assert_eq!(result.unwrap_err().code, code);
+        assert_eq!(nesso.records(), before);
+    }
+}
+
+#[test]
 fn a_command_that_changes_nothing_leaves_no_step() {
     let mut nesso = Nesso::new();
     assert_eq!(nesso.run("history.undo", json!({})), Json::Null);

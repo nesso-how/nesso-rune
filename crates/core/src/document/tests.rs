@@ -298,6 +298,65 @@ fn a_step_keeps_its_author_and_command() {
 }
 
 #[test]
+fn a_transaction_is_one_step_or_nothing() {
+    let mut document = document();
+    let before = document.records.clone();
+    // Leaves something to redo.
+    apply(&mut document, vec![delete(id('e'))]).unwrap();
+    document.undo();
+    let revision = document.revision("concept");
+    let rename = |name| vec![update(id('a'), [("name", Some(text(name)))])];
+    let mut run = |change: &dyn Fn(&mut Transaction) -> Result<(), Error>| {
+        let result = document.transaction(Author::Person, "test".into(), change);
+        let step =
+            result.map(|((), step)| step.map(|step| step.ids().cloned().collect::<Vec<_>>()));
+        let revision = document.revision("concept");
+        (
+            step,
+            document.records.clone(),
+            revision,
+            document.redo.len(),
+        )
+    };
+
+    // Refused, after a change that was fine and one that was refused.
+    let result = run(&|transaction| {
+        transaction.apply(rename("New"), &Permissions::All)?;
+        let missing = transaction.apply(vec![delete(id('9'))], &Permissions::All);
+        assert_eq!(missing.unwrap_err().code, ErrorCode::NotFound);
+        assert_eq!(
+            transaction.document().get(&id('a')).unwrap().fields["name"],
+            text("New")
+        );
+        transaction.apply(vec![delete(id('a'))], &Permissions::All)?;
+        transaction.apply(vec![delete(id('a'))], &Permissions::All)
+    });
+    assert_eq!(result.0.unwrap_err().code, ErrorCode::NotFound);
+    assert_eq!(
+        (result.1, result.2, result.3),
+        (before.clone(), revision, 1)
+    );
+
+    // It ends as it started, so there is nothing to undo.
+    let result = run(&|transaction| {
+        transaction.apply(rename("New"), &Permissions::All)?;
+        transaction.apply(rename("C"), &Permissions::All)
+    });
+    assert_eq!(result, (Ok(None), before.clone(), revision, 1));
+
+    // A caller can go on after an error.
+    let result = run(&|transaction| {
+        transaction.apply(rename("New"), &Permissions::All)?;
+        drop(transaction.apply(vec![delete(id('9'))], &Permissions::All));
+        transaction.apply(rename("Newer"), &Permissions::All)
+    });
+    assert_eq!(result.0, Ok(Some(vec![id('a')])));
+    assert_eq!(result.3, 0);
+    document.undo();
+    assert_eq!(document.records, before);
+}
+
+#[test]
 fn an_equal_number_leaves_the_record_as_it_was() {
     let mut document = document();
     let x = |value| vec![update(pin('d', 'a'), [("x", Some(Value::Number(value)))])];

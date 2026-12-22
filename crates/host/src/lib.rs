@@ -7,5 +7,5 @@ mod error;
 pub mod import;
 pub mod storage;
 
-pub use commands::{Caller, Command, commands, orphans};
+pub use commands::{Caller, Command, Transaction, commands, orphans};
 pub use error::{Error, ErrorCode};

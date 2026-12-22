@@ -330,6 +330,31 @@ fn the_settings_are_in_effect() {
 }
 
 #[test]
+fn a_transaction_is_written_only_when_complete() {
+    let folder = Folder::new();
+    let mut storage = folder.open().unwrap();
+    let queue = storage.queue.clone();
+    let on_disk = move || {
+        let (answer, saved) = channel();
+        queue.send(Message::Finish(answer)).unwrap();
+        saved.recv().unwrap().unwrap();
+        let (answer, found) = channel();
+        let read = move |db: &Connection| answer.send(names(&database::read(db).unwrap())).unwrap();
+        queue.send(Message::Do(Box::new(read))).unwrap();
+        found.recv().unwrap()
+    };
+    let change = |transaction: &mut Transaction| {
+        transaction.apply(vec![concept(id('a'), "first")], &Permissions::All)?;
+        assert!(on_disk().is_empty());
+        transaction.apply(vec![concept(id('b'), "second")], &Permissions::All)
+    };
+    storage
+        .change(Author::Person, "test".into(), change)
+        .unwrap();
+    assert_eq!(on_disk(), ["first", "second"]);
+}
+
+#[test]
 fn a_failed_write_is_tried_again() {
     let folder = Folder::new();
     let (mut storage, heard) = folder.open_and_listen();
