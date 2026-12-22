@@ -293,6 +293,18 @@ A section declares which record type it appears for (`for`) and, if needed, only
 | Excerpt | | Reading: text, source, create concept |
 | Nothing | project name and note | Reading: project sources |
 
+Each "…" menu acts on what it sits next to:
+
+| Menu | Acts on | Contains |
+|---|---|---|
+| Explorer row | that project | rename, pin, move to group, delete, as today |
+| Navbar | the open project | plugin commands only, as today |
+| Top of the right panel | the selected concept | remove from project, delete concept |
+
+- A pinned project also appears in its group; when open, only the row in the group is highlighted.
+- The right panel can shrink to 200 px, as today, and every section has to fit. So Maps shows the color as one swatch that opens the presets and a custom color, not as a row of presets.
+- Search results and the connections list show no colors: a color belongs to a concept on one project's map, and to the Maps plugin.
+
 **Selection**
 
 A **project is opened**; everything else **is selected**. There is one selection for the whole window: views read and change it, so plugins work together without knowing each other.
@@ -331,7 +343,7 @@ Milestone 1 needs these. "Rune Kit" means the component exists there, not that i
 |---|---|---|
 | Everywhere | button, icon button, tooltip, divider | Rune Kit |
 | Window | resizable panels, scroll area | Rune Kit |
-| | panel header | ours |
+| | panel header, with one fixed height so the content below never shifts | ours |
 | Explorer | tree with inline rename, context menu | Rune Kit |
 | Right panel | text field, searchable choice, collapsible section, color picker | Rune Kit |
 | | note editor | Rune Kit's `TextArea`, with the Markdown styling tried in the spike |
