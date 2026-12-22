@@ -1,0 +1,460 @@
+use super::*;
+use alloc::vec;
+
+/// A UUID that starts with a hexadecimal digit and is easy to tell apart.
+pub(super) fn id(digit: char) -> Id {
+    format!("{digit}0000000-0000-4000-8000-000000000000").into()
+}
+
+pub(super) fn member(project: char, concept: char) -> Id {
+    format!("membership:{}:{}", id(project), id(concept)).into()
+}
+
+pub(super) fn pin(project: char, concept: char) -> Id {
+    format!("test.pin:{}", member(project, concept)).into()
+}
+
+pub(super) fn text(value: &str) -> Value {
+    Value::Text(value.into())
+}
+
+fn to(digit: char) -> Value {
+    Value::Ref(id(digit))
+}
+
+fn fields<const N: usize>(fields: [(&str, Value); N]) -> Fields {
+    fields.map(|(name, value)| (name.into(), value)).into()
+}
+
+fn create<const N: usize>(
+    type_name: &str,
+    id: Option<Id>,
+    values: [(&str, Value); N],
+) -> Operation {
+    Operation::Create {
+        type_name: type_name.into(),
+        id,
+        fields: fields(values),
+    }
+}
+
+fn update<const N: usize>(id: Id, values: [(&str, Option<Value>); N]) -> Operation {
+    Operation::Update {
+        id,
+        fields: values.map(|(name, value)| (name.into(), value)).into(),
+    }
+}
+
+fn delete(id: Id) -> Operation {
+    Operation::Delete { id }
+}
+
+fn relation(at: char, source: char, target: char, kind: Option<char>) -> Operation {
+    let mut ends = fields([("source", to(source)), ("target", to(target))]);
+    ends.extend(kind.map(|kind| ("type".into(), to(kind))));
+    Operation::Create {
+        type_name: "relation".into(),
+        id: Some(id(at)),
+        fields: ends,
+    }
+}
+
+pub(super) fn apply(document: &mut Document, operations: Vec<Operation>) -> Result<(), Error> {
+    let batch = Batch {
+        author: Author::Person,
+        command: "test".into(),
+        operations,
+    };
+    document.apply(batch, &Permissions::All)
+}
+
+fn refused(document: &mut Document, operations: Vec<Operation>) -> ErrorCode {
+    let before = document.records.clone();
+    let error = apply(document, operations).unwrap_err();
+    assert_eq!(document.records, before, "{error}");
+    error.code
+}
+
+/// A type any plugin could declare: a pin, one per membership, that can mention a concept.
+pub(super) fn pin_type() -> RecordType {
+    let field = |kind, required| Field { kind, required };
+    let reference = |target: &str| FieldKind::Ref(target.into());
+    RecordType {
+        version: 1,
+        fields: BTreeMap::from([
+            ("membership".into(), field(reference("membership"), true)),
+            ("about".into(), field(reference("concept"), false)),
+            ("at".into(), field(FieldKind::Date, false)),
+            ("x".into(), field(FieldKind::Number, true)),
+        ]),
+        key: vec!["membership".into()],
+    }
+}
+
+/// Concepts a, b, and c; relations 1, a → b with type 3, and 2, b → c without one. Project d is in
+/// group 4 and holds every concept; project e holds a and b. Each membership has a pin about c.
+fn document() -> Document {
+    let mut document = Document::open([("test.pin".into(), pin_type())], []).unwrap();
+    let mut batch = vec![
+        create("group", Some(id('4')), [("name", text("Group"))]),
+        create(
+            "project",
+            Some(id('d')),
+            [("name", text("D")), ("group", to('4'))],
+        ),
+        create("project", Some(id('e')), [("name", text(""))]),
+        create("relation-type", Some(id('3')), [("name", text("causes"))]),
+        relation('1', 'a', 'b', Some('3')),
+        relation('2', 'b', 'c', None),
+    ];
+    // Created last: references are checked at the end of the batch.
+    for concept in ['a', 'b', 'c'] {
+        batch.push(create("concept", Some(id(concept)), [("name", text("C"))]));
+    }
+    for (project, concept) in [('d', 'a'), ('d', 'b'), ('d', 'c'), ('e', 'a'), ('e', 'b')] {
+        let ends = [("project", to(project)), ("concept", to(concept))];
+        batch.push(create("membership", None, ends));
+        let fields = [
+            ("membership", Value::Ref(member(project, concept))),
+            ("about", to('c')),
+            ("x", Value::Number(1.0)),
+        ];
+        batch.push(create("test.pin", None, fields));
+    }
+    apply(&mut document, batch).unwrap();
+    document
+}
+
+/// The ids a batch removes.
+fn removed(operations: Vec<Operation>) -> BTreeSet<Id> {
+    let mut document = document();
+    let before = document.records.clone();
+    apply(&mut document, operations).unwrap();
+    let ids = before.into_keys();
+    ids.filter(|id| document.get(id).is_none()).collect()
+}
+
+#[test]
+fn deleting_follows_required_references() {
+    assert_eq!(
+        removed(vec![delete(member('d', 'a'))]),
+        [member('d', 'a'), pin('d', 'a')].into(),
+        "leaving a project keeps the concept, its relations, and its other projects"
+    );
+    assert_eq!(
+        removed(vec![delete(id('a'))]),
+        [
+            id('a'),
+            id('1'),
+            member('d', 'a'),
+            pin('d', 'a'),
+            member('e', 'a'),
+            pin('e', 'a')
+        ]
+        .into(),
+    );
+    assert_eq!(
+        removed(vec![delete(id('e'))]),
+        [
+            id('e'),
+            member('e', 'a'),
+            pin('e', 'a'),
+            member('e', 'b'),
+            pin('e', 'b')
+        ]
+        .into(),
+        "a project's concepts and relations stay"
+    );
+}
+
+#[test]
+fn deleting_clears_optional_references() {
+    assert_eq!(removed(vec![delete(id('4'))]), [id('4')].into());
+    let mut document = document();
+    apply(&mut document, vec![delete(id('4')), delete(id('c'))]).unwrap();
+    assert_eq!(document.get(&id('d')).unwrap().reference("group"), None);
+    let pins = document.list("test.pin", &Fields::new()).unwrap();
+    assert_eq!(pins.len(), 4);
+    assert!(pins.iter().all(|pin| pin.reference("about").is_none()));
+}
+
+#[test]
+fn a_batch_can_delete_what_a_deletion_already_took() {
+    let both = removed(vec![delete(id('a')), delete(id('1'))]);
+    assert_eq!(both, removed(vec![delete(id('a'))]));
+}
+
+#[test]
+fn invalid_operations_reject_the_whole_batch() {
+    use ErrorCode::*;
+    let name = || [("name", text("New"))];
+    let f = || Some(id('f'));
+    let cases = [
+        (relation('f', 'a', '9', None), MissingReference),
+        // To a record of another type.
+        (relation('f', 'a', 'd', None), MissingReference),
+        (relation('f', 'a', 'a', None), SelfRelation),
+        (update(id('1'), [("target", Some(to('a')))]), SelfRelation),
+        (create("concept", f(), []), MissingField),
+        (update(id('a'), [("name", None)]), MissingField),
+        (
+            create("concept", f(), [("name", Value::Bool(true))]),
+            InvalidValue,
+        ),
+        (
+            update(pin('d', 'a'), [("x", Some(Value::Number(f64::NAN)))]),
+            InvalidValue,
+        ),
+        (
+            update(pin('d', 'a'), [("at", Some(Value::Date(i64::MIN)))]),
+            InvalidValue,
+        ),
+        (update(id('a'), [("label", Some(text("")))]), UnknownField),
+        (update(id('a'), [("label", None)]), UnknownField),
+        (create("concept", Some(id('a')), name()), AlreadyExists),
+        (
+            create(
+                "membership",
+                None,
+                [("project", to('d')), ("concept", to('a'))],
+            ),
+            AlreadyExists,
+        ),
+        (create("concept", None, name()), InvalidId),
+        (create("concept", Some("f".into()), name()), InvalidId),
+        (create("concept", Some(id('F')), name()), InvalidId),
+        // A plugin can't take the id of a record with a key.
+        (create("concept", Some(member('e', 'c')), name()), InvalidId),
+        (
+            create(
+                "membership",
+                f(),
+                [("project", to('e')), ("concept", to('c'))],
+            ),
+            InvalidId,
+        ),
+        (
+            update(member('d', 'c'), [("project", Some(to('e')))]),
+            KeyField,
+        ),
+        (create("unknown", f(), []), UnknownRecordType),
+        (update(id('9'), []), NotFound),
+        (delete(id('9')), NotFound),
+    ];
+    let mut document = document();
+    for (operation, code) in cases {
+        let case = format!("{operation:?}");
+        let batch = vec![delete(id('e')), operation];
+        assert_eq!(refused(&mut document, batch), code, "{case}");
+    }
+    assert_eq!(document.undo.len(), 1);
+}
+
+#[test]
+fn identical_relations_are_refused() {
+    let mut document = document();
+    let twin = |kind| vec![relation('5', 'a', 'b', kind)];
+    assert_eq!(
+        refused(&mut document, twin(Some('3'))),
+        ErrorCode::IdenticalRelations
+    );
+    apply(&mut document, twin(None)).expect("without a type it is another relation");
+    let typed = update(id('5'), [("type", Some(to('3')))]);
+    assert_eq!(
+        refused(&mut document, vec![typed]),
+        ErrorCode::IdenticalRelations
+    );
+
+    // Without their type, the two relations a → b would be the same.
+    let error = apply(&mut document, vec![delete(id('3'))]).unwrap_err();
+    assert_eq!(error.code, ErrorCode::IdenticalRelations);
+    for relation in ['1', '5'] {
+        assert!(error.message.contains(&*id(relation)), "{error}");
+    }
+    apply(&mut document, vec![delete(id('3')), delete(id('5'))]).unwrap();
+    apply(&mut document, vec![relation('5', 'b', 'a', None)]).expect("the opposite direction");
+}
+
+#[test]
+fn a_step_keeps_its_author_and_command() {
+    let mut document = document();
+    let batch = Batch {
+        author: Author::Plugin("maps".into()),
+        command: "maps.clear".into(),
+        operations: vec![delete(id('d'))],
+    };
+    document.apply(batch, &Permissions::All).unwrap();
+    for step in [Document::undo, Document::redo] {
+        let step = step(&mut document).unwrap();
+        assert_eq!(step.author, Author::Plugin("maps".into()));
+        assert_eq!(&*step.command, "maps.clear");
+    }
+}
+
+#[test]
+fn a_batch_without_changes_is_no_undo_step() {
+    let mut document = document();
+    apply(&mut document, vec![delete(id('a'))]).unwrap();
+    document.undo();
+    let batch = vec![
+        update(id('a'), [("name", Some(text("C")))]),
+        create("concept", Some(id('f')), [("name", text(""))]),
+        delete(id('f')),
+    ];
+    let revision = document.revision("concept");
+    apply(&mut document, batch).unwrap();
+    assert_eq!((document.undo.len(), document.redo.len()), (1, 1));
+    assert_eq!(document.revision("concept"), revision);
+}
+
+#[test]
+fn an_equal_number_leaves_the_record_as_it_was() {
+    let mut document = document();
+    let x = |value| vec![update(pin('d', 'a'), [("x", Some(Value::Number(value)))])];
+    apply(&mut document, x(0.0)).unwrap();
+    apply(&mut document, x(-0.0)).unwrap();
+    assert_eq!(document.undo.len(), 2, "the start, and x = 0");
+    let Some(Value::Number(x)) = document.get(&pin('d', 'a')).unwrap().fields.get("x") else {
+        panic!("no x");
+    };
+    assert!(x.is_sign_positive());
+}
+
+#[test]
+fn permissions_cover_what_operations_name() {
+    let mut document = document();
+    let permissions = Permissions::Only {
+        read: ["project".into()].into(),
+        write: ["concept".into()].into(),
+    };
+    assert!(permissions.check_read("project").is_ok());
+    assert!(permissions.check_read("concept").is_err());
+    let mut run = |operation| {
+        let batch = Batch {
+            author: Author::Plugin("test".into()),
+            command: "test".into(),
+            operations: vec![operation],
+        };
+        document
+            .apply(batch, &permissions)
+            .map_err(|error| error.code)
+    };
+    for operation in [
+        create("group", Some(id('f')), [("name", text(""))]),
+        update(id('d'), [("name", Some(text("")))]),
+        delete(id('1')),
+    ] {
+        assert_eq!(run(operation), Err(ErrorCode::PermissionDenied));
+    }
+    // It takes relations, memberships, and pins with it.
+    assert_eq!(run(delete(id('a'))), Ok(()));
+}
+
+#[test]
+fn list_filters_by_field() {
+    let document = document();
+    let ids = |type_name, filter| {
+        let found = document.list(type_name, &filter).unwrap();
+        found.iter().map(|record| record.id.clone()).collect()
+    };
+    let members: Vec<Id> = ids("membership", fields([("concept", to('a'))]));
+    assert_eq!(members, [member('d', 'a'), member('e', 'a')]);
+    let named: Vec<Id> = ids("project", fields([("name", text("D"))]));
+    assert_eq!(named, [id('d')]);
+    let unknown = document.list("concept", &fields([("label", text(""))]));
+    assert_eq!(unknown.unwrap_err().code, ErrorCode::UnknownField);
+}
+
+#[test]
+fn declarations_are_checked() {
+    let mut document = document();
+    let mut declare = |name: &str, declared| {
+        let result = document.declare(name.into(), declared);
+        result.map_err(|error| error.code)
+    };
+    for name in [
+        "concept", "pin", ".pin", "test.", "test.a.b", "Test.pin", "test.a:b",
+    ] {
+        let result = declare(name, pin_type());
+        assert_eq!(result, Err(ErrorCode::InvalidRecordType), "{name}");
+    }
+    for key in ["about", "x", "missing"] {
+        let key = vec![key.into()];
+        let declared = RecordType { key, ..pin_type() };
+        let result = declare("test.other", declared);
+        assert_eq!(result, Err(ErrorCode::InvalidRecordType));
+    }
+    assert_eq!(declare("test.pin", pin_type()), Ok(()), "the same again");
+    let version = RecordType {
+        version: 2,
+        ..pin_type()
+    };
+    assert_eq!(
+        declare("test.pin", version),
+        Err(ErrorCode::RecordTypeInUse)
+    );
+}
+
+#[test]
+fn undo_never_brings_back_records_of_a_replaced_declaration() {
+    let mut wider = pin_type();
+    wider.fields.insert(
+        "y".into(),
+        Field {
+            kind: FieldKind::Number,
+            required: true,
+        },
+    );
+    let rename = |name| vec![update(id('d'), [("name", Some(text(name)))])];
+
+    let mut document = document();
+    let pins = document.list("test.pin", &Fields::new()).unwrap();
+    let pins = pins.iter().map(|pin| delete(pin.id.clone())).collect();
+    apply(&mut document, pins).unwrap();
+    apply(&mut document, rename("Later")).unwrap();
+    document.declare("test.pin".into(), wider.clone()).unwrap();
+    assert!(document.undo().is_some(), "the later step has no pins");
+    assert!(document.undo().is_none());
+
+    let mut document = self::document();
+    document.undo();
+    document.declare("test.pin".into(), wider).unwrap();
+    assert!(document.redo().is_none());
+}
+
+#[test]
+fn a_document_opens_only_with_valid_records() {
+    let document = document();
+    let records = || {
+        document
+            .records
+            .values()
+            .map(|record| Record::clone(record))
+    };
+    let open = |records: Vec<Record>| Document::open([("test.pin".into(), pin_type())], records);
+    let opened = open(records().collect()).unwrap();
+    assert_eq!(opened.records, document.records);
+    assert!(opened.undo.is_empty());
+
+    let broken = |at: Id, change: fn(&mut Record)| {
+        let mut records: Vec<Record> = records().collect();
+        change(records.iter_mut().find(|record| record.id == at).unwrap());
+        open(records).unwrap_err()
+    };
+    type Change = fn(&mut Record);
+    let cases: [(Id, Change, ErrorCode); 4] = [
+        (id('a'), |r| r.version = 2, ErrorCode::WrongVersion),
+        (id('a'), |r| r.id = id('f'), ErrorCode::MissingReference),
+        (id('a'), |r| r.id = id('b'), ErrorCode::AlreadyExists),
+        (member('d', 'a'), |r| r.id = id('f'), ErrorCode::InvalidId),
+    ];
+    for (at, change, code) in cases {
+        assert_eq!(broken(at, change).code, code);
+    }
+    let error = broken(id('a'), |record| record.fields.clear());
+    assert_eq!(error.code, ErrorCode::MissingField);
+    assert!(error.message.contains(&*id('a')), "{error}");
+    // The declaration of its plugin is missing.
+    let error = Document::open([], records()).unwrap_err();
+    assert_eq!(error.code, ErrorCode::UnknownRecordType);
+}

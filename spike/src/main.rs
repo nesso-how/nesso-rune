@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used)] // Temporary code, deleted with the spike.
+
 mod core;
 mod graph;
 mod note;

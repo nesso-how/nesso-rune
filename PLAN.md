@@ -2,9 +2,9 @@
 
 Where we want to go, and why. Current phase: **building milestone 1**.
 
-**Next step:** the core crate, starting from the code of the maps trial.
+**Next step:** the host crate, starting with saving to disk.
 
-How to read it: what is written here is decided, unless it is marked **Proposal**. The mark on a section covers all of it. When something is built, its description moves to `ARCHITECTURE.md`, which starts with the first crates, along with the reason when the choice isn't obvious. So this file gets shorter over time; past versions are in Git.
+How to read it: what is written here is decided, unless it is marked **Proposal**. The mark on a section covers all of it. When something is built, its description moves to [ARCHITECTURE.md](ARCHITECTURE.md), along with the reason when the choice isn't obvious. So this file gets shorter over time; past versions are in Git.
 
 ## 1. Goal
 
@@ -64,74 +64,44 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 | Host | Where is it saved, who connects? | storage, network, commands, plugin runtime, sync |
 | Core | What is valid? | records, operations, undo, references, permissions |
 
-- The **core** receives operations and answers with the new data or an error. It opens no files or windows, doesn't use the network, and doesn't know Rune.
+- The **core** exists: see `ARCHITECTURE.md`, also for what belongs in it.
 - The **host** is a library that opens the storage, runs plugins and commands, and handles sync. It opens no window, but it links Rune, because the part of `rune-psychoscript` that runs scripts requires it.
 - **One program**, `nesso`, sits on the host. Started without a command it opens the window, with panels, note editor, and PDF; otherwise it is the CLI, MCP included. A separate CLI would be no lighter, since running plugins requires Rune.
 - The backend is not a host: it can't read the data, so it can use neither the core's rules nor plugins.
 
-Something belongs in the core only if plugins that don't know each other must agree on what it means, or if a plugin's mistake could damage other plugins' data or security. In short: if it must hold without a screen and without a disk, it is core.
-
 ### Data
 
-| Core data | Contents | Why in the core |
-|---|---|---|
-| Concept | id, name, Markdown note | The common language of plugins |
-| Relation | concept → concept, with an optional relation type | Same |
-| Relation type | name | Same |
-| Project | name, note, group, pinned | Map, review, and reading must know what you are working on |
-| Membership | project, concept | Says which concepts are in a project |
-| Group | name | Organizes projects in the Explorer |
-| Plugin records | fields declared by the plugin | Gives plugins their own data with the same guarantees |
-
-All but the last mean something to Nesso; the core keeps plugin records without knowing what they mean. Concepts and relations aren't a plugin because, without a shared meaning, Nesso would be a generic database and every plugin would invent its own concepts.
+The record types, references, keys, and rules of the core are in `ARCHITECTURE.md`.
 
 **Projects**
 
 - The project replaces the map as the container. Each project has **one map**, drawn by the Maps plugin.
-- A concept can be in several projects. Its name, note, and relations are the same everywhere.
-- A project is in one group or in none.
 - The project says **which** concepts are there; the Maps plugin only says **where** they are and how they look. If a concept has no position yet, the plugin gives it one, unsaved because a view can't write. The first drag saves every missing position on that map in the same change, so nothing moves after a restart.
 - Whether a project is pinned is data, so it syncs.
-- Importing from the current Nesso happens in the host, so the core knows nothing about maps. It reads one of its backup files, the only one that holds every map with its layout and groups, and never touches its data. Each map becomes a project with its positions, colors, and curves; map groups become project groups; concepts, relations, and notes are kept and shared between projects. A concept on no map stays in the graph only. An import always adds and never replaces or updates, so importing twice makes two copies, and the dialog says so beforehand: updating would mean choosing who wins when both apps changed a concept, too much for something done once or twice. There is no way back: changes made in one app don't reach the other.
+- Importing from the current Nesso happens in the host, so the core knows nothing about maps. It reads one of its backup files, the only one that holds every map with its layout and groups, and never touches its data. Each map becomes a project with its positions, colors, and curves; map groups become project groups; concepts, relations, and notes are kept and shared between projects. A concept on no map stays in the graph only. A relation from a concept to itself, which the core refuses, is skipped, and the import says so. An import always adds and never replaces or updates, so importing twice makes two copies, and the dialog says so beforehand: updating would mean choosing who wins when both apps changed a concept, too much for something done once or twice. There is no way back: changes made in one app don't reach the other.
 
-**Flat records**
+**Relation types**
 
-Every piece of data, from the core or a plugin, has the same shape: `id`, `type`, and a few simple fields. A field is text, number, yes/no, date, or a reference `{"@id": "…"}`. No lists or nested objects: a list becomes several records.
-
-Always write "record type" in full: **relation types**, such as "causes", are content chosen by the person studying. The import brings theirs, and typing a new name in a relation's type field creates one. A type no relation uses is hidden from the list, not deleted: with sync, another device could be creating a relation with it, which would then be lost. Typing its name again brings it back. Deleting a type is still a valid operation, for example for an agent, but the core refuses it when it would leave two identical relations without a type, and says which ones to change.
+Always write "record type" in full: **relation types**, such as "causes", are content chosen by the person studying. The import brings theirs, and typing a new name in a relation's type field creates one. A type no relation uses is hidden from the list, not deleted: with sync, another device could be creating a relation with it, which would then be lost. Typing its name again brings it back. Deleting a type is still a valid operation, for example for an agent. How to merge two identical relations created on separate devices is decided with sync.
 
 A relation's type is optional: a new arrow has no label until it gets a name, and clearing the name removes the type. The current Nesso does this with a hidden default type; the import turns that one into no type.
 
-**References**
+**Deleting**
 
-- **Required reference:** if its target disappears, so does the record. **Optional:** the field is cleared. All in the same change, so one undo brings everything back.
-- Records stay when their plugin is uninstalled, and are there again if it is reinstalled.
-
-| Action | Effect |
-|---|---|
-| Remove a concept from a project | its membership goes, and with it everything plugins attached to that membership, such as its place on the map; the concept stays in the graph |
-| Delete a concept | its relations and all its memberships go too |
-| Delete a project | its memberships go, and with them everything plugins attached to them; relations stay between the concepts that stay |
-| Delete a group | its projects stay, without a group |
-
-The core doesn't know what a place on the map is: it only follows references.
-
-The interface combines these actions so that concepts created by mistake don't pile up in the graph:
+The interface combines the core's deletions so that concepts created by mistake don't pile up in the graph:
 
 - **Delete key in a project**, as today: a concept that is also in another project only leaves this one; a concept that is nowhere else is deleted.
 - **"…" menu of a concept**: "Remove from project" always keeps it in the graph. "Delete concept" deletes it everywhere, and asks first if it is in other projects.
 - **Deleting a project**, as today: the dialog says that concepts found only there go too, with a checkbox to keep them.
 
-**Keys**
-
-- A type can declare which fields identify it, such as project + concept for membership. The id derives from them, so two devices that add the same concept to the same project offline end up with one membership.
-- Key fields never change. What can change has its own permanent id: changing a relation's type is a normal `update`, and its curve on the map stays attached. The core refuses two identical relations; how to merge two created on separate devices is decided with sync.
-
 **Saving**
 
 One SQLite database, through `rusqlite` with SQLite bundled, as OpenCode does on Rune: read from memory, written in the background.
 
-- One table with a row per record: id, type, version, and fields as JSON. Plugin records are in it too, so a new plugin doesn't change the table.
+- One table with a row per record: id, type, version, and fields as JSON, where a date is the same whole number of milliseconds as in the core and a reference is `{"@id": "…"}`. Plugin records are in it too, so a new plugin doesn't change the table.
+- A second table with the declaration of each plugin record type: version, fields, and key. It stays when the plugin is uninstalled, because without it the core can't tell what to do with the records left behind. They are there again if the plugin is reinstalled.
+- When a plugin brings a new version of its type, the host converts the records before the core opens them. If that fails, the document must still open: the saved declaration stays valid, the records stay as they were, and only that plugin isn't enabled.
+- The author of a change isn't saved, only kept on its undo step. A lasting history is designed with agents and sync; who made the changes before then won't be known.
 - Every change is saved right away, with no "Save" button, and each batch is written in full or not at all. A crash can lose the changes still waiting to be written, normally only the last one, but never leaves half of one. If the disk fails, the app says so.
 - Settings, from the trial: a write-ahead log with `synchronous=FULL` and `fullfsync` on, because on macOS a plain `fsync` can lose or reorder writes in a power loss, and an exclusive lock, because without it a disk that disappears can crash the app instead of returning an error. Batches waiting to be written share one transaction, so a queue empties quickly.
 - The document has **one owner at a time**, which the lock enforces: if the window is open, the CLI talks to it and changes show immediately; otherwise the CLI opens the storage directly. No always-on service.
@@ -147,19 +117,17 @@ The open project, selection, open note, zoom, and panels are **app state**: they
 
 ### Operations
 
-Data changes only through `create`, `update`, and `delete`, in the same shape for app, plugins, agents, and sync.
+The core applies batches of `create`, `update`, and `delete`. They have the same shape for app, plugins, agents, and sync:
 
 ```js
 nesso.apply([
-  { create: "concept", id, fields: { label: "Memory" } },
-  { update: id, fields: { notes: "…" } },
+  { create: "concept", id, fields: { name: "Memory" } },
+  { update: id, fields: { note: "…" } },
   { delete: id },
 ])
 ```
 
-- A batch passes in full or not at all, and is undone together.
-- Every operation has an author: person, plugin, or agent. The host adds it, so nobody can claim to be someone else.
-- Only the given fields change, so changes to different fields merge.
+- The host adds the author, so nobody can claim to be someone else.
 - During a drag, the preview stays in the plugin: it writes once, on release.
 
 ### Commands
@@ -171,7 +139,7 @@ Core and plugin commands have the same shape:
 - An id that starts with its owner, such as `concept.create` or `review.due`, and a readable name.
 - Declared parameters, with the same types as record fields.
 - A JSON result, or an error that says how to fix the problem.
-- One undo entry with the command's name, even if it makes many changes or runs other commands.
+- One undo entry with the command's name, even if it makes many changes or runs other commands. Today the core makes one entry per batch.
 
 Rules:
 
@@ -214,7 +182,7 @@ module.exports = {
 - Layout uses `@rune/ui` as it is; controls such as buttons come from Nesso's components (see "Components").
 - To draw, a view also has `ui.scene`, a canvas with zoom, layers of shapes and text, and areas that react to clicks and drags, and `nesso.measure(text, style)`, which gives a text's width. The maps trial needed both. Their shape can change until milestone 2, when others start writing plugins.
 - Files, images, notifications, and network are capabilities to declare, added when a plugin really uses them.
-- Errors have a stable code and say how to fix the problem: agents read them too.
+- Errors have a stable code and say how to fix the problem, like the core's.
 - No API for device state, such as zoom, until a plugin needs to keep it. So at first a map opens showing everything after a restart, not where it was left; to revisit if it annoys during the trial week.
 - The overview graph, with every concept, is part of the app, not a plugin, for performance. It behaves as in the current Nesso: **Graph** in the Explorer opens it, a click highlights the neighbors and shows the note, and a double click opens the project that contains the concept. With nothing selected, the right panel shows a short hint. Names and notes can be edited there, but creating a concept needs an open project.
 
@@ -257,11 +225,11 @@ An npm package with the manifest in the `nesso` field of `package.json`, as toda
 }
 ```
 
-- The core checks the declared fields, and TypeScript types are generated from them.
+- TypeScript types are generated from the declared fields, which the core checks.
 - The manifest uses short names for what the plugin owns, and Nesso adds the plugin's id: `answer` becomes `review.answer`. So a plugin can't declare anything in another's name. Everywhere else, names are always full.
 - The id never changes after publishing, because it ends up in saved data. Two plugins with the same id can't be installed together.
-- Permissions are the record types in `read` and `write`, not single changes: whoever can rename a concept can also delete it. A plugin can always write its own types; at first it can only read those of other plugins.
-- Permissions also hold for the commands a plugin runs: `run` can't change a record type the plugin couldn't change with `apply`. What a deletion takes with it through references is always allowed, whatever its type.
+- `read` and `write` list the record types of the core's permissions. A plugin can always write its own types; at first it can only read those of other plugins.
+- Permissions also hold for the commands a plugin runs: `run` can't change a record type the plugin couldn't change with `apply`.
 
 **Maps records**
 
@@ -405,7 +373,7 @@ Tabs, tables, switches, and settings wait for a screen that needs them.
 
 ### Backend
 
-The server receives **encrypted** data and can't read it. Search and plugins always run on the device. Losing every device requires a **recovery key**.
+The server receives **encrypted** data and can't read it. The declarations of plugin record types are synced with their records. Search and plugins always run on the device. Losing every device requires a **recovery key**.
 
 **Proposal:**
 
@@ -450,7 +418,7 @@ Storage, plugins, and sync start as modules of the host and become crates only i
 An image can't show a lost record, and a test can't say whether a view looks right. So:
 
 - **Data, permissions, sync, and migrations:** automated tests.
-- **Rules that must always hold:** property tests with `proptest`, a test-only dependency, from the core's first operations. Random sequences check that the document stays valid; undo and redo restore it exactly; a rejected batch changes nothing; export and import give back the same data; two devices that receive the same changes end up equal.
+- **Rules that must always hold:** property tests with `proptest`, a test-only dependency, as the core has. Still to come: export and import give back the same data; two devices that receive the same changes end up equal.
 - **Interface:** Rune's `--snap`, `--tree`, and `--script`, inspected by a person or an agent.
 - **Gestures that change data**, such as dragging a concept or cancelling with Esc: a few tests with Rune's `App::headless_runtime`.
 
@@ -462,13 +430,8 @@ To be reviewed during development if it proves unsustainable.
 
 | What | When |
 |---|---|
-| `cargo-deny` bans Rune in the core | in the change that creates the crates, which isn't done without it |
-| `clippy.toml` in `crates/core` forbids files, network, and clock | same |
-| `unwrap()` denied outside tests | same |
-| CI runs clippy and tests on the new crates. Today `scripts/check.sh` skips both there, because the only crate is the macOS spike | same |
 | `nesso plugin check` on bundled plugins | with the CLI |
 | `cargo-fallow`, first as a report: unused public code, duplication, complexity. If it isn't reliable, `cargo-shear` for unused dependencies | at the end of milestone 1 |
-| First run of the PR title check | with the first PR |
 | `app`, a skill that opens the app or the gallery for a look | with the first crates |
 | A skill for writing plugins, for our agents and external ones. Other topics become skills, loaded only when needed, instead of making `AGENTS.md` longer | milestone 2 |
 | Visual comparison: an agent compares the gallery's `--snap` images before and after a change, as Isocast does in `anomalyco/isocast` | when the gallery exists |

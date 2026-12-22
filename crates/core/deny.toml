@@ -1,0 +1,8 @@
+# The core depends on nothing but the standard library, so not on Rune either. Checked by
+# scripts/check.sh; ../../deny.toml holds the rules for the whole workspace.
+
+[graph]
+exclude-dev = true
+
+[bans]
+allow = ["nesso-core"]
