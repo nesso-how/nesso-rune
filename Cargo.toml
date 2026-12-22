@@ -15,11 +15,11 @@ unwrap_used = "deny"
 
 [workspace.dependencies]
 # Every Rune crate stays on the same revision.
-rune = { git = "https://github.com/anomalyco/rune", rev = "640520839402b30ab448e1682da2adc54e84e5c3" }
-rune-headless = { git = "https://github.com/anomalyco/rune", rev = "640520839402b30ab448e1682da2adc54e84e5c3" }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "640520839402b30ab448e1682da2adc54e84e5c3", default-features = false }
-rune-markdown = { git = "https://github.com/anomalyco/rune", rev = "640520839402b30ab448e1682da2adc54e84e5c3" }
-rune-psychoscript = { git = "https://github.com/anomalyco/rune", rev = "640520839402b30ab448e1682da2adc54e84e5c3" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "7ee62db4ecedbcb62578929f35c9ead219e7549e" }
+rune-headless = { git = "https://github.com/anomalyco/rune", rev = "7ee62db4ecedbcb62578929f35c9ead219e7549e" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "7ee62db4ecedbcb62578929f35c9ead219e7549e", default-features = false }
+rune-markdown = { git = "https://github.com/anomalyco/rune", rev = "7ee62db4ecedbcb62578929f35c9ead219e7549e" }
+rune-psychoscript = { git = "https://github.com/anomalyco/rune", rev = "7ee62db4ecedbcb62578929f35c9ead219e7549e" }
 
 [profile.rune-hot]
 inherits = "dev"
