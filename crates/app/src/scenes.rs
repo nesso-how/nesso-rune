@@ -71,6 +71,12 @@ pub const SCENES: &[(&str, Scene)] = &[
         n.details.pane.set_width(200.0);
     }),
     ("map-both", |n| several(n, true, true)),
+    ("map-colors", |n| colors(n, &[])),
+    // One of each kind, and the color of the border itself.
+    ("map-colors-selected", |n| {
+        let selected = ["sand", "sky", "#fff6bf", "#1d2b53", "#ff3d00"];
+        colors(n, &[&selected[..], &PRIMARY, &["All", ""]].concat());
+    }),
     ("delete-several", |n| {
         several(n, true, false);
         n.question = Some(Question::DeleteSelected(2));
@@ -266,6 +272,61 @@ fn map(nesso: &mut Nesso) {
     details::go(nesso, Some(project), Some(bent));
 }
 
+/// The primary color of the light and of the dark theme.
+const PRIMARY: [&str; 2] = ["#1a202b", "#e6e8ec"];
+
+/// A map with every preset, other colors, and the styles, each on a concept named after it. It
+/// comes from a backup, the only way to give them for now.
+fn colors(nesso: &mut Nesso, selected: &[&str]) {
+    let folder = empty(nesso);
+    let look = |name: &str| match name {
+        "Bold makes a name wider" => json!({ "bold": true }),
+        "Italic" => json!({ "italic": true }),
+        "Strikethrough" => json!({ "strikethrough": true }),
+        "All" => {
+            json!({ "bold": true, "italic": true, "strikethrough": true, "color": "lavender" })
+        }
+        "" => json!({ "color": "rose" }),
+        color => json!({ "color": color }),
+    };
+    let columns = [
+        ["neutral", "sand", "peach", "rose", "sage"],
+        ["mint", "sky", "lavender", "#fff6bf", "#1d2b53"],
+        ["#ff3d00", "#00c853", "#808080", PRIMARY[0], PRIMARY[1]],
+        [
+            "Bold makes a name wider",
+            "Italic",
+            "Strikethrough",
+            "All",
+            "",
+        ],
+    ];
+    let mut concepts = Vec::new();
+    let mut members = Vec::new();
+    for (x, column) in (0..).step_by(150).zip(columns) {
+        for (y, name) in (0..).step_by(80).zip(column) {
+            concepts.push(json!({ "@id": name, "rdfs:label": name }));
+            let mut member = look(name);
+            member["id"] = name.into();
+            member["position"] = json!({ "x": x, "y": y });
+            members.push(member);
+        }
+    }
+    let map = json!({ "id": "colors", "name": "Colors", "members": members });
+    let file = write_backup(&folder, json!(concepts), json!([map]));
+    let import = read(&file).expect("the backup is valid");
+    nesso.change(|storage, person| storage.import(import, person).map(|()| Json::Null));
+    let project = nesso
+        .document()
+        .map(|document| ordered(document, "project"));
+    let project = project.map(|projects| projects[0].id.to_string());
+    details::go(nesso, project, None);
+    let concepts = nesso.details.concepts.iter();
+    let selected = concepts.filter(|it| selected.contains(&it.text("name").unwrap_or_default()));
+    let selected: Vec<_> = selected.map(|it| it.id.to_string()).collect();
+    details::select(nesso, selected);
+}
+
 /// The same map with some concepts selected, two of which are in another project, or the relations
 /// of one type, or both.
 fn several(nesso: &mut Nesso, concepts: bool, relations: bool) {
@@ -418,7 +479,7 @@ pub fn backup(folder: &Path) -> PathBuf {
     let map = |name: &str, [source, target]: [&str; 2], bend: f64| {
         json!({ "id": name, "name": name,
             "members": [
-                { "id": source, "position": { "x": 0, "y": 0 } },
+                { "id": source, "position": { "x": 0, "y": 0 }, "color": "sage", "bold": true },
                 { "id": target, "position": { "x": 300, "y": 0 } },
             ],
             "relationBends": [
@@ -426,20 +487,26 @@ pub fn backup(folder: &Path) -> PathBuf {
             ],
         })
     };
+    let concepts = json!([
+        { "@id": "causes", "@type": "rdf:Property", "rdfs:label": "causes" },
+        concept("Light", json!([id("Sugar"), id("Light")])),
+        concept("Sugar", json!([id("Growth")])),
+        concept("Growth", json!([])),
+    ]);
+    let maps = json!([
+        map("Photosynthesis", ["Light", "Sugar"], 0.4),
+        map("Plants", ["Sugar", "Growth"], -0.4),
+    ]);
+    write_backup(folder, concepts, maps)
+}
+
+fn write_backup(folder: &Path, graph: Json, maps: Json) -> PathBuf {
     let backup = json!({
         "format": "nesso-backup", "version": 2, "createdAt": "2026-12-22T09:15:00Z",
         "records": { "document": {
             "version": 13,
-            "graph": { "schemaVersion": 4, "@graph": [
-                { "@id": "causes", "@type": "rdf:Property", "rdfs:label": "causes" },
-                concept("Light", json!([id("Sugar"), id("Light")])),
-                concept("Sugar", json!([id("Growth")])),
-                concept("Growth", json!([])),
-            ] },
-            "workspace": { "mapGroups": [], "pinnedMapIds": [], "maps": [
-                map("Photosynthesis", ["Light", "Sugar"], 0.4),
-                map("Plants", ["Sugar", "Growth"], -0.4),
-            ] },
+            "graph": { "schemaVersion": 4, "@graph": graph },
+            "workspace": { "mapGroups": [], "pinnedMapIds": [], "maps": maps },
         } },
     });
     let backups = folder.join("previous/backups");

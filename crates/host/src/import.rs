@@ -19,6 +19,11 @@ const BACKUP: i64 = 2;
 const DOCUMENT: i64 = 13;
 const GRAPH: i64 = 4;
 
+/// The names of the colors that follow the theme; any other is `#rrggbb`.
+const PRESETS: [&str; 8] = [
+    "neutral", "sand", "peach", "rose", "sage", "mint", "sky", "lavender",
+];
+
 /// The relation types that came with the previous Nesso: id, saved name, and the names shown in
 /// English, Italian, and Chinese. The first was the hidden default, which becomes no type.
 #[rustfmt::skip]
@@ -51,7 +56,8 @@ pub struct Import {
     /// What creates everything but the relations and their types.
     commands: Vec<(&'static str, Json)>,
     types: Types,
-    /// The records of the Maps plugin: where the concepts are, and how the relations are bent.
+    /// The records of the Maps plugin: where the concepts are and how they look, and how the
+    /// relations are bent.
     places: Vec<Operation>,
 }
 
@@ -211,7 +217,7 @@ impl Import {
         Ok((concepts, types))
     }
 
-    /// A place or a bend that isn't valid is left out.
+    /// A place, a color, a style, or a bend that isn't valid is left out.
     fn read_maps(&mut self, workspace: &Json, concepts: &Ids, types: &Keys) -> Result<(), Error> {
         let mut groups = Ids::new();
         for group in list(workspace, "mapGroups")? {
@@ -247,7 +253,12 @@ impl Import {
                 let [x, y] = ["x", "y"].map(|axis| number(&member["position"][axis]));
                 if let (Some(x), Some(y)) = (x, y) {
                     let membership = Value::Ref(membership.clone());
-                    let fields = [("membership", membership), ("x", x), ("y", y)];
+                    let mut fields = vec![("membership", membership), ("x", x), ("y", y)];
+                    fields.extend(color(&member["color"]).map(|color| ("color", color)));
+                    for style in ["bold", "italic", "strikethrough"] {
+                        let given = member[style].as_bool();
+                        fields.extend(given.map(|given| (style, Value::Bool(given))));
+                    }
                     self.places.push(on_map("maps.node", fields));
                 }
                 members.insert(old, membership);
@@ -261,7 +272,7 @@ impl Import {
                     let ends = (concepts.get(source)?.clone(), concepts.get(target)?.clone());
                     let (_, relations) = &self.types[types.get(curve["predicate"].as_str()?)?];
                     let relation = relations.get(&ends)?;
-                    let fields = [
+                    let fields = vec![
                         ("project", Value::Ref(project.clone())),
                         ("relation", Value::Ref(relation.clone())),
                         ("source", Value::Ref(members.get(source)?.clone())),
@@ -359,12 +370,24 @@ fn number(json: &Json) -> Option<Value> {
     number.map(Value::Number)
 }
 
+fn color(json: &Json) -> Option<Value> {
+    let is_color = |color: &&str| match color.strip_prefix('#') {
+        Some(code) => code.len() == 6 && code.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        None => PRESETS.contains(color),
+    };
+    let color = json.as_str().filter(is_color);
+    color.map(|color| Value::Text(color.into()))
+}
+
 /// Creates a record whose id derives from its key.
-fn on_map<const N: usize>(type_name: &str, fields: [(&str, Value); N]) -> Operation {
+fn on_map(type_name: &str, fields: Vec<(&str, Value)>) -> Operation {
     Operation::Create {
         type_name: type_name.into(),
         id: None,
-        fields: fields.map(|(name, value)| (name.into(), value)).into(),
+        fields: fields
+            .into_iter()
+            .map(|(name, value)| (name.into(), value))
+            .collect(),
     }
 }
 

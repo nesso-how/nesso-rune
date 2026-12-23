@@ -6,7 +6,7 @@ use nesso_host::{Caller, Plugins, Sources, storage::Storage};
 use nesso_ui::components::scene::{
     Action, Camera, DragPhase, Layer, SceneEvent, Targets, scene, with_controls,
 };
-use nesso_ui::theme;
+use nesso_ui::{chosen_color, text_on, theme};
 use rune::{Color, TextStyle, Tx};
 use rune_psychoscript::{Data, HostNode, NodeArgs, ScriptOptions};
 use serde_json::json;
@@ -45,7 +45,7 @@ fn color(name: &str, dark: bool) -> Option<Color> {
         "border" => c.border_base,
         "line" => c.border_active,
         "primary" => c.bg_icon_button_contrast,
-        _ => return None,
+        _ => return chosen_color(name, dark),
     })
 }
 
@@ -68,9 +68,11 @@ fn scene_node(camera: Rc<Camera>) -> HostNode {
              radius, border: { width, color }, ids, drag }, { type: \"curves\", points: [x1, y1, \
              cx1, cy1, cx2, cy2, x2, y2, …], width, color, ids, drag }, { type: \"triangles\", \
              points: [x1, y1, x2, y2, x3, y3, …], color }, or { type: \"texts\", points: [x, \
-             y, …], texts, width, color, size }; its points are finite numbers, and its color is \
-             background, surface, text, muted, border, line, or primary, which only rects can \
-             leave out; each of its ids is a text, or a list of texts for a shape that stands \
+             y, …], texts, width, color, size, bold, italic, strikethrough }; its points are \
+             finite numbers, and its color is background, surface, text, muted, border, line, \
+             primary, neutral, sand, peach, rose, sage, mint, sky, lavender, or \"#rrggbb\", which \
+             only rects can leave out; that of texts can also be { on: color }, to be readable on \
+             it; each of its ids is a text, or a list of texts for a shape that stands \
              for several records",
         )?;
         let reveal = args.data("reveal");
@@ -116,6 +118,7 @@ fn scene_node(camera: Rc<Camera>) -> HostNode {
 
 fn layer(args: &NodeArgs, layer: &Data) -> Option<Layer> {
     let number = |name, or| layer.get(name).as_f64().unwrap_or(or) as f32;
+    let is = |name| layer.get(name).as_bool() == Some(true);
     // The host's `entry.js` makes them bytes.
     let Data::Bytes(points) = layer.get("points") else {
         return None;
@@ -126,6 +129,9 @@ fn layer(args: &NodeArgs, layer: &Data) -> Option<Layer> {
     let kind = layer.get("type").as_str()?;
     let color = match layer.get("color") {
         Data::Nil if kind == "rects" => None,
+        Data::Map(color) if kind == "texts" => {
+            Some(text_on(args.palette(color.get("on")?.as_str()?)?))
+        }
         name => Some(args.palette(name.as_str()?)?),
     };
     let targets = Targets {
@@ -162,9 +168,13 @@ fn layer(args: &NodeArgs, layer: &Data) -> Option<Layer> {
         "texts" => Layer::Texts {
             points: points.as_chunks().0.to_vec(),
             texts: list(layer.get("texts"), text)?,
-            style: TextStyle::new(number("size", 13.0), 400.0),
+            style: TextStyle {
+                italic: is("italic"),
+                ..TextStyle::new(number("size", 13.0), if is("bold") { 600.0 } else { 400.0 })
+            },
             width: number("width", 240.0),
             color: color?,
+            strikethrough: is("strikethrough"),
             hides: false,
             edge: None,
         },

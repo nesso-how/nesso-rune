@@ -171,7 +171,7 @@ module.exports = {
 | `apply(operations)` | makes a batch of `{ create: type, id, fields }`, `{ update: id, fields }`, and `{ delete: id }` |
 | `run(command, params)` | runs a command of Nesso and gives its result; undo and redo are refused, because they can't be part of another change. In an event of a view it is different, see "Views" |
 | `select(ids, options)` | in an event of a view, selects these records and no others; `[]` goes back to the project, and `{ rename: true }` puts the cursor in the name of the only one |
-| `measure(text, style)` | gives the width of a line of text in points; the style, optional, has `size` |
+| `measure(text, style)` | gives the width of a line of text in points; the style, optional, has `size` and `bold`. Italic is as wide, because our font has none and Rune slants the upright one |
 
 - Values are written as in the document on disk (see "Files"): a date is a number, a reference is `{ "@id": id }`. In an update, `null` clears a field. In the parameters of a command a reference is a plain id, as in Nesso's commands. `NaN` and infinity are refused.
 - **The `fields` of `get` and `list`** are the names of those to give, such as `nesso.get(id, ["name"])`; without them, all. One that the record type doesn't have is an error, and an optional one that is empty is missing from the answer. In a view, ask only for what it uses: it is drawn again when any of them changes.
@@ -214,7 +214,7 @@ Scripts run on the window's thread, because Rune builds the interface there and 
 | relation type | the type with the same name, already there or new, found as `relation.create` does |
 | hidden default type | no type |
 | position of a concept on a map, bend of a relation | `maps.node`, `maps.curve`, with the same numbers |
-| color, text style | not read yet |
+| color and text style of a concept on a map | the same in its `maps.node` |
 | plugin data | not read |
 
 - **Groups and projects** keep their order, after those already there. Pinned maps had an order of their own, which is lost: here pinned projects follow the Explorer.
@@ -222,7 +222,7 @@ Scripts run on the window's thread, because Rune builds the interface there and 
 - **Built-in relation types** are saved with a code, such as `partOf`, so they get the name that was shown, in the language of the backup, or English if it has none. A name the person changed stays. The hidden default is recognized only if it is the built-in one: which other type is hidden depends on a plugin, and the backup doesn't say.
 - **Left out and counted:** relations from a concept to itself, which the core refuses, and those that become identical because their types have the same name.
 - **Positions and bends need no conversion:** in both apps a position is the top left corner of a box, which on a computer has the same size, and a bend is measured from the source to the target with the same formula and sign. The previous Nesso measured it from where the ends were after spreading them along their side, so a bent relation that shares a side can move by some points.
-- **What isn't valid on a map is left out**, such as a place that isn't a number or a bend of a relation that isn't there; that concept gets an automatic place. Numbers must also be finite in 32 bits, which is what a scene has. When two bent relations become one, the first bend stays.
+- **What isn't valid on a map is left out**, such as a place that isn't a number, an unknown color, or a bend of a relation that isn't there. A concept without a valid place gets an automatic one, but loses its color and style: they are in the same record, which needs a place. Numbers must also be finite in 32 bits, which is what a scene has. When two bent relations become one, the first bend stays.
 - **The host names the record types of Maps here and nowhere else**, not as an example to follow, but because this code is deleted a few months after this app replaces the previous Nesso, and a way for plugins to take part in an import would outlive its only use. If the document doesn't have those types, because Maps never started there, a backup with positions is refused whole: importing it again later would make a second copy.
 - **Only the last format is read.** For an older one, `older-format` says to make a new backup with the previous Nesso updated, which already knows how to convert it. A newer one is `newer-format`, and a file that isn't a valid backup is `damaged`.
 
@@ -313,6 +313,7 @@ A declaration is written as in a plugin's manifest, always in the shortest form:
 `crates/ui` holds everything that gives Nesso its look. It is not a port of `@nesso-how/ui`: Rune Kit already has most components, so the crate gives them our look and adds only what they lack. It knows neither the core nor the host: it receives values and reports events, and the text people read comes from the caller.
 
 - **Theme.** `theme(dark)` is a Rune Kit theme with the current app's colors, sizes, and spacing. Only the values our components read are set; Rune derives the others.
+- **Colors a person can choose.** `chosen_color` has the current app's eight presets, light and dark, and reads `#rrggbb`. `text_on` gives the text to put on one: that of the light or of the dark theme, moved toward black or white where its contrast would be under 4.5.
 - **Font and icons.** Geist and the Lucide icons in use, each with its license in `assets/`. Geist is the whole font, 169 KB, because the subset in Rune has no `ł`, `ż`, or Cyrillic.
 - **Components.** Each has a file in `src/components`, which says how it differs from Rune Kit's, and scenes in the gallery.
 - **Scene.** A plane without edges, with layers of rectangles, curves, triangles, and texts, which Rune Kit lacks; the geometry of its zoom is Rune Kit's. The wheel and two fingers zoom, a drag on the empty space moves the plane, and a click or a drag on a rectangle or a curve with an id is reported to the caller. The curves of a layer are a single element, because one each costs much more. Zooming and moving don't draw it again, so they stay smooth however much it holds. A caller can also ask to know what is under the pointer, to hide texts too small to read, to keep those over other shapes readable with an edge around the letters, and to keep everything in view while it moves, until the person moves the plane. `with_controls` puts over it a button that shows everything again and the zoom as a percentage, which changes without drawing anything else again.
@@ -342,7 +343,7 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 
 **Plugins.** Maps, the one that comes with the program, is inside it, and is enabled each time a document opens, through the same function as any other. If it can't be, a notice says why. The app gives views two things:
 
-- **Colors** by name, `background`, `surface`, `text`, `muted`, `border`, `line`, and `primary`, so that they follow the theme. `line` is for lines, on which `border` would be too faint.
+- **Colors** by name, `background`, `surface`, `text`, `muted`, `border`, `line`, and `primary`, so that they follow the theme. `line` is for lines, on which `border` would be too faint. For what a person colors there are also eight presets, `neutral`, `sand`, `peach`, `rose`, `sage`, `mint`, `sky`, and `lavender`, which follow the theme too, and any `"#rrggbb"`, the same in both themes.
 - **`ui.scene`**, the scene of `crates/ui`. One camera serves the window, because only one scene is shown at a time.
 
 ```js
@@ -352,7 +353,7 @@ ui.scene({
     // The start, its control point, that of the end, and the end.
     { type: "curves", points: [x1, y1, cx1, cy1, cx2, cy2, x2, y2, …], width, color, ids, drag },
     { type: "triangles", points: [x1, y1, x2, y2, x3, y3, …], color },
-    { type: "texts", points: [x, y, …], texts, width, color, size },
+    { type: "texts", points: [x, y, …], texts, width, color, size, bold, italic, strikethrough },
   ],
   fit,    // a text: when it changes, every rectangle with an id is brought into view
   reveal, // [x, y, width, height], brought into view when it changes
@@ -367,8 +368,9 @@ Each layer is over those before it. `id` is `null` on the empty space, where dra
 - **A shape that stands for several records,** such as a line they share, has a list of ids in `ids` instead of a text: `ids: ["a", ["b", "c"]]`. `onClick` and `onDrag` get as `id` what was in `ids`, that text or that list. With Cmd, Ctrl, or Shift a click adds them all to the selection, or takes them away if all are already selected.
 - **`drag: false`** is for what can only be clicked: a drag that starts there moves the plane.
 - **Rectangles without a `color`** aren't drawn but still react, to make something small easier to grab.
+- **`color: { on: color }`**, only for texts, is light or dark, whichever is easier to read on that color, so a plugin doesn't compute contrast. With a preset it is the same as `text`.
 - **`border`** is optional, and drawn inside the rectangle. It is never thinner than a pixel, so it shows on all sides at any zoom, while a larger rectangle under another can lose some.
-- **Wrong values.** An unknown type or color, a point that isn't a finite number, an id that is neither a text nor a list of at least one text, or a missing color stop the view with an error that says what a layer can be. Points left over after the last whole shape are ignored, and so are valid ids without a shape.
+- **Wrong values.** An unknown type or color, a point that isn't a finite number, an id that is neither a text nor a list of at least one text, or a missing color stop the view with an error that says what a layer can be. Points left over after the last whole shape are ignored, and so are valid ids without a shape. A size, a width, or a text style of the wrong kind counts as not given.
 - **Size.** Rune passes at most 65,536 values to a scene, counting every number, text, list, and object. All the points of a layer count as one, because the host's `entry.js` turns them into bytes, which a plugin doesn't see. A scene that is too large stops the view with an error that says so, instead of losing what is over.
 
 **Center.** The open project, in the first view a plugin has, today the map. If the view fails, its space says why and offers "Try again", and the rest of the window works. "New concept" creates one without a name, selects it, and puts the cursor in its name in the panel. With no concepts, the center asks "What are you studying?" and offers "New project" and "Import from Nesso".
@@ -426,8 +428,10 @@ The project says **which** concepts are there, Maps **where** they are and how t
 | `maps.node`: how a concept appears on a project's map | `membership`, `x`, `y`; optional `color`, `bold`, `italic`, `strikethrough` | `membership` |
 | `maps.curve`: how far a relation is bent by hand | `project`, `relation`, `source` and `target` (the memberships of its two concepts), `bend` | `project`, `relation` |
 
-Of `maps.node` only the position is used today. Both types are declared in full from the start, because changing a declaration that has records needs a conversion.
+Both types are declared in full from the start, because changing a declaration that has records needs a conversion.
 
+- **`color`** is the name of a preset or `#rrggbb`, as in the current Nesso. For now a color and a style come only from there. The core knows only that it is a text, so one that is neither, as in a file edited by hand, is drawn as no color.
+- **A selected concept with a color** keeps it inside the border, with the background in between, so the border shows even on a color equal to its own. The same goes for the one an arrow is dragged to.
 - **A map opens showing everything.** Where it was left isn't remembered.
 - **A concept without a position** goes near one it is related to that has a position, however it joined the project. If the selected relation is one of its own, it goes near that one: it joined by being connected. Otherwise it gets the first free spot of a grid under the others. It keeps its place while the program is open. It isn't saved, because a view can't write: on a map where nothing was ever dragged, a new concept can take another's spot after a restart.
 - **A drag** of a selected concept moves all the selected ones; one of another concept moves only that. It stays in the plugin until the release, which runs `maps.move` for each, one undo step. It also saves the positions still missing on that map, in the same step, so those no longer move after a restart. Esc gives it up.

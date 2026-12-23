@@ -266,9 +266,7 @@ fn contents(import: &Import) -> String {
 }
 
 fn left_out(import: Option<&Import>) -> String {
-    let mut text = "Left out: colors and text styles of the maps, and what plugins saved, such \
-                    as reviews."
-        .to_owned();
+    let mut text = "Left out: what plugins saved, such as reviews.".to_owned();
     let (own, same) = import.map_or((0, 0), |import| {
         (import.self_relations, import.identical_relations)
     });

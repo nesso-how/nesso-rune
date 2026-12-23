@@ -1,4 +1,5 @@
 use super::*;
+use nesso_core::Value;
 use nesso_host::Sources;
 use rune::PointerPress;
 
@@ -604,15 +605,18 @@ fn with_view(code: &str) -> Window {
     let files = Sources::new()
         .with("package.json", package.to_string())
         .with("init.js", code);
-    window.update(move |nesso| {
-        let mut plugins = plugins::none(Rc::default());
-        let Phase::Open(storage) = &mut nesso.phase else {
-            panic!("the scene is open");
-        };
-        plugins.enable(files, storage).unwrap();
-        nesso.plugins = Rc::new(plugins);
-    });
+    window.update(move |nesso| enable(nesso, files));
     window
+}
+
+/// In the place of those that were.
+fn enable(nesso: &mut Nesso, files: Sources) {
+    let mut plugins = plugins::none(Rc::default());
+    let Phase::Open(storage) = &mut nesso.phase else {
+        panic!("the scene is open");
+    };
+    plugins.enable(files, storage).unwrap();
+    nesso.plugins = Rc::new(plugins);
 }
 
 #[test]
@@ -625,6 +629,14 @@ fn a_view_that_fails_leaves_the_rest_working() {
         r#"type: "rects", points: [0, 0, null, 1]"#,
         r#"type: "rects", points: {}"#,
         r#"type: "rects", points: [], color: "text", border: { color: "none" }"#,
+        r##"type: "rects", points: [], color: "#ffd40""##,
+        r##"type: "rects", points: [], color: "#ffd€""##,
+        r##"type: "rects", points: [], color: { on: "#ffd400" }"##,
+        r##"type: "rects", points: [], border: { color: { on: "#ffd400" } }"##,
+        r#"type: "texts", points: [], texts: [], color: { on: "gold" }"#,
+        r#"type: "texts", points: [], texts: [], color: { on: { on: "sand" } }"#,
+        r#"type: "texts", points: [], texts: [], color: {}"#,
+        r#"type: "texts", points: [], texts: [], color: ["sand"]"#,
         r#"type: "rects", points: [], ids: [1]"#,
         r#"type: "rects", points: [], ids: [[]]"#,
         r#"type: "rects", points: [], ids: ["a", ["b", 1]]"#,
@@ -633,6 +645,13 @@ fn a_view_that_fails_leaves_the_rest_working() {
         r#"type: "texts", points: [], color: "text", texts: Array(70_000).fill("a")"#,
     ] {
         assert!(shown(&scene(wrong)), "{wrong}");
+    }
+    for right in [
+        r##"type: "rects", points: [], color: "#FFd400", border: { color: "sand" }"##,
+        r##"type: "texts", points: [], texts: [], color: { on: "#ffd400" }"##,
+        r#"type: "texts", points: [], texts: [], color: { on: "sand" }, bold: true"#,
+    ] {
+        assert!(!shown(&scene(right)), "{right}");
     }
     // Points count as one value.
     assert!(!shown(&scene(
@@ -644,6 +663,31 @@ fn a_view_that_fails_leaves_the_rest_working() {
     assert!(shown(&window));
     window.click("New concept");
     assert_eq!(window.names("concept").len(), 4);
+}
+
+#[test]
+fn a_stored_color_that_is_not_valid_is_drawn_as_none() {
+    let mut window = Window::scene("map");
+    window.update(|nesso| {
+        let maps = include_str!("../../../../../plugins/maps/init.js");
+        // Only Maps can write its records, and it has no command for the color.
+        let code = r#"commands.move = () =>
+            nesso.apply(nesso.list("maps.node").map(({ id }) => ({ update: id, fields: { color: "gold" } })));"#;
+        let files = plugins::bundled().with("init.js", format!("{maps}{code}"));
+        enable(nesso, files);
+    });
+    let membership = &window
+        .document()
+        .list("membership", &Fields::new())
+        .unwrap()[0]
+        .id;
+    let params = json!({ "membership": &**membership, "x": 0, "y": 0 });
+    window.run("maps.move", params);
+    let gold = Fields::from([("color".into(), Value::Text("gold".into()))]);
+    let painted = window.document().list("maps.node", &gold).unwrap();
+    assert_eq!(painted.len(), window.nodes());
+    assert!(!window.shows("Try again", BUTTONS));
+    window.place("Memory");
 }
 
 #[test]

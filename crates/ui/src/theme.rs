@@ -3,10 +3,11 @@
 
 use std::sync::LazyLock;
 
-use rune::{Color, Shadow, TextStyle, theme::for_blend};
+use rune::{Color, Shadow, TextStyle, color::hex, theme::for_blend};
 use rune_kit::{
     ButtonMetrics, CheckboxColors, DialogMetrics, FieldMetrics, IconButtonMetrics, Kit,
     MenuMetrics, PaletteFocus, PaletteSeed, PopupRowMetrics, TooltipAppearance, TooltipStyle,
+    legible,
 };
 
 use crate::icons;
@@ -26,6 +27,32 @@ pub fn tooltips(theme: &Kit) -> rune::HelpLook {
     TooltipStyle::from_kit(theme, TooltipAppearance::Standard)
         .padding(8.0, 4.0)
         .help_look()
+}
+
+/// A color a person can give to something: one of eight presets, which follow the theme, or
+/// `#rrggbb`, the same in both themes.
+pub fn chosen_color(name: &str, dark: bool) -> Option<Color> {
+    let (light, dark_) = match name {
+        "neutral" => (0xffffffff, 0x303134ff),
+        "sand" => (0xf3ead5ff, 0x463e2eff),
+        "peach" => (0xf5e3d5ff, 0x47372eff),
+        "rose" => (0xf5dfe2ff, 0x473339ff),
+        "sage" => (0xe1ecdeff, 0x343e35ff),
+        "mint" => (0xdceee8ff, 0x2f413fff),
+        "sky" => (0xdfeaf5ff, 0x303b4cff),
+        "lavender" => (0xe9e2f3ff, 0x3a364aff),
+        _ if name.len() == 7 => return hex(name),
+        _ => return None,
+    };
+    Some(Color::srgba(if dark { dark_ } else { light }))
+}
+
+/// The text of the light or of the dark theme, whichever is easier to read on this color. Between
+/// the two, where neither is enough, it gets closer to black or white.
+pub fn text_on(color: Color) -> Color {
+    // Under this luminance white has more contrast than black.
+    let text = theme(color.luminance() < 0.179).c.text_base;
+    legible(text, color, 4.5)
 }
 
 fn build(dark: bool) -> Kit {
@@ -130,4 +157,51 @@ fn build(dark: bool) -> Kit {
         ..DialogMetrics::kit(&kit)
     });
     kit
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn contrast(a: Color, b: Color) -> f32 {
+        let (a, b) = (a.luminance(), b.luminance());
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn a_text_is_readable_on_every_color() {
+        let presets = "neutral sand peach rose sage mint sky lavender";
+        for (name, dark) in presets
+            .split(' ')
+            .flat_map(|name| [(name, false), (name, true)])
+        {
+            let text = text_on(chosen_color(name, dark).expect(name));
+            assert_eq!(text, theme(dark).c.text_base, "{name}");
+        }
+        // Every 17th value of each channel, from black to white.
+        for rgb in 0..16_u32.pow(3) {
+            let color = [8, 4, 0].map(|by| format!("{0:x}{0:x}", rgb >> by & 15));
+            let color =
+                chosen_color(&format!("#{}", color.concat()), false).expect("it is a whole code");
+            let found = contrast(text_on(color), color);
+            assert!(found >= 4.5, "{}: {found}", color.hex());
+        }
+    }
+
+    #[test]
+    fn only_a_preset_or_a_whole_code_is_a_chosen_color() {
+        for wrong in [
+            "",
+            "gold",
+            "Sand",
+            "ffd400",
+            "#fd0",
+            "#ffd40g",
+            "#ffd€",
+            "#ffd400ff",
+        ] {
+            assert_eq!(chosen_color(wrong, false), None, "{wrong}");
+        }
+        assert!(chosen_color("#FFd400", false).is_some());
+    }
 }

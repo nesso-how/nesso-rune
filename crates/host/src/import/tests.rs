@@ -133,9 +133,9 @@ const IMPORTED: [&str; 23] = [
     "group name=Biology",
     "maps.curve bend=-0.5 project=Light relation=Leaf/Sun source=Leaf/Light target=Sun/Light",
     "maps.curve bend=0.25 project=Light relation=Sun/Leaf source=Sun/Light target=Leaf/Light",
-    "maps.node membership=Leaf/Light x=300 y=40",
+    "maps.node bold=true membership=Leaf/Light x=300 y=40",
+    "maps.node color=sand membership=Sun/Light x=12.5 y=-3",
     "maps.node membership=Leaf/Plants x=-80 y=0",
-    "maps.node membership=Sun/Light x=12.5 y=-3",
     "maps.node membership=Tree/Plants x=0 y=90",
     "membership concept=Leaf project=Light",
     "membership concept=Leaf project=Plants",
@@ -190,7 +190,7 @@ fn importing_again_adds_copies_but_reuses_relation_types() {
 fn a_place_or_a_bend_that_is_not_valid_is_left_out() {
     let folder = Folder::new();
     // Where it is, a value, and the start of the only record that it leaves out.
-    let (sun, bend) = ("maps.node membership=Sun/Light", "maps.curve bend=-0.5");
+    let (sun, bend) = ("maps.node color=sand", "maps.curve bend=-0.5");
     for (path, value, missing) in [
         ("members/0/position", Json::Null, sun),
         ("members/0/position/x", json!("left"), sun),
@@ -218,6 +218,48 @@ fn a_place_or_a_bend_that_is_not_valid_is_left_out() {
         let mut rest = IMPORTED.to_vec();
         rest.retain(|line| !line.starts_with(missing));
         assert_eq!(describe(storage.document()), rest, "{path} {value}");
+    }
+}
+
+#[test]
+fn a_color_or_a_style_is_kept_only_if_it_is_valid() {
+    let folder = Folder::new();
+    for (name, value, is_valid) in [
+        ("color", json!("lavender"), true),
+        ("color", json!("#FFd400"), true),
+        ("color", json!("gold"), false),
+        ("color", json!("primary"), false),
+        ("color", json!("ffd400"), false),
+        ("color", json!("#fd0"), false),
+        ("color", json!("#ffd40g"), false),
+        ("color", json!("#ffd€"), false),
+        ("color", json!("#ffd400ff"), false),
+        ("color", json!(7), false),
+        ("bold", json!(true), true),
+        ("italic", json!(true), true),
+        ("strikethrough", json!(true), true),
+        ("strikethrough", json!("yes"), false),
+        ("italic", Json::Null, false),
+    ] {
+        let mut backup = backup();
+        let tree = "/records/document/workspace/maps/1/members/1";
+        backup.pointer_mut(tree).unwrap()[name] = value.clone();
+        let import = read_json(&folder, &backup).unwrap();
+        let document = Folder::new();
+        let mut storage = open(&document);
+        storage.import(import, &person()).unwrap();
+        let place = Fields::from([("y".into(), Value::Number(90.0))]);
+        let nodes = storage.document().list("maps.node", &place).unwrap();
+        let expected = match &value {
+            _ if !is_valid => None,
+            Json::String(text) => Some(Value::Text(text.as_str().into())),
+            value => value.as_bool().map(Value::Bool),
+        };
+        assert_eq!(
+            nodes[0].fields.get(name),
+            expected.as_ref(),
+            "{name} {value}"
+        );
     }
 }
 

@@ -8,6 +8,10 @@ const HEIGHT = 44;
 const FONT = { size: 14 };
 const LABEL = { size: 11 };
 const LABEL_WIDTH = 160;
+// The names of the colors that follow the theme; any other is `#rrggbb`.
+const PRESETS = ["neutral", "sand", "peach", "rose", "sage", "mint", "sky", "lavender"];
+// What a concept has on the map.
+const PLACE = ["x", "y", "color", "bold", "italic", "strikethrough"];
 // What isn't a record but reacts to the pointer: the dots of the only record selected, which bend a
 // relation, move its ends, or connect a concept.
 const BEND = "bend";
@@ -26,10 +30,16 @@ let drag;
 
 const ref = (id) => ({ "@id": id });
 const widths = new Map();
-function width(name) {
-  if (!widths.has(name)) widths.set(name, Math.max(100, Math.ceil(nesso.measure(name, FONT)) + 26));
-  return widths.get(name);
+function width(name, bold = false) {
+  const key = `${bold} ${name}`;
+  if (!widths.has(key)) {
+    widths.set(key, Math.max(100, Math.ceil(nesso.measure(name, { ...FONT, bold })) + 26));
+  }
+  return widths.get(key);
 }
+
+// A file edited by hand can hold any text, which would stop the scene.
+const isColor = (color) => PRESETS.includes(color) || /^#[0-9a-f]{6}$/i.test(color);
 
 // What a drag of this concept moves: also the others, if it is one of those selected.
 function dragged(nodes, selected, id) {
@@ -38,12 +48,14 @@ function dragged(nodes, selected, id) {
 
 function read(project, selection = []) {
   const nodes = nesso.list("membership", { project: ref(project) }, ["concept"]).map((membership) => {
-    const [node] = nesso.list("maps.node", { membership: ref(membership.id) }, ["x", "y"]);
+    const [node] = nesso.list("maps.node", { membership: ref(membership.id) }, PLACE);
     const id = membership.fields.concept["@id"];
     const { name } = nesso.get(id, ["name"]).fields;
-    const [x, y] = node ? [node.fields.x, node.fields.y] : (places.get(membership.id) ?? []);
-    const w = width(name || "Untitled");
-    return { id, name, membership: membership.id, node: node?.id, x, y, w, h: HEIGHT };
+    const [left, top] = places.get(membership.id) ?? [];
+    const { x, y, color, ...style } = node?.fields ?? { x: left, y: top };
+    const w = width(name || "Untitled", style.bold);
+    const look = { color: isColor(color) ? color : undefined, style };
+    return { id, name, membership: membership.id, node: node?.id, x, y, w, h: HEIGHT, ...look };
   });
   const relations = connect(project, nodes);
   place(nodes, relations, selection);
@@ -132,23 +144,28 @@ function* around(o, n) {
 const overlap = (a, b) =>
   a.x < b.x + b.w && b.x < a.x + a.w && Math.abs(a.y - b.y) < HEIGHT;
 
-function draw({ id, name, x, y, w }, selected) {
+// A selected one keeps its color inside the border, away from it, so the border shows on any color.
+function draw({ id, name, x, y, w, color, style }, selected) {
   return [
     {
       type: "rects",
       points: [x, y, w, HEIGHT],
       radius: 8,
-      color: "background",
+      color: (!selected && color) || "background",
       border: selected ? { width: 2, color: "primary" } : { width: 1, color: "border" },
       ids: [id],
     },
+    ...(selected && color
+      ? [{ type: "rects", points: [x + 4, y + 4, w - 8, HEIGHT - 8], radius: 4, color }]
+      : []),
     {
       ...FONT,
+      ...style,
       type: "texts",
       points: [x + w / 2, y + HEIGHT / 2],
       texts: [name || "Untitled"],
       width: w,
-      color: name ? "text" : "muted",
+      color: color ? { on: color } : name ? "text" : "muted",
     },
   ];
 }
