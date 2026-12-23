@@ -322,7 +322,7 @@ fn check_version(version: &Json, known: i64) -> Result<(), Error> {
         return Err(Error::new(ErrorCode::NewerFormat, message));
     }
     if version < known {
-        let message = "This backup has an old format; update the previous Nesso, restore the \
+        let message = "This backup has an old format; update your current Nesso, restore the \
                        backup there if its content is no longer in it, and make a new one";
         return Err(Error::new(ErrorCode::OlderFormat, message));
     }
@@ -338,7 +338,7 @@ fn invalid(reason: impl std::fmt::Display) -> Error {
 }
 
 fn unknown_folder() -> Error {
-    let message = "The settings of the previous Nesso don't say where its backups are; choose a \
+    let message = "The settings of your current Nesso don't say where its backups are; choose a \
                    backup file";
     Error::new(ErrorCode::Damaged, message)
 }

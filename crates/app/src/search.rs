@@ -3,6 +3,7 @@
 use crate::{
     details::{self, linked},
     explorer::{group_name, name},
+    import,
     window::Nesso,
 };
 use nesso_core::Record;
@@ -61,6 +62,18 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
         let concepts = ordered(document, "concept");
         groups.push(found("Concepts", &icons::CIRCLE, query, concepts, places));
     }
+    if !adding && !query.is_empty() && score(import::NAME, query) > 0 {
+        let result = SearchResult {
+            id: import::KEY.into(),
+            icon: &icons::DOWNLOAD,
+            name: import::NAME.into(),
+            detail: String::new(),
+        };
+        groups.push(ResultGroup {
+            title: "Commands".into(),
+            results: vec![result],
+        });
+    }
     let (label, focus_return) = if *adding {
         ("Add to project", ADD)
     } else {
@@ -116,7 +129,11 @@ fn score(name: &str, query: &str) -> u8 {
     }
 }
 
-fn choose(nesso: &mut Nesso, id: &str, _: &mut Tx) {
+fn choose(nesso: &mut Nesso, id: &str, tx: &mut Tx) {
+    if id == import::KEY {
+        import::open(nesso, tx);
+        return;
+    }
     if nesso.search.adding {
         let params = json!({ "project": id, "concept": nesso.details.selected });
         nesso.run("project.add-concept", params);

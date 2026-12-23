@@ -1,10 +1,7 @@
 //! What the window says and asks.
 
 use crate::window::{Event, Nesso, NotOpen, Phase, Start};
-use nesso_host::{
-    Error,
-    storage::{Backup, Recovery},
-};
+use nesso_host::{Error, storage::Recovery};
 use nesso_ui::Theme;
 use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::checkbox::Checkbox;
@@ -195,7 +192,7 @@ pub fn not_open(theme: &'static Theme, (error, recovery): &NotOpen) -> El {
             .on_press(|_: &mut Nesso, tx: &mut Tx| tx.request_quit());
         return empty_state(theme, title, &error.message, Some(quit.build(theme)));
     };
-    let date = backup.as_ref().map(date);
+    let date = backup.as_ref().map(|backup| date(backup.date));
     let backups = match &date {
         Some(date) => format!(
             "The latest backup that can be read is from {date}. Restoring it loses what you \
@@ -225,8 +222,8 @@ pub fn not_open(theme: &'static Theme, (error, recovery): &NotOpen) -> El {
 }
 
 /// When a backup was made, on the person's clock.
-fn date(backup: &Backup) -> String {
-    let at = LocalTime::at(backup.date);
+pub fn date(at: i64) -> String {
+    let at = LocalTime::at(at);
     let month = &DateLocaleData::default().months[at.month as usize - 1];
     let (day, year, hour, minute) = (at.day, at.year, at.hour, at.minute);
     format!("{day} {month} {year}, {hour:02}:{minute:02}")

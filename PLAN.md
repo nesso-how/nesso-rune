@@ -73,7 +73,7 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 **Projects**
 
 - Whether a project is pinned is data, so it syncs.
-- The import will also bring positions, colors, and curves, in the same step. Its command, for the CLI and agents, comes with the CLI, on top of the same two functions the window uses.
+- The import will also bring positions, colors, and curves, in the same step. Its command, for the CLI and agents, comes with the CLI, on top of the same two functions the window uses. The dialog then stops listing them as left out.
 
 **Relation types**
 
@@ -228,8 +228,8 @@ Today it is one concept or one relation; still to build:
 
 **First launch**
 
-- With no data, the window offers import from the current Nesso next to "New project". The navbar appears once there is something to show.
-- **Import:** Nesso finds the latest backup by itself and shows its date and contents before importing; another file can be chosen. The dialog says that the current Nesso stays as it is, that later changes there won't arrive, that importing again adds a second copy, and what is left out. Then the graph opens, with a notification to undo the whole import. Once there is data, the import is still found by typing "import" in the search, the only command listed there for now.
+- The navbar appears once there is something to show.
+- After an import, the graph opens.
 - **No guided introduction:** one short hint appears on the map when it helps. The one for the first concept is there; still to build is how to connect two once they exist. The current Nesso has a four-step introduction with an example graph; hints are less to build and leave no example to delete.
 
 ### Components

@@ -1,10 +1,11 @@
 //! The window in states worth a look, on made-up documents in temporary folders.
 
 use crate::details;
+use crate::import::Phase as ImportPhase;
 use crate::messages::Question;
 use crate::search;
 use crate::window::{Nesso, Phase, Start, load};
-use nesso_host::{Error, ErrorCode, ordered, storage::Storage};
+use nesso_host::{Error, ErrorCode, import::read, ordered, storage::Storage};
 use rune::{PointerPress, TextEdit};
 use serde_json::{Value as Json, json};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -76,6 +77,30 @@ pub const SCENES: &[(&str, Scene)] = &[
         n.sidebar.set_width(200.0);
         n.details.pane.set_width(200.0);
         search::add_to_project(n);
+    }),
+    ("import", |n| {
+        let folder = empty(n);
+        // The dialog itself reads it on another thread.
+        let import = read(&backup(&folder)).expect("the backup is valid");
+        n.import.phase = ImportPhase::Ready { file: None, import };
+    }),
+    ("import-failed", |n| {
+        let folder = empty(n);
+        let file = backup(&folder);
+        fs::write(&file, "{}").expect("the backup can be replaced");
+        let error = read(&file).expect_err("it isn't a backup any more");
+        n.import.phase = ImportPhase::Failed(error.message);
+    }),
+    ("search-import", |n| {
+        sample(n);
+        search::open(n);
+        *n.search.list.search_mut() = TextEdit::new("import");
+    }),
+    ("imported", |n| {
+        sample(n);
+        details::go(n, None, None);
+        let shown = "Imported 2 projects and 3 concepts".into();
+        n.import.toast = Some((shown, f64::INFINITY));
     }),
     ("concept-alone", |n| {
         sample(n);
@@ -228,6 +253,37 @@ impl Drop for Nesso {
     }
 }
 
+/// Leaves one of the previous Nesso where the window looks for it. Returns its file.
+pub fn backup(folder: &Path) -> PathBuf {
+    let id = |name: &str| json!({ "@id": name });
+    let concept = |name: &str, relations: Json| json!({ "@id": name, "rdfs:label": name, "causes": relations });
+    let map = |name: &str, concepts: &[&str]| {
+        let members = concepts.iter().map(|name| json!({ "id": name }));
+        json!({ "id": name, "name": name, "members": members.collect::<Vec<_>>() })
+    };
+    let backup = json!({
+        "format": "nesso-backup", "version": 2, "createdAt": "2026-12-22T09:15:00Z",
+        "records": { "document": {
+            "version": 13,
+            "graph": { "schemaVersion": 4, "@graph": [
+                { "@id": "causes", "@type": "rdf:Property", "rdfs:label": "causes" },
+                concept("Light", json!([id("Sugar"), id("Light")])),
+                concept("Sugar", json!([id("Growth")])),
+                concept("Growth", json!([])),
+            ] },
+            "workspace": { "mapGroups": [], "pinnedMapIds": [], "maps": [
+                map("Photosynthesis", &["Light", "Sugar"]),
+                map("Plants", &["Sugar", "Growth"]),
+            ] },
+        } },
+    });
+    let backups = folder.join("previous/backups");
+    let file = backups.join("nesso-auto-2026-12-22T09-15-00-000Z-a.json");
+    fs::create_dir_all(backups).expect("the scene can make folders");
+    fs::write(&file, backup.to_string()).expect("the scene can write a backup");
+    file
+}
+
 /// Returns its folder.
 fn empty(nesso: &mut Nesso) -> PathBuf {
     static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -236,6 +292,7 @@ fn empty(nesso: &mut Nesso) -> PathBuf {
     // One that was killed with the same process id left its folder.
     fs::remove_dir_all(&folder).ok();
     nesso.scene = Some(folder.clone());
+    nesso.import.previous = Some(folder.join("previous"));
     let storage = Storage::open(&folder, || 0, |_| {}).expect("a new folder opens");
     nesso.phase = Phase::Open(Box::new(storage));
     nesso.start();
