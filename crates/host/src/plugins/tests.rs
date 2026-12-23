@@ -193,13 +193,13 @@ fn everything_a_command_does_is_one_step() {
         r#"const { id } = nesso.run("project.create", { name: "Biology" });
         if (!nesso.get(id)) throw new Error("it must see its own changes");
         const project = crypto.randomUUID();
-        nesso.apply([
-          { create: "project", id: project, fields: { name: "", note: "Draft" } },
-          { update: project, fields: { name: "Cells", note: null } },
-        ]);
         const concept = "a0000000-0000-4000-8000-000000000000";
         nesso.apply([
+          { create: "project", id: project, fields: { name: "", note: "Draft" } },
           { create: "tally.count", fields: { concept: ref(concept), times: 1 } },
+        ]);
+        nesso.apply([
+          { update: project, fields: { name: "Cells", note: null } },
           { update: `tally.count:${concept}`, fields: { last: 5 } },
         ]);
         nesso.apply([{ delete: id }]);
@@ -262,9 +262,10 @@ fn a_command_that_fails_changes_nothing() {
             "An operation is",
         ),
         (
-            r#"nesso.apply([{ update: "x", fields: {} }])"#,
+            r#"const id = crypto.randomUUID();
+            nesso.apply([{ create: "project", id, fields: { name: "" } }, { update: id, fields: {} }])"#,
             "not-found",
-            "no record",
+            "if this apply creates it",
         ),
         (
             r#"nesso.apply([{ create: "project" }])"#,
