@@ -1,0 +1,74 @@
+//! What the window remembers from one launch to the next, in `window.json`. It is never worth an
+//! error: whatever can't be read keeps its default.
+
+use crate::window::Nesso;
+use rune::{Tx, WindowPlacement};
+use serde_json::{Value as Json, json};
+use std::{fs, io, path::Path};
+
+const FILE: &str = "window.json";
+
+pub fn read(folder: &Path) -> Json {
+    let text = fs::read(folder.join(FILE)).unwrap_or_default();
+    serde_json::from_slice(&text).unwrap_or_default()
+}
+
+/// Whoever has the document open writes it, so two windows never do it at once.
+pub fn write(folder: &Path, window: &Json) -> io::Result<()> {
+    // Under another name first, so stopping halfway leaves the last one whole.
+    let part = folder.join("window.json.part");
+    fs::write(&part, format!("{window:#}\n"))?;
+    fs::rename(part, folder.join(FILE))
+}
+
+pub fn collect(nesso: &Nesso) -> Json {
+    let place = nesso.place.map(|place| {
+        json!({
+            "position": place.position,
+            "size": place.content_size,
+            "scale": place.scale,
+        })
+    });
+    json!({
+        "project": nesso.explorer.open,
+        "explorer": nesso.sidebar.width(),
+        "details": nesso.details.pane.width(),
+        "window": place,
+    })
+}
+
+/// Before the document opens, which then closes the project if it isn't there any more.
+pub fn apply(nesso: &mut Nesso, window: &Json) {
+    nesso.explorer.open = window["project"].as_str().map(str::to_owned);
+    nesso.place = place(window);
+    let panes = [
+        (&mut nesso.sidebar, "explorer"),
+        (&mut nesso.details.pane, "details"),
+    ];
+    for (pane, name) in panes {
+        if let Some(width) = window[name].as_f64() {
+            pane.set_width(width as f32);
+        }
+    }
+}
+
+/// In pixels, as Rune reports it. Rune drops the position if no screen shows it any more.
+pub fn place(window: &Json) -> Option<WindowPlacement> {
+    let window = &window["window"];
+    let pair = |name: &str| Some((window[name][0].as_i64()?, window[name][1].as_i64()?));
+    let ((x, y), (width, height)) = (pair("position")?, pair("size")?);
+    Some(WindowPlacement {
+        position: (x.try_into().ok()?, y.try_into().ok()?),
+        content_size: (width.try_into().ok()?, height.try_into().ok()?),
+        scale: window["scale"].as_f64()?,
+        ..Default::default()
+    })
+}
+
+pub fn on_placement(nesso: &mut Nesso, place: WindowPlacement, _: &mut Tx) -> bool {
+    // Full screen is as big as the screen, which isn't the size to go back to.
+    if !place.full_screen && !place.minimized {
+        nesso.place = Some(place);
+    }
+    false
+}

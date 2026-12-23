@@ -310,6 +310,10 @@ fn set_name(nesso: &mut Nesso, row: &str, name: &str) {
 
 /// Keeps the name being written, as leaving its field does.
 pub fn finish_rename(nesso: &mut Nesso) {
+    if let Some(name) = nesso.explorer.rows.editor_mut() {
+        // An accent or a word still being composed isn't in the text yet.
+        name.finish_composition();
+    }
     if let Some((row, name)) = nesso.explorer.rows.take_edit() {
         set_name(nesso, &row, &name);
     }

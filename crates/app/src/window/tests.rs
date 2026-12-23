@@ -12,6 +12,7 @@ use std::{
 mod connections;
 mod note;
 mod recovery;
+mod remembered;
 mod search;
 
 struct Window {
@@ -372,7 +373,7 @@ fn closing_waits_for_the_disk() {
     for (field, reason, expected) in cases {
         let folder = Folder::new(&format!("closing-{field}-{}", reason.is_session_end()));
         let mut window = Window::new();
-        window.ui.state.open(Ok(folder.0.clone()));
+        window.ui.state.open(Ok(folder.0.clone()), &Json::Null);
         window.wait(|nesso| matches!(nesso.phase, Phase::Open(_)));
         window.frame();
         window.click("New project");
@@ -380,11 +381,7 @@ fn closing_waits_for_the_disk() {
             window.click_on("multiline-text-input", "Note");
         }
         window.write("Biolog");
-        if field == "note" {
-            window.compose("y");
-        } else {
-            window.write("y");
-        }
+        window.compose("y");
         assert!(window.ui.request_quit(reason) == expected);
         // Until it is closed nobody else can open it.
         let start = Instant::now();

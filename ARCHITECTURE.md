@@ -226,6 +226,7 @@ backups/nesso-2026-12-22T091500Z.db           one a day, UTC
 backups/nesso.part                            a copy in progress, never taken for a backup
 nesso-unreadable-2026-12-22T101500Z.db        set aside, with the files SQLite keeps next to it
 nesso-unreadable-2026-12-22T101500Z-backups/  set aside by starting from empty
+window.json                                   what the window remembers
 ```
 
 The format version is SQLite's `user_version`, now 1. It also goes up when one of Nesso's record types is added or changes, because an older Nesso couldn't read it. So a document from a newer Nesso is recognized before reading it, instead of looking damaged. Adding `order` left it at 1, because no version of the app was out yet and the field is optional. Two tables:
@@ -304,6 +305,7 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 - **When saving fails**, a notice stays until everything is saved, with the reason and "Retry". A failed backup has its own.
 - **Closing** first saves the text being written, then waits for the disk. If something can't be saved, the document stays open and the window asks whether to close anyway. While it is still opening there is nothing to lose, so it quits at once. When the system is logging out or shutting down the window blocks until it is saved, because asking to wait would cancel the logout.
 - **When the document doesn't open**, the window says why. If it is damaged or missing, "Restore" puts back the latest backup that can be read, whose date is shown on the person's clock. It is never automatic, because it loses what changed after that backup. "Start from empty" is for who has no backup, or doesn't want it; it asks first if there is a backup that can be read. If either fails, the document is opened again as it is now, so the window offers what can still be done. In the other cases, such as a document open elsewhere or from a newer Nesso, the person can only quit.
+- **The window remembers** the open project, the widths of the panels, and its own position and size in `window.json`, written on closing, while the document is still locked, so two windows never write it at once. What can't be read there keeps its default, without an error: nothing in it is worth one. It is read before the window exists, because the window needs its place to open there. If no screen shows that place any more, Rune keeps only the size. Full screen isn't remembered: the window goes back to the size it had before. On Wayland, Rune reports neither position nor size.
 - **Undo and redo** get only the keys that the focused control didn't take, so a text field keeps its own undo.
 
 **Title bar.** The headers of the Explorer and of the center take its place, as tall as it is, so the content reaches the top. Rune says how much of the row the system's buttons take: nothing in full screen, or where Linux keeps its own title bar. Notices are in the center, below its header, so they never cover those buttons.
@@ -330,4 +332,4 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 | The app takes controls only from `crates/ui` | the compiler: the app doesn't declare `rune-kit` |
 | Colors come only from the theme, and the app doesn't build its own controls | `clippy.toml` in `crates/app` forbids building colors, making a box clickable, and styling its hover and press |
 
-**Scenes and tests.** Each scene brings its own made-up document in a temporary folder, so `--scene` never opens the real one: `cargo run -p nesso-app -- --scene explorer`. The tests press keys and click in the same scenes, without a window.
+**Scenes and tests.** Each scene brings its own made-up document in a temporary folder, so `--scene` never opens the real one, nor touches `window.json`: `cargo run -p nesso-app -- --scene explorer`. The tests press keys and click in the same scenes, without a window.
