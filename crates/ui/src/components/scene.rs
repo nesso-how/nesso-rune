@@ -54,6 +54,7 @@ pub enum Layer {
     },
 }
 
+#[derive(Default)]
 pub struct Targets {
     pub ids: Vec<String>,
     /// Otherwise a drag that starts there moves the plane.

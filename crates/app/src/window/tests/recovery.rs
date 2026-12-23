@@ -7,10 +7,6 @@ fn recovery(nesso: &Nesso) -> Option<&Recovery> {
     }
 }
 
-fn shown(window: &Window, button: &str) -> bool {
-    middle(&window.ui.accessibility_json(), button).is_some()
-}
-
 #[test]
 fn a_backup_is_restored_even_after_another_one_failed() {
     let mut window = Window::scene("damaged");
@@ -48,7 +44,7 @@ fn starting_from_empty_asks_only_if_there_is_a_backup() {
     assert!(window.ui.state.explorer.empty);
 
     let mut window = Window::scene("damaged-without-backups");
-    assert!(!shown(&window, "Restore"));
+    assert!(!window.shows("Restore", BUTTONS));
     window.click("Start from empty");
     window.wait_open();
 }
@@ -61,8 +57,8 @@ fn a_document_open_elsewhere_is_not_replaced() {
     window.ui.state.open(Ok(folder.0.clone()), &Json::Null);
     window.wait(|nesso| matches!(nesso.phase, Phase::NotOpen(_)));
     window.frame();
-    assert!(shown(&window, "Quit"));
-    assert!(!shown(&window, "Restore") && !shown(&window, "Start from empty"));
+    assert!(window.shows("Quit", BUTTONS));
+    assert!(!window.shows("Restore", BUTTONS) && !window.shows("Start from empty", BUTTONS));
     // Also if the other window opened it after this one offered to replace it.
     for start in [Start::Empty, Start::Backup(PathBuf::new())] {
         let (error, recovery) = load(&folder.0, start, |_| {}).err().unwrap();

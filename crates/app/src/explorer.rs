@@ -257,13 +257,6 @@ fn new_project(nesso: &mut Nesso, tx: &mut Tx) {
     }
 }
 
-fn update(nesso: &mut Nesso, row: &str, field: &str, value: impl Into<serde_json::Value>) {
-    if let Some(record) = nesso.explorer.record(row).cloned() {
-        let command = format!("{}.update", record.type_name);
-        nesso.run(&command, json!({ "id": &*record.id, field: value.into() }));
-    }
-}
-
 /// Puts it before another, or last. `group` is for projects only.
 fn move_to(nesso: &mut Nesso, row: &str, group: Option<&str>, before: Option<&str>) {
     let Some(record) = nesso.explorer.record(row) else {
@@ -483,15 +476,15 @@ fn menu(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
     let project = explorer.rows.get(row).and_then(|row| row.record("project"));
     if let Some(project) = project {
         let group = project.reference("group").map(|id| &**id);
-        let pin = !pinned(project);
+        let (id, pin) = (project.id.to_string(), !pinned(project));
         let (icon, label) = if pin {
             (&icons::PIN, "Pin")
         } else {
             (&icons::PIN_OFF, "Unpin")
         };
         menu = menu
-            .item(item(row, icon, label, move |nesso, row, _| {
-                update(nesso, row, "pinned", pin);
+            .item(item(row, icon, label, move |nesso, _, _| {
+                nesso.run("project.update", json!({ "id": id, "pinned": pin }));
             }))
             .item(
                 MenuItem::new("Move to group")

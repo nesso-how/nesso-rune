@@ -150,7 +150,11 @@ impl Storage {
         self.write(changes);
     }
 
-    pub fn declare(&mut self, name: Name, declared: RecordType) -> Result<(), nesso_core::Error> {
+    pub(crate) fn declare(
+        &mut self,
+        name: Name,
+        declared: RecordType,
+    ) -> Result<(), nesso_core::Error> {
         let known = self.document.record_type(&name).ok() == Some(&declared);
         self.document_mut()
             .declare(name.clone(), declared.clone())?;

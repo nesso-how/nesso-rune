@@ -108,13 +108,7 @@ function share(relations) {
 
 // Gives the ends on one side of a box some space, in the order of what they go to.
 function spread(ends) {
-  const sides = new Map();
-  for (const end of ends) {
-    const key = end.box.id + end.side.key;
-    const side = sides.get(key);
-    if (side) side.push(end);
-    else sides.set(key, [end]);
-  }
+  const sides = Map.groupBy(ends, (end) => end.box.id + end.side.key);
   for (const ends of sides.values()) {
     const { box, side } = ends[0];
     const last = ends.length - 1;
@@ -177,17 +171,14 @@ function route(relations) {
   for (const { side, length, label, reaches, root, leaves } of shared) {
     const [x, y] = root.point;
     const fork = [x + side.x * length, y + side.y * length];
-    const back = OPPOSITE.get(side);
-    const points = reaches
-      ? curve(fork, back, root.point, side)
-      : curve(root.point, side, fork, back);
+    const line = (from, side1, to, side2) =>
+      reaches ? curve(to, side2, from, side1) : curve(from, side1, to, side2);
+    const points = line(root.point, side, fork, OPPOSITE.get(side));
     lines.push({ points, tip: reaches, label, middle: middle(points) });
     // Otherwise the branches would leave as one line.
     const fan = Math.min(40, 120 / (leaves.length - 1));
     leaves.forEach(({ id, side: leafSide, point }, i) => {
-      const points = reaches
-        ? curve(point, leafSide, fork, side)
-        : curve(fork, side, point, leafSide);
+      const points = line(fork, side, point, leafSide);
       points[(reaches ? 4 : 2) + (side.vertical ? 1 : 0)] += (i - (leaves.length - 1) / 2) * fan;
       lines.push({ id, points, tip: !reaches });
     });

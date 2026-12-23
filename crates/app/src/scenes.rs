@@ -69,12 +69,7 @@ pub const SCENES: &[(&str, Scene)] = &[
     }),
     ("graph-selected", |n| {
         graph(n, 60);
-        let concepts = &n.details.concepts;
-        let hub = concepts
-            .iter()
-            .find(|it| it.text("name") == Some("Memory 0"));
-        let hub = hub.map(|concept| concept.id.to_string());
-        details::select(n, hub);
+        select(n, "Memory 0");
     }),
     ("delete-concept", |n| {
         concept(n);
@@ -185,10 +180,14 @@ pub const SCENES: &[(&str, Scene)] = &[
 /// Selects a concept that is also in another project.
 fn concept(nesso: &mut Nesso) {
     sample(nesso);
+    select(nesso, "Forgetting curve");
+}
+
+fn select(nesso: &mut Nesso, name: &str) {
     let mut concepts = nesso.details.concepts.iter();
-    let curve = concepts.find(|concept| concept.text("name") == Some("Forgetting curve"));
-    let curve = curve.map(|concept| concept.id.to_string());
-    details::select(nesso, curve);
+    let concept = concepts.find(|concept| concept.text("name") == Some(name));
+    let concept = concept.map(|concept| concept.id.to_string());
+    details::select(nesso, concept);
 }
 
 /// Connects that concept to others, one of them outside the project. Returns the first relation,
@@ -201,13 +200,9 @@ fn connected(nesso: &mut Nesso) -> String {
     let methods = &*nesso.details.projects[1].id;
     let shared = json!({ "project": methods, "concept": spaced });
     nesso.run("project.add-concept", shared);
-    let mut connect = |source: &str, target: &str, kind: &str| {
-        let ends = json!({ "source": source, "target": target, "type": kind });
-        create(nesso, "relation", ends)
-    };
-    connect(&curve, &working, "");
-    connect(&curve, &outside, "is measured with");
-    connect(&spaced, &curve, "slows down")
+    connect(nesso, &curve, &working, "");
+    connect(nesso, &curve, &outside, "is measured with");
+    connect(nesso, &spaced, &curve, "slows down")
 }
 
 fn relation(nesso: &mut Nesso) {
@@ -237,20 +232,16 @@ fn map(nesso: &mut Nesso) {
     let habits = [("Sleep", 160), ("Exercise", 250)].map(|(name, y)| concept(name, -280, y));
     let attention = concept("Attention", 0, 205);
     let load = concept("Cognitive load", 260, 205);
-    let mut connect = |source: &str, target: &str, kind: &str| {
-        let ends = json!({ "source": source, "target": target, "type": kind });
-        create(nesso, "relation", ends)
-    };
     for kind in &kinds {
-        connect(&memory, kind, "includes");
+        connect(nesso, &memory, kind, "includes");
     }
     for habit in &habits {
-        connect(habit, &attention, "improves");
+        connect(nesso, habit, &attention, "improves");
     }
-    connect(&attention, &load, "limits");
-    connect(&load, &attention, "tires");
-    connect(&attention, &memory, "");
-    let bent = connect(&habits[0], &memory, "strengthens");
+    connect(nesso, &attention, &load, "limits");
+    connect(nesso, &load, &attention, "tires");
+    connect(nesso, &attention, &memory, "");
+    let bent = connect(nesso, &habits[0], &memory, "strengthens");
     nesso.run(
         "maps.bend",
         json!({ "project": project, "relation": bent, "bend": -0.25 }),
@@ -277,8 +268,7 @@ fn graph(nesso: &mut Nesso, count: usize) {
         let near = i / 4 + i % 3 * count / 40;
         let [source, target] = [&concepts[i], &concepts[near.min(i - 1)]];
         let kind = ["causes", "is part of", ""][i % 3];
-        let relation = json!({ "source": source, "target": target, "type": kind });
-        create("relation", relation);
+        connect(nesso, source, target, kind);
     }
     for concept in concepts.iter().step_by(15) {
         let shared = json!({ "project": projects[2], "concept": concept });
@@ -290,6 +280,12 @@ fn graph(nesso: &mut Nesso, count: usize) {
 fn create(nesso: &mut Nesso, what: &str, fields: Json) -> String {
     let answer = nesso.run(&format!("{what}.create"), fields);
     id(&answer.expect("the sample is valid"))
+}
+
+/// Returns the relation.
+fn connect(nesso: &mut Nesso, source: &str, target: &str, kind: &str) -> String {
+    let ends = json!({ "source": source, "target": target, "type": kind });
+    create(nesso, "relation", ends)
 }
 
 fn id(answer: &Json) -> String {
