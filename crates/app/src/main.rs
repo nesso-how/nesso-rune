@@ -30,6 +30,7 @@ fn app() -> App<Nesso> {
         .standard_menus()
         .on_placement(remembered::on_placement)
         .on_quit_request_with_reason(Nesso::quit)
+        .on_quit(|nesso, _| scenes::clean_up(nesso))
 }
 
 fn main() {

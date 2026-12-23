@@ -61,34 +61,27 @@ impl Details {
 
     pub fn show(&mut self, document: &Document, open: Option<&str>) {
         self.concepts = linked(document, "project", open, "concept");
-        let concepts = &self.concepts;
         // A relation is where both its concepts are.
-        let ends = |id: &str| match document.get(id) {
-            Some(record) if *record.type_name == *"relation" => {
-                let ends = ["source", "target"].map(|end| record.reference(end));
-                ends.into_iter()
-                    .flatten()
-                    .map(|id| id.to_string())
-                    .collect()
-            }
-            _ => vec![id.to_owned()],
+        let ends = |record: &Record| match (record.reference("source"), record.reference("target"))
+        {
+            (Some(source), Some(target)) => vec![source.clone(), target.clone()],
+            _ => vec![record.id.clone()],
         };
-        let here = |id: &String| concepts.iter().any(|concept| *concept.id == **id);
-        self.selected.take_if(|id| match open {
-            Some(_) => !ends(id).iter().all(here),
-            None => document
-                .get(id)
-                .is_none_or(|record| *record.type_name != *"concept"),
+        let here = |id: &Id| self.concepts.iter().any(|concept| concept.id == *id);
+        let selected = self.selected.as_ref().and_then(|id| document.get(id));
+        let selected = selected.filter(|record| match open {
+            Some(_) => ends(record).iter().all(here),
+            None => *record.type_name == *"concept",
         });
-        let selected = self.selected.as_deref();
-        let projects = selected.map(ends).unwrap_or_default().into_iter();
-        let projects = projects.map(|id| linked(document, "concept", Some(&id), "project"));
-        let both = projects.reduce(|mut all, others| {
-            all.retain(|project| others.contains(project));
-            all
-        });
-        self.projects = both.unwrap_or_default();
-        let subject = selected.or(open).and_then(|id| document.get(id)).cloned();
+        self.selected = selected.map(|record| record.id.to_string());
+        let ends = selected.map_or(Vec::new(), |record| ends(record));
+        let projects = ends.iter();
+        let mut projects = projects.map(|id| linked(document, "concept", Some(id), "project"));
+        self.projects = projects.next().unwrap_or_default();
+        for others in projects {
+            self.projects.retain(|project| others.contains(project));
+        }
+        let subject = selected.or_else(|| document.get(open?)).cloned();
         let id = |record: &Option<Arc<Record>>| record.as_ref().map(|record| record.id.clone());
         let same = id(&self.subject) == id(&subject);
         self.subject = subject;
@@ -172,6 +165,11 @@ pub fn go(nesso: &mut Nesso, project: Option<String>, concept: Option<String>) {
     }
 }
 
+/// Selects a concept or a relation of the open project, or nothing.
+pub fn select(nesso: &mut Nesso, record: Option<String>) {
+    go(nesso, nesso.explorer.open.clone(), record);
+}
+
 fn relation(nesso: &Nesso) -> Option<&Record> {
     let subject = nesso.details.subject.as_deref();
     subject.filter(|record| *record.type_name == *"relation")
@@ -190,7 +188,7 @@ fn remove(nesso: &mut Nesso, delete_orphans: bool) {
 pub fn on_key(nesso: &mut Nesso, key: &Key) -> bool {
     let ours = nesso.details.selected.is_some();
     match key {
-        Key::Escape if ours => go(nesso, nesso.explorer.open.clone(), None),
+        Key::Escape if ours => select(nesso, None),
         Key::Delete | Key::Backspace if relation(nesso).is_some() => delete(nesso),
         Key::Delete | Key::Backspace if ours && nesso.explorer.open.is_some() => {
             remove(nesso, true)
@@ -222,11 +220,10 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<E
     let details = &nesso.details;
     let subject = details.subject.as_ref()?;
     let (heading, more) = if details.selected.is_some() {
-        let to_project = |nesso: &mut Nesso| go(nesso, nesso.explorer.open.clone(), None);
         let project = crate::explorer::title(nesso);
         let more = menu(nesso, theme, overlays);
         let heading = match nesso.explorer.open {
-            Some(_) => back(theme, project, to_project),
+            Some(_) => back(theme, project, |nesso: &mut Nesso| select(nesso, None)),
             None => title(theme, "Concept"),
         };
         (heading, Some(more))
@@ -237,10 +234,8 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<E
         Some(relation) => connections::relation(nesso, theme, relation, overlays).into(),
         None => texts(details, theme),
     };
+    sections.extend(connections::view(nesso, theme));
     if details.selected.is_some() {
-        if relation(nesso).is_none() {
-            sections.extend(connections::view(nesso, theme));
-        }
         sections.push(projects(nesso, theme));
     }
     let content = col()
@@ -251,9 +246,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<E
         .min_h(0.0)
         .padding(20.0)
         .gap(24.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
+        .scroll(ScrollSpec::default())
         .children(sections)
         .scroll_bar(theme);
     let panel = col()
@@ -358,10 +351,7 @@ fn menu(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
         .on_close(|nesso: &mut Nesso| nesso.details.menu = None)
         .build_overlay(theme, overlays);
     let open = |nesso: &mut Nesso, tx: &mut Tx| {
-        nesso.details.menu = tx.press_point().map(|at| PointerPress {
-            x: at.window_x,
-            y: at.window_y,
-        });
+        nesso.details.menu = tx.press_point().map(|at| at.window());
     };
     let button = icon_button(&icons::ELLIPSIS, "More").on_press(open);
     button.build(theme).key(MENU)

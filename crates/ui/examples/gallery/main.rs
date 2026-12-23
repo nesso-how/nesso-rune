@@ -130,8 +130,7 @@ const SCENES: &[(&str, Open)] = &[
     ("notice", |g| g.show(messages::problem)),
     ("empty-state", |g| g.show(messages::empty)),
     ("split-view", |g| g.show(right_panel::view)),
-    ("right-panel", |g| g.show(right_panel::view)),
-    ("right-panel-narrow", |g| {
+    ("split-view-narrow", |g| {
         g.show(right_panel::view);
         g.right.pane.set_width(200.0);
     }),
@@ -319,9 +318,7 @@ fn view(g: &Gallery, cx: &mut Cx<Gallery>) -> El {
             .pb(12.0)
             .gap(2.0)
             .fill(theme.c.bg_deep)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
+            .scroll(ScrollSpec::default())
             .child(switch)
             .children(scenes)
     });

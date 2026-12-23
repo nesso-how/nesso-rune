@@ -4,19 +4,13 @@ use crate::remembered::{on_placement, place, read, write};
 fn open(folder: &Folder) -> Window {
     let mut window = Window::new();
     window.ui.state.open(Ok(folder.0.clone()), &read(&folder.0));
-    window.wait(|nesso| matches!(nesso.phase, Phase::Open(_)));
-    window.frame();
+    window.wait_open();
     window
 }
 
 fn widths(window: &Window) -> (f32, f32) {
     let nesso = &window.ui.state;
     (nesso.sidebar.width(), nesso.details.pane.width())
-}
-
-/// At once, as on a logout.
-fn quit(window: &mut Window) {
-    assert!(window.ui.request_quit(QuitReason::SessionEnd) == QuitResponse::Quit);
 }
 
 #[test]
@@ -46,7 +40,7 @@ fn the_window_reopens_as_it_was() {
     window.frame();
     let project = window.ui.state.explorer.open.clone();
     assert!(project.is_some());
-    quit(&mut window);
+    window.quit();
 
     assert_eq!(place(&read(&folder.0)), Some(normal));
     let mut window = open(&folder);
@@ -59,7 +53,7 @@ fn the_window_reopens_as_it_was() {
     window.update(move |nesso| {
         nesso.run("project.delete", json!({ "id": id }));
     });
-    quit(&mut window);
+    window.quit();
     let mut remembered = read(&folder.0);
     assert_eq!(remembered["project"], Json::Null);
     remembered["project"] = json!(project);
@@ -87,6 +81,6 @@ fn what_cannot_be_read_keeps_its_default() {
         let mut window = open(&folder);
         assert_eq!(widths(&window), expected, "{text}");
         assert!(window.ui.state.place.is_none(), "{text}");
-        quit(&mut window);
+        window.quit();
     }
 }

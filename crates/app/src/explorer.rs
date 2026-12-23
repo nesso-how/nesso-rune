@@ -1,11 +1,6 @@
 //! The groups and projects on the left, and what a person can do to them.
 
-use crate::{
-    details,
-    messages::Question,
-    search,
-    window::{Nesso, Phase},
-};
+use crate::{details, messages::Question, search, window::Nesso};
 use nesso_core::{Document, Record, Value};
 use nesso_host::{ordered, orphans};
 use nesso_ui::components::button::{Button, ButtonVariant};
@@ -74,7 +69,7 @@ impl Row {
 
     fn record(&self, type_name: &str) -> Option<&Record> {
         let record = self.record.as_deref();
-        record.filter(|record| &*record.type_name == type_name)
+        record.filter(|record| *record.type_name == *type_name)
     }
 }
 
@@ -108,9 +103,8 @@ impl Explorer {
             if !self.rows.contains(PINNED) {
                 self.rows.insert_branch(None, PINNED, Row::text("Pinned"));
             }
-            let group = record.reference("group").and_then(|id| document.get(id));
             let row = Row {
-                detail: group.map_or(String::new(), |group| Row::of(group).label),
+                detail: group_name(document, record).into(),
                 ..Row::of(record)
             };
             let id = format!("{PINNED_ROW}{}", record.id);
@@ -119,20 +113,17 @@ impl Explorer {
         for group in &groups {
             self.rows.insert_branch(None, &*group.id, Row::of(group));
         }
+        // A project being dragged can leave its group even if no other is without one.
+        let dragged = self.drag.as_ref().and_then(|(id, _)| document.get(id));
+        if dragged.is_some_and(|record| *record.type_name == *"project")
+            || projects.iter().any(|it| it.reference("group").is_none())
+        {
+            let title = Row::text("Projects");
+            self.rows.insert_branch(None, UNGROUPED, title);
+        }
         for record in &projects {
             let group = record.reference("group").map_or(UNGROUPED, |id| id);
-            if !self.rows.contains(group) {
-                self.rows.insert_branch(None, group, Row::text("Projects"));
-            }
             self.rows.insert(Some(group), &*record.id, Row::of(record));
-        }
-        let dragged = self.drag.as_ref().and_then(|(id, _)| document.get(id));
-        if dragged.is_some_and(|record| &*record.type_name == "project")
-            && !self.rows.contains(UNGROUPED)
-        {
-            // To take it out of its group.
-            self.rows
-                .insert_branch(None, UNGROUPED, Row::text("Projects"));
         }
         let roots = self.rows.children(None).map(str::to_owned);
         for id in roots.collect::<Vec<_>>() {
@@ -237,6 +228,12 @@ pub fn name(record: &Record) -> &str {
     }
 }
 
+/// The name of the group a project is in, if any.
+pub fn group_name<'a>(document: &'a Document, project: &Record) -> &'a str {
+    let group = project.reference("group").and_then(|id| document.get(id));
+    group.map_or("", |group| name(group))
+}
+
 fn pinned(record: &Record) -> bool {
     record.fields.get("pinned") == Some(&Value::Bool(true))
 }
@@ -268,7 +265,7 @@ fn move_to(nesso: &mut Nesso, row: &str, group: Option<&str>, before: Option<&st
         return;
     };
     let mut params = json!({ "id": &*record.id, "before": before });
-    if &*record.type_name == "project" {
+    if *record.type_name == *"project" {
         params["group"] = json!(group);
     }
     nesso.run(&format!("{}.move", record.type_name), params);
@@ -320,7 +317,7 @@ pub fn finish_rename(nesso: &mut Nesso) {
 }
 
 fn delete(nesso: &mut Nesso, row: &str) {
-    let (Phase::Open(storage), Some(row)) = (&nesso.phase, nesso.explorer.rows.get(row)) else {
+    let (Some(document), Some(row)) = (nesso.document(), nesso.explorer.rows.get(row)) else {
         return;
     };
     let Some(record) = &row.record else { return };
@@ -329,7 +326,7 @@ fn delete(nesso: &mut Nesso, row: &str) {
         Question::DeleteGroup { id, name }
     } else {
         Question::DeleteProject {
-            only_here: orphans(storage.document(), &id).len(),
+            only_here: orphans(document, &id).len(),
             id,
             name,
             keep: false,
@@ -415,8 +412,7 @@ fn rows(nesso: &Nesso, theme: &'static Theme) -> El {
         let button = icon_button(&icons::ELLIPSIS, "More");
         let button = button.on_press(move |nesso: &mut Nesso, tx: &mut Tx| {
             if let Some(at) = tx.press_point() {
-                let (x, y) = (at.window_x, at.window_y);
-                open_menu(nesso, &id, PointerPress { x, y });
+                open_menu(nesso, &id, at.window());
             }
         });
         let menu = nesso.explorer.menu.as_ref();

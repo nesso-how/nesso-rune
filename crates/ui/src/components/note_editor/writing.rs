@@ -6,7 +6,11 @@ use std::ops::Range;
 use rune::TextEdit;
 use rune_markdown::{Event, Options, Parser, Tag};
 
-pub const OPTIONS: Options = Options::ENABLE_STRIKETHROUGH.union(Options::ENABLE_AUTOLINKS);
+/// What is in a Markdown text, and where.
+pub fn events(source: &str) -> impl Iterator<Item = (Event<'_>, Range<usize>)> {
+    let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_AUTOLINKS;
+    Parser::new_ext(source, options).into_offset_iter()
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -120,14 +124,14 @@ fn apply(edit: &mut TextEdit, changes: &[Change]) {
 }
 
 /// Without the line break.
-fn line_at(source: &str, at: usize) -> Range<usize> {
+pub fn line_at(source: &str, at: usize) -> Range<usize> {
     let start = source[..at].rfind('\n').map_or(0, |at| at + 1);
     let end = source[at..].find('\n').map_or(source.len(), |to| at + to);
     start..end
 }
 
 /// The lines a range is on, without one it only reaches the start of.
-fn lines_of(source: &str, from: usize, to: usize) -> Vec<Range<usize>> {
+pub fn lines_of(source: &str, from: usize, to: usize) -> Vec<Range<usize>> {
     let to = to - usize::from(from < to && source[..to].ends_with('\n'));
     let mut lines = vec![line_at(source, from)];
     while let Some(last) = lines.last().filter(|last| last.end < to) {
@@ -155,7 +159,7 @@ struct Item<'a> {
 
 fn items(source: &str) -> Vec<Item<'_>> {
     let mut items: Vec<Item> = Vec::new();
-    for (event, range) in Parser::new_ext(source, OPTIONS).into_offset_iter() {
+    for (event, range) in events(source) {
         let line = line_at(source, range.start);
         let marker = Marker::of(&source[range.start..line.end]);
         if let (Event::Start(Tag::Item), Some(marker)) = (event, marker) {
@@ -318,8 +322,7 @@ impl Inline {
 }
 
 fn inlines(source: &str) -> Vec<Inline> {
-    let events = Parser::new_ext(source, OPTIONS).into_offset_iter();
-    let inlines = events.filter_map(|(event, outer)| {
+    let inlines = events(source).filter_map(|(event, outer)| {
         let format = match event {
             Event::Start(Tag::Strong) => Some(Format::Bold),
             Event::Start(Tag::Emphasis) => Some(Format::Italic),

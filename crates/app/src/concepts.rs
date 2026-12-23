@@ -42,7 +42,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
             .key(&*id)
             .selected(details.selected.as_ref() == Some(&id))
             .on_press(move |nesso: &mut Nesso| {
-                details::go(nesso, nesso.explorer.open.clone(), Some(id.clone()));
+                details::select(nesso, Some(id.clone()));
             })
             .build(theme)
     });
@@ -53,9 +53,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
         .px(8.0)
         .py(12.0)
         .gap(2.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
+        .scroll(ScrollSpec::default())
         .children(rows)
         .scroll_bar(theme)
 }

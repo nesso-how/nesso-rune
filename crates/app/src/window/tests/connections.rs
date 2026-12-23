@@ -2,10 +2,7 @@ use super::*;
 
 /// The relations, as "source > type > target".
 fn relations(window: &Window) -> Vec<String> {
-    let Phase::Open(storage) = &window.ui.state.phase else {
-        panic!("the document isn't open");
-    };
-    let document = storage.document();
+    let document = window.document();
     let relations = document.list("relation", &Fields::new()).unwrap();
     let mut relations: Vec<_> = relations
         .iter()
@@ -20,10 +17,6 @@ fn relations(window: &Window) -> Vec<String> {
         .collect();
     relations.sort();
     relations
-}
-
-fn key(window: &mut Window, key: Key) {
-    window.press(key, Mods::default());
 }
 
 const SPACED: &str = "Spaced repetition > slows down > Forgetting curve";
@@ -63,7 +56,7 @@ fn a_relation_cannot_become_like_another() {
     });
     window.click_on("text-input", "Type");
     window.write("needs");
-    key(&mut window, Key::Enter);
+    window.press(Key::Enter);
     let refused = window.ui.state.refused.as_deref();
     assert!(refused.unwrap().contains("choose another type"));
     assert!(relations(&window).contains(&SPACED.into()));
@@ -74,23 +67,23 @@ fn the_type_of_a_relation_changes_and_goes_away() {
     let mut window = Window::scene("relation");
     window.click_on("text-input", "Type");
     window.write("measured");
-    key(&mut window, Key::Enter);
+    window.press(Key::Enter);
     let measured = "Spaced repetition > is measured with > Forgetting curve";
     assert!(relations(&window).contains(&measured.into()));
 
-    window.press(Key::Command('z'), command());
+    window.shortcut('z');
     assert!(relations(&window).contains(&SPACED.into()));
     let redo = Mods {
         shift: true,
         ..command()
     };
-    window.press(Key::Command('z'), redo);
+    window.press_with(redo, Key::Command('z'));
     assert!(relations(&window).contains(&measured.into()));
 
     // No relation uses the old type, so it isn't listed, but its name brings it back.
     window.click_on("text-input", "Type");
     window.write("SLOWS DOWN");
-    key(&mut window, Key::Enter);
+    window.press(Key::Enter);
     assert!(relations(&window).contains(&SPACED.into()));
     window.click("Clear type");
     assert!(relations(&window).contains(&"Spaced repetition > - > Forgetting curve".into()));
@@ -101,8 +94,8 @@ fn a_type_with_spaces_around_it_is_not_a_change() {
     let mut window = Window::scene("relation");
     window.click_on("text-input", "Type");
     window.write("slows down ");
-    key(&mut window, Key::Enter);
-    key(&mut window, Key::Tab);
+    window.press(Key::Enter);
+    window.press(Key::Tab);
     undo(&mut window);
     // What was undone is the relation, the last change of the scene.
     assert_eq!(relations(&window).len(), 2);
@@ -112,7 +105,7 @@ fn a_type_with_spaces_around_it_is_not_a_change() {
 #[test]
 fn delete_takes_away_the_selected_relation_and_nothing_else() {
     let mut window = Window::scene("relation");
-    key(&mut window, Key::Delete);
+    window.press(Key::Delete);
     assert_eq!(relations(&window).len(), 2);
     assert_eq!(window.names("concept").len(), 4);
     assert_eq!(window.ui.state.details.selected, None);
@@ -122,9 +115,8 @@ fn delete_takes_away_the_selected_relation_and_nothing_else() {
 fn a_relation_stays_selected_only_where_both_its_concepts_are() {
     let mut window = Window::scene("relation");
     let selected = window.ui.state.details.selected.clone();
-    let methods = "Methods of research in the cognitive sciences";
-    window.click_on("list-item", methods);
-    assert_eq!(explorer::title(&window.ui.state), methods);
+    window.click_on("list-item", METHODS);
+    assert_eq!(explorer::title(&window.ui.state), METHODS);
     assert_eq!(window.ui.state.details.selected, selected);
     let project = window.ui.state.explorer.open.clone();
     window.update(move |nesso| {

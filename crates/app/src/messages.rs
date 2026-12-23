@@ -1,6 +1,6 @@
 //! What the window says and asks.
 
-use crate::window::{Event, Nesso, NotOpen, Start};
+use crate::window::{Event, Nesso, NotOpen, Phase, Start};
 use nesso_host::{
     Error,
     storage::{Backup, Recovery},
@@ -160,7 +160,7 @@ fn confirm(nesso: &mut Nesso, tx: &mut Tx) {
 
 pub fn notices(nesso: &Nesso, theme: &'static Theme) -> impl Iterator<Item = El> {
     let retry = |nesso: &mut Nesso| {
-        if let crate::window::Phase::Open(storage) = &nesso.phase {
+        if let Phase::Open(storage) = &nesso.phase {
             storage.retry();
         }
     };

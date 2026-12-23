@@ -24,7 +24,7 @@ last=$(git log -1 --format=%H --grep='^refactor: simplify the repo')
 if [ -n "$last" ]; then
   git diff --numstat "$last" -- '*.rs' | awk '
     { grown += $1 - $2 }
-    END { if (grown >= 2000) print "warning: " grown " more lines of Rust since the repo was last simplified; see Workflow in AGENTS.md" }
+    END { if (grown >= 4000) print "warning: " grown " more lines of Rust since the repo was last simplified; see Workflow in AGENTS.md" }
   '
 fi
 

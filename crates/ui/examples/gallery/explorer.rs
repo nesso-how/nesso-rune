@@ -124,11 +124,8 @@ pub fn tree(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
         let id = row.id.to_owned();
         let action =
             icon_button(&icons::ELLIPSIS, "More").on_press(move |g: &mut Gallery, tx: &mut Tx| {
-                let at = tx.press_point().map(|p| PointerPress {
-                    x: p.window_x,
-                    y: p.window_y,
-                });
-                g.explorer.menu = at.map(|at| (id.clone(), at));
+                let at = tx.press_point();
+                g.explorer.menu = at.map(|at| (id.clone(), at.window()));
             });
         RowExtras {
             current: g.explorer.open == row.id,

@@ -30,9 +30,9 @@ fn measure() {
                 nesso.change(|storage, person| storage.import(import, person).map(|()| json!({})));
             });
         }));
-        close(window);
+        window.quit();
         // The first opening also makes the daily backup.
-        close(open(&document).0);
+        open(&document).0.quit();
 
         let (mut window, time) = open(&document);
         times[0].push(time);
@@ -42,11 +42,11 @@ fn measure() {
         }
         let written = "a".repeat(20);
         assert!(notes(&window).iter().any(|note| note.contains(&written)));
-        window.press(Key::Command('k'), command());
+        window.shortcut('k');
         for text in ["m", "e", "m", "o", "r", "y"] {
             times[2].push(window.time(|ui| ui.key(letter(text))));
         }
-        close(window);
+        window.quit();
     }
 
     let names = [
@@ -98,10 +98,6 @@ fn open(document: &Path) -> (Window, Duration) {
         });
     });
     (window, time)
-}
-
-fn close(mut window: Window) {
-    assert!(window.ui.request_quit(QuitReason::SessionEnd) == QuitResponse::Quit);
 }
 
 /// A concept has two relations, normally one of them inside its project.

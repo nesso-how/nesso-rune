@@ -1,6 +1,6 @@
 use super::*;
 use crate::{app, scenes::SCENES};
-use nesso_core::Fields;
+use nesso_core::{Document, Fields};
 use rune::{Env, Key, Mods, Runtime};
 use std::{
     fs,
@@ -15,6 +15,9 @@ mod note;
 mod recovery;
 mod remembered;
 mod search;
+
+/// A project of the sample.
+const METHODS: &str = "Methods of research in the cognitive sciences";
 
 struct Window {
     ui: Runtime<Nesso>,
@@ -65,14 +68,32 @@ impl Window {
         }
     }
 
-    fn press(&mut self, key: Key, mods: Mods) {
+    fn wait_open(&mut self) {
+        self.wait(|nesso| matches!(nesso.phase, Phase::Open(_)));
+        self.frame();
+    }
+
+    /// At once, as on a logout.
+    fn quit(&mut self) {
+        assert!(self.ui.request_quit(QuitReason::SessionEnd) == QuitResponse::Quit);
+    }
+
+    fn press(&mut self, key: Key) {
+        self.press_with(Mods::default(), key);
+    }
+
+    fn shortcut(&mut self, letter: char) {
+        self.press_with(command(), Key::Command(letter));
+    }
+
+    fn press_with(&mut self, mods: Mods, key: Key) {
         self.ui.key(KeyEvent { key, mods });
         self.frame();
     }
 
     fn write(&mut self, text: &str) {
         for letter in text.chars() {
-            self.press(Key::Text(letter.into()), Mods::default());
+            self.press(Key::Text(letter.into()));
         }
     }
 
@@ -126,12 +147,13 @@ impl Window {
         self.frame();
     }
 
+    fn document(&self) -> &Document {
+        self.ui.state.document().expect("the document is open")
+    }
+
     /// The groups in order, each with its projects, and then the projects without one.
     fn order(&self) -> String {
-        let Phase::Open(storage) = &self.ui.state.phase else {
-            panic!("the document isn't open");
-        };
-        let document = storage.document();
+        let document = self.document();
         let name = |record: &nesso_core::Record| {
             let name = record.text("name").unwrap().chars();
             name.take(7).collect::<String>()
@@ -148,10 +170,7 @@ impl Window {
     }
 
     fn names(&self, type_name: &str) -> Vec<String> {
-        let Phase::Open(storage) = &self.ui.state.phase else {
-            panic!("the document isn't open");
-        };
-        let records = nesso_host::ordered(storage.document(), type_name);
+        let records = nesso_host::ordered(self.document(), type_name);
         let names = records.iter().map(|record| record.text("name").unwrap());
         names.map(str::to_owned).collect()
     }
@@ -204,12 +223,12 @@ fn a_new_project_is_named_where_it_appears() {
     let mut window = Window::scene("first-launch");
     window.click("New project");
     window.write("Biology");
-    window.press(Key::Enter, Mods::default());
+    window.press(Key::Enter);
     assert_eq!(window.names("project"), ["Biology"]);
 
-    window.press(Key::Command('z'), command());
+    window.shortcut('z');
     assert_eq!(window.names("project"), [""]);
-    window.press(Key::Command('z'), command());
+    window.shortcut('z');
     assert!(window.names("project").is_empty());
 }
 
@@ -239,25 +258,24 @@ fn deleting_a_project_can_keep_its_concepts() {
 fn rows_go_where_they_are_dropped() {
     let mut window = Window::scene("explorer");
     let open = window.ui.state.explorer.open.clone();
-    let methods = "Methods of research in the cognitive sciences";
     let start = "Psychol: Memory, Methods; History: ; Reading, ";
     assert_eq!(window.order(), start);
     for (row, over, part, order) in [
         (
             "Reading list",
-            methods,
+            METHODS,
             0.2,
             "Psychol: Memory, Reading, Methods; History: ; ",
         ),
         (
-            methods,
+            METHODS,
             "No projects",
             0.5,
             "Psychol: Memory, Reading; History: Methods; ",
         ),
         (
             "Untitled",
-            methods,
+            METHODS,
             0.8,
             "Psychol: Memory, Reading; History: Methods, ; ",
         ),
@@ -327,9 +345,7 @@ fn the_menu_moves_a_project() {
         window.click_in_menu(choice);
         assert_eq!(window.order(), order, "{choice}");
         if order != before {
-            window.update(|nesso| {
-                nesso.run("history.undo", json!({}));
-            });
+            undo(&mut window);
             assert_eq!(window.order(), before, "{choice}");
         }
     }
@@ -340,7 +356,7 @@ fn escape_and_pinned_rows_move_nothing() {
     let mut window = Window::scene("explorer");
     let before = window.order();
     let (x, y) = window.drag("Reading list", "History", 0.5);
-    window.press(Key::Escape, Mods::default());
+    window.press(Key::Escape);
     window.ui.pointer_up(x, y);
     window.frame();
     assert_eq!(window.order(), before);
@@ -373,8 +389,7 @@ fn closing_waits_for_the_disk() {
         let folder = Folder::new(&format!("closing-{field}-{}", reason.is_session_end()));
         let mut window = Window::new();
         window.ui.state.open(Ok(folder.0.clone()), &Json::Null);
-        window.wait(|nesso| matches!(nesso.phase, Phase::Open(_)));
-        window.frame();
+        window.wait_open();
         window.click("New project");
         if field == "note" {
             window.click_on("multiline-text-input", "Note");
@@ -422,10 +437,7 @@ fn closing_while_opening_quits_at_once() {
 
 /// Those of the projects and concepts whose note isn't empty.
 fn notes(window: &Window) -> Vec<String> {
-    let Phase::Open(storage) = &window.ui.state.phase else {
-        panic!("the document isn't open");
-    };
-    let records = ["project", "concept"].map(|t| nesso_host::ordered(storage.document(), t));
+    let records = ["project", "concept"].map(|t| nesso_host::ordered(window.document(), t));
     let notes = records.iter().flatten().filter_map(|r| r.text("note"));
     notes
         .filter(|note| !note.is_empty())
@@ -444,11 +456,11 @@ fn a_new_concept_is_named_and_described_in_the_panel() {
     let mut window = Window::scene("project-empty");
     window.click("New concept");
     window.write("Cell");
-    window.press(Key::Tab, Mods::default());
+    window.press(Key::Tab);
     window.write("The unit");
-    window.press(Key::Enter, Mods::default());
+    window.press(Key::Enter);
     window.write("of life");
-    window.press(Key::Tab, Mods::default());
+    window.press(Key::Tab);
     assert!(window.names("concept").contains(&"Cell".into()));
     assert!(notes(&window).contains(&"The unit\nof life".into()));
 
@@ -475,11 +487,11 @@ fn a_note_is_saved_as_it_is_written_and_undone_whole() {
     window.frame();
     window.write("fe");
     assert!(saved(&window, "Life"));
-    window.press(Key::Tab, Mods::default());
+    window.press(Key::Tab);
 
     window.click_on("multiline-text-input", "Note");
     window.write("!");
-    window.press(Key::Tab, Mods::default());
+    window.press(Key::Tab);
     undo(&mut window);
     assert!(saved(&window, "Life"));
     undo(&mut window);
@@ -491,12 +503,12 @@ fn a_note_is_saved_as_it_is_written_and_undone_whole() {
 fn a_name_and_a_note_are_two_steps() {
     let mut window = Window::scene("project-empty");
     window.click_on("text-input", "Name");
-    window.press(Key::Command('a'), command());
+    window.shortcut('a');
     window.write("Botany");
-    window.press(Key::Tab, Mods::default());
+    window.press(Key::Tab);
     window.write("Life");
     assert!(notes(&window).contains(&"Life".into()));
-    window.press(Key::Tab, Mods::default());
+    window.press(Key::Tab);
     undo(&mut window);
     assert_eq!(notes(&window).len(), 2, "those of the sample");
     assert!(window.names("project").contains(&"Botany".into()));
@@ -510,12 +522,12 @@ fn undo_in_a_note_never_goes_past_it() {
     window.click_on("multiline-text-input", "Note");
     window.write("Life");
     for _ in 0..3 {
-        window.press(Key::Command('z'), command());
+        window.shortcut('z');
     }
     assert_eq!(notes(&window).len(), 2, "those of the sample");
     assert!(window.names("project").contains(&"Biology".into()));
     // The note is as it was, so what is left to undo is the project.
-    window.press(Key::Tab, Mods::default());
+    window.press(Key::Tab);
     undo(&mut window);
     assert!(!window.names("project").contains(&"Biology".into()));
 }
@@ -539,9 +551,7 @@ fn a_composition_is_kept_by_whatever_ends_it() {
         end(&mut window);
         window.frame();
         assert!(notes(&window).contains(&"Café".into()), "{what}");
-        window.update(|nesso| {
-            nesso.run("history.undo", json!({}));
-        });
+        undo(&mut window);
         assert_eq!(notes(&window).len(), 2, "{what}: those of the sample");
     }
 }
@@ -550,7 +560,7 @@ fn a_composition_is_kept_by_whatever_ends_it() {
 fn what_is_being_written_is_saved_whatever_comes_next() {
     type Next = fn(&mut Window);
     let cases: [(&str, Next); 7] = [
-        ("Tab", |w| w.press(Key::Tab, Mods::default())),
+        ("Tab", |w| w.press(Key::Tab)),
         ("another window", |w| w.ui.window_focus(false)),
         ("another concept", |w| {
             w.click_on("list-item", "Working memory")
@@ -567,7 +577,7 @@ fn what_is_being_written_is_saved_whatever_comes_next() {
     for (what, next) in cases {
         let mut window = Window::scene("concept");
         window.click_on("text-input", "Name");
-        window.press(Key::Command('a'), command());
+        window.shortcut('a');
         window.write("Mine");
         assert!(!window.names("concept").contains(&"Mine".into()));
         next(&mut window);
@@ -586,14 +596,14 @@ fn a_name_can_be_given_up_but_not_emptied() {
         let mut window = Window::scene("concept");
         let selected = window.ui.state.details.selected.clone();
         window.click_on("text-input", "Name");
-        window.press(Key::Command('a'), command());
-        window.press(Key::Backspace, Mods::default());
+        window.shortcut('a');
+        window.press(Key::Backspace);
         window.write(text);
-        window.press(end, Mods::default());
+        window.press(end);
         assert_eq!(window.names("concept")[0], name);
         // Esc only leaves the field: a second one goes back to the project.
         assert_eq!(window.ui.state.details.selected, selected);
-        window.press(Key::Escape, Mods::default());
+        window.press(Key::Escape);
         assert_eq!(window.ui.state.details.selected, None);
     }
 }
@@ -602,11 +612,11 @@ fn a_name_can_be_given_up_but_not_emptied() {
 fn leaving_a_text_as_it_was_is_not_a_change() {
     let mut window = Window::scene("concept");
     window.click_on("multiline-text-input", "Note");
-    window.press(Key::Tab, Mods::default());
-    window.press(Key::Command('z'), command());
+    window.press(Key::Tab);
+    window.shortcut('z');
     // The last change of the sample: the concept is added to another project.
     assert_eq!(window.ui.state.details.concepts.len(), 3);
-    window.click("Methods of research in the cognitive sciences");
+    window.click(METHODS);
     assert!(window.ui.state.details.concepts.is_empty());
 }
 
@@ -615,7 +625,7 @@ fn delete_keeps_a_concept_that_is_in_another_project() {
     for (concept, left) in [("Forgetting curve", 3), ("Working memory", 2)] {
         let mut window = Window::scene("explorer");
         window.click_on("list-item", concept);
-        window.press(Key::Delete, Mods::default());
+        window.press(Key::Delete);
         assert_eq!(window.names("concept").len(), left, "{concept}");
         assert_eq!(window.ui.state.details.concepts.len(), 2);
         assert_eq!(window.ui.state.details.selected, None);
@@ -626,10 +636,10 @@ fn delete_keeps_a_concept_that_is_in_another_project() {
 fn delete_in_the_explorer_or_in_a_text_leaves_the_concept() {
     let mut window = Window::scene("concept");
     window.click_on("multiline-text-input", "Note");
-    window.press(Key::Backspace, Mods::default());
+    window.press(Key::Backspace);
     window.click("Pinned");
-    window.press(Key::Delete, Mods::default());
-    window.press(Key::Backspace, Mods::default());
+    window.press(Key::Delete);
+    window.press(Key::Backspace);
     assert_eq!(window.ui.state.details.concepts.len(), 3);
 }
 
@@ -656,9 +666,8 @@ fn the_menu_removes_or_deletes_a_concept() {
 fn a_project_opened_from_the_panel_keeps_the_concept() {
     let mut window = Window::scene("concept");
     let selected = window.ui.state.details.selected.clone();
-    let methods = "Methods of research in the cognitive sciences";
-    window.click_on("list-item", methods);
-    assert_eq!(explorer::title(&window.ui.state), methods);
+    window.click_on("list-item", METHODS);
+    assert_eq!(explorer::title(&window.ui.state), METHODS);
     assert_eq!(window.ui.state.details.selected, selected);
     // From the Explorer it doesn't.
     window.click("Memory");

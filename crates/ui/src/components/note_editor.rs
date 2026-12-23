@@ -7,7 +7,7 @@ use rune::{
     ClipboardContent, Color, El, FieldMenuContext, InputPress, Key, KeyEvent, LineFill, LineLayout,
     Mods, PopupItem, PopupMenu, Shortcut, Span, TextEdit, Tx,
 };
-use rune_markdown::{Event, Parser, Tag, TagEnd};
+use rune_markdown::{Event, Tag, TagEnd};
 
 pub use rune_kit::TextArea;
 
@@ -15,7 +15,7 @@ mod writing;
 
 use super::text_field::field;
 use crate::Theme;
-use writing::{Format, Marker, OPTIONS, inner};
+use writing::{Format, Marker, events, inner, line_at, lines_of};
 
 /// A text longer than this, about fifty pages, stays plain: formatting it again at every letter
 /// would slow down the writing.
@@ -181,11 +181,6 @@ impl Look {
         let breaks = source.match_indices('\n').map(|(at, _)| at + 1);
         let lines: Vec<usize> = [0].into_iter().chain(breaks).collect();
         let line = |at: usize| lines.partition_point(|&start| start <= at) - 1;
-        // Without the line break.
-        let line_range = |line: usize| {
-            let end = lines.get(line + 1).map_or(source.len(), |next| next - 1);
-            lines[line]..end
-        };
 
         let mut look = Self {
             layouts: vec![LineLayout::default(); lines.len()],
@@ -196,7 +191,7 @@ impl Look {
         let mut lists = Vec::new();
         // The open link: its address, and its label so far.
         let mut link: Option<(String, Option<Range<usize>>)> = None;
-        for (event, range) in Parser::new_ext(source, OPTIONS).into_offset_iter() {
+        for (event, range) in events(source) {
             if let Some((_, label)) = &mut link
                 && !matches!(event, Event::End(TagEnd::Link))
             {
@@ -238,7 +233,7 @@ impl Look {
                     let span = Span::new(range.start, range.end).bold();
                     look.spans.push(span.size((size * scale).round()));
                     let rest = text.trim_start_matches('#').trim_start_matches([' ', '\t']);
-                    if !touched(&line_range(line(range.start))) {
+                    if !touched(&line_at(source, range.start)) {
                         look.hidden.push(range.start..range.end - rest.len());
                     }
                 }
@@ -252,10 +247,10 @@ impl Look {
                     look.spans.push(Span::new(range.start, end).color(color));
                     look.bars
                         .push(LineFill::new(range.start, end).left_bar(2.0, theme.c.border_base));
-                    for line in line(range.start)..=line(end) {
+                    let quoted = lines_of(source, range.start, end);
+                    for (line, whole) in (line(range.start)..).zip(quoted) {
                         look.layouts[line].first_line_x += 12.0;
                         look.layouts[line].wrap_x += 12.0;
-                        let whole = line_range(line);
                         let start = whole.start.max(range.start);
                         let rest = unquoted(&source[start..whole.end]);
                         if !touched(&whole) {
@@ -268,7 +263,7 @@ impl Look {
                 Event::End(TagEnd::List(_)) => _ = lists.pop(),
                 Event::Start(Tag::Item) => {
                     let line = line(range.start);
-                    let whole = line_range(line);
+                    let whole = line_at(source, range.start);
                     let number = lists.last_mut().and_then(Option::as_mut).map(|next| {
                         *next += 1;
                         *next - 1

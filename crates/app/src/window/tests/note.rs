@@ -15,17 +15,17 @@ fn formatted_text_is_composed_and_undone_as_any_other() {
     window.compose("´");
     window.ui.ime(rune::Ime::Commit("é".into()));
     window.write("** *b*");
-    window.press(Key::Enter, Mods::default());
+    window.press(Key::Enter);
     window.write("c");
     assert!(notes(&window).contains(&"- a **café** *b*\n- c".into()));
     // The cursor steps over what is hidden, and takes nothing of it away.
     for _ in 0..5 {
-        window.press(Key::Left, Mods::default());
+        window.press(Key::Left);
     }
     window.write("!");
     assert!(notes(&window).contains(&"- a **café** *b!*\n- c".into()));
     for _ in 0..12 {
-        window.press(Key::Command('z'), command());
+        window.shortcut('z');
     }
     assert_eq!(notes(&window).len(), 2);
 }
@@ -42,14 +42,14 @@ fn the_cursor_stays_in_view_in_a_long_note() {
         // A heading is taller, but only once the space after its `#` is written.
         for letter in ["# One\n", "- two\n", "> three\n", "four\n"][line % 4].chars() {
             match letter {
-                '\n' => window.press(Key::Enter, Mods::default()),
-                letter => window.press(Key::Text(letter.into()), Mods::default()),
+                '\n' => window.press(Key::Enter),
+                letter => window.press(Key::Text(letter.into())),
             }
             in_view(&window);
         }
     }
     for _ in 0..30 {
-        window.press(Key::Up, Mods::default());
+        window.press(Key::Up);
         in_view(&window);
     }
 }
@@ -58,12 +58,12 @@ fn the_cursor_stays_in_view_in_a_long_note() {
 fn a_link_opens_only_with_the_command_key() {
     let mut window = note();
     window.write("[water](https://nesso.how)");
-    window.press(Key::Tab, Mods::default());
+    window.press(Key::Tab);
     let [x, y, _, height] = window.ui.text_line(NOTE, 0).unwrap().rect;
     let water = (x + 8.0, y + height / 2.0);
     window.click_at(water);
     assert!(window.ui.take_url_requests().is_empty());
-    window.press(Key::Tab, Mods::default());
+    window.press(Key::Tab);
     window
         .ui
         .physical_input(rune::PhysicalInput::Modifiers(command()));
@@ -74,19 +74,18 @@ fn a_link_opens_only_with_the_command_key() {
 #[test]
 fn a_list_is_written_with_return_and_tab() {
     let mut window = note();
-    let press = |window: &mut Window, key| window.press(key, Mods::default());
     window.write("- a");
-    press(&mut window, Key::Enter);
-    press(&mut window, Key::Tab);
+    window.press(Key::Enter);
+    window.press(Key::Tab);
     window.write("b");
     assert!(notes(&window).contains(&"- a\n  - b".into()));
     for _ in 0..3 {
-        press(&mut window, Key::Enter);
+        window.press(Key::Enter);
     }
     window.write("c");
     assert!(notes(&window).contains(&"- a\n  - b\nc".into()));
     // Outside a list Tab leaves the note.
-    press(&mut window, Key::Tab);
+    window.press(Key::Tab);
     window.write("d");
     assert!(notes(&window).contains(&"- a\n  - b\nc".into()));
 }
@@ -95,10 +94,10 @@ fn a_list_is_written_with_return_and_tab() {
 fn shortcuts_and_the_menu_format() {
     let mut window = note();
     window.write("a");
-    window.press(Key::Command('a'), command());
-    window.press(Key::Command('b'), command());
+    window.shortcut('a');
+    window.shortcut('b');
     assert!(notes(&window).contains(&"**a**".into()));
-    window.press(Key::ContextMenu, Mods::default());
+    window.press(Key::ContextMenu);
     window.ui.resolve_popup(Some("Italic")).unwrap();
     window.frame();
     assert!(notes(&window).contains(&"***a***".into()));
@@ -112,7 +111,7 @@ fn shortcuts_and_the_menu_format() {
     window.ui.key_with(KeyEvent { key, mods }, bullets, None);
     window.frame();
     assert!(notes(&window).contains(&"- ***a***".into()));
-    window.press(Key::Command('z'), command());
+    window.shortcut('z');
     assert!(notes(&window).contains(&"***a***".into()));
 }
 
@@ -121,17 +120,17 @@ fn a_box_is_ticked_with_a_click_and_undone_alone() {
     let mut window = note();
     window.write("- [ ] a");
     // Return ends the list, and the box shows as one.
-    window.press(Key::Enter, Mods::default());
-    window.press(Key::Enter, Mods::default());
+    window.press(Key::Enter);
+    window.press(Key::Enter);
     window.write("b");
     let [x, y, _, height] = window.ui.text_line(NOTE, 0).unwrap().rect;
     window.click_at((x + 5.0, y + height / 2.0));
     window.write("c");
     assert!(notes(&window).contains(&"- [x] a\nbc".into()));
-    window.press(Key::Tab, Mods::default());
+    window.press(Key::Tab);
     window.click_at((x + 5.0, y + height / 2.0));
     assert!(notes(&window).contains(&"- [ ] a\nbc".into()));
-    window.press(Key::Command('z'), command());
+    window.shortcut('z');
     assert!(notes(&window).contains(&"- [x] a\nbc".into()));
 }
 
@@ -141,10 +140,10 @@ fn an_address_is_pasted_as_a_link() {
     let board = rune::clipboard::memory();
     window.ui.use_clipboard(&board);
     window.write("water");
-    window.press(Key::Command('a'), command());
+    window.shortcut('a');
     board.set_content(rune::ClipboardContent::new("https://nesso.how"));
-    window.press(Key::Command('v'), command());
-    window.press(Key::Command('v'), command());
+    window.shortcut('v');
+    window.shortcut('v');
     let expected = "[water](https://nesso.how)https://nesso.how";
     assert!(notes(&window).contains(&expected.into()));
 }
@@ -156,8 +155,8 @@ fn a_pause_separates_what_is_undone() {
     window.write("b");
     window.ui.frame(2.0);
     window.write("c");
-    window.press(Key::Command('z'), command());
+    window.shortcut('z');
     assert!(notes(&window).contains(&"ab".into()));
-    window.press(Key::Command('z'), command());
+    window.shortcut('z');
     assert_eq!(notes(&window).len(), 2);
 }
