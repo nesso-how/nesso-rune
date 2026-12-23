@@ -34,6 +34,7 @@ pub fn collect(nesso: &Nesso) -> Json {
         "explorer": nesso.sidebar.width(),
         "details": nesso.details.pane.width(),
         "window": place,
+        "dark": nesso.dark,
     })
 }
 
@@ -41,6 +42,9 @@ pub fn collect(nesso: &Nesso) -> Json {
 pub fn apply(nesso: &mut Nesso, window: &Json) {
     nesso.explorer.open = window["project"].as_str().map(str::to_owned);
     nesso.place = place(window);
+    if let Some(dark) = window["dark"].as_bool() {
+        nesso.set_dark(dark);
+    }
     let panes = [
         (&mut nesso.sidebar, "explorer"),
         (&mut nesso.details.pane, "details"),

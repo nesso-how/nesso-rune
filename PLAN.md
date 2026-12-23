@@ -188,6 +188,8 @@ The navbar stays as in the current Nesso. Neither it nor the Explorer is extensi
 - **View:** fills the central content. Still to build is a tab for each in the navbar, once there are two. A view's controls live in the view.
 - **Section:** a block in the right panel. The app's sections come first. Plugin sections can be collapsed from the start; reordering and hiding them arrive when there are at least two.
 
+**Settings** is a dialog. It takes the light and dark switch from the bottom of the Explorer, and adds going back to following the system.
+
 The right panel shows the details of what is selected, whichever view is open. No plugin takes over the whole panel.
 
 The app sections in this table are those still to build. A section declares which record type it appears for (`for`) and, if needed, only in which view (`view`). If a section breaks, it shows the error in its own space and the rest keeps working. For example:

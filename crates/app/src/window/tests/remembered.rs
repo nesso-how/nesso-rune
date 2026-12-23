@@ -19,6 +19,8 @@ fn the_window_reopens_as_it_was() {
     let mut window = open(&folder);
     window.click("New project");
     window.write("Biology");
+    // The tests start light.
+    window.click("Dark theme");
     let normal = WindowPlacement {
         position: (-500, 40),
         content_size: (1600, 1200),
@@ -47,6 +49,8 @@ fn the_window_reopens_as_it_was() {
     assert_eq!(widths(&window), (300.0, 400.0));
     assert_eq!(window.ui.state.explorer.open, project);
     assert_eq!(window.ui.state.place, Some(normal));
+    window.click("Light theme");
+    assert_eq!(window.ui.state.dark, Some(false));
 
     // As after a restore, when the project may not be there.
     let id = project.clone();
