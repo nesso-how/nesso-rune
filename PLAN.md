@@ -29,7 +29,7 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 | Map as a plugin | whether the API is enough without private access |
 | Overview graph, built into the app | whether large graphs stay fast; it also shows concepts that are in no project |
 | Saving to disk, undo, and redo | whether flat records hold up |
-| Search by name, over concepts and projects | nothing, but real data is unusable without it |
+| Search by name, over concepts and projects, with Cmd+K; before typing it shows the first eight projects | nothing, but real data is unusable without it |
 | Import from the current Nesso | nothing, but it lets us try with real data |
 
 **Order**, for what is left: the rest of the window, the map, the overview graph and the import, then the trial week.
@@ -94,7 +94,7 @@ The interface combines the core's deletions so that concepts created by mistake 
 
 Still to build, each with the part that needs it:
 
-- **When the document doesn't open**, the window says why; it will also offer the latest backup, with its date. Restoring is always the person's choice, because it can lose up to a day of work. Next to "Restore", "Start from empty" sets the file aside, if there is one, and creates a new document; the backups stay. Without it, a person with no backup would be stuck. For a document from a newer Nesso, it suggests updating instead.
+- **When the document doesn't open**, the window says why; it will also offer the latest backup that can be read, with its date. "Restore" is the main button, but always the person's choice, because it can lose up to a day of work. Next to "Restore", "Start from empty" sets the file aside, if there is one, and creates a new document. It asks first if there is a backup to restore. The backups are set aside too, or those of the new document would replace them one by one. Without it, a person with no backup would be stuck. For a document from a newer Nesso, it suggests updating instead.
 - **When a plugin brings a new version of its type**, the document opens as it is, and the records are converted when the plugin is enabled. If that fails, they stay as they were and only that plugin isn't enabled, which is what happens today whenever there are records.
 - **A lasting history** is designed with agents and sync. Until then the author of a change is only on its undo step, and who made the earlier changes won't be known.
 - **One owner at a time:** if the window is open, the CLI talks to it and changes show immediately; otherwise the CLI opens the storage directly. No always-on service.
@@ -104,7 +104,7 @@ Still to build, each with the part that needs it:
 
 The open project, selection, open note, zoom, and panels are **app state**: they stay out of undo and sync, and change through commands.
 
-The open project and the panel widths are remembered in `window.json`, in the data folder. If it can't be read, the window starts from the defaults: nothing in it is worth an error.
+The open project, the panel widths, and the position and size of the window are remembered in `window.json`, in the data folder. If it can't be read, the window starts from the defaults: nothing in it is worth an error.
 
 ### Commands
 
@@ -267,7 +267,7 @@ Milestone 1 still needs these. "Rune Kit" means the component exists there, not 
 | Where | Component | Starts from |
 |---|---|---|
 | Right panel | color picker, with the map | Rune Kit |
-| | note editor | Rune Kit's `TextArea`, with the Markdown styling tried in the spike |
+| | note editor | Rune Kit's `TextArea`, with the Markdown styling tried in the spike. Enter in a list starts the next item, and on an empty one ends the list |
 | Map | toolbar | Rune Kit |
 
 ### Agents
@@ -360,6 +360,7 @@ Prefer configuration of existing tools over scripts of our own.
 - **Boxes around grouped concepts** on the map, which the current Nesso draws for nearby concepts sharing a relation.
 - **Ready-made vocabularies**, sets of relation types that come as plugins.
 - **Search inside notes.**
+- **A row of formatting buttons above the note**, and **pasting from the web with its formatting**. At first the note editor has only Markdown and shortcuts, and pastes plain text.
 - **Guided introduction:** only if people get stuck with the hints alone.
 - **Heavy views:** a large view is recomputed on every change. When a real one slows down, use Rune's `view.Memo`, similar to React's `useMemo`.
 - **Review plugin:** what gets reviewed, only concepts or also relations and excerpts. Also whether to bring over the review data of the current Nesso, which the import leaves out for now: imported concepts get new ids, so nothing links them to it.
