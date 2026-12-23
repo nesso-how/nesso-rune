@@ -14,8 +14,8 @@ use nesso_ui::components::choice::ComboboxState;
 use nesso_ui::components::context_menu::{MenuItem, context_menu};
 use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::list_row::ListRow;
+use nesso_ui::components::note_editor::{TextArea, note_editor};
 use nesso_ui::components::panel_header::{back, panel_header, title};
-use nesso_ui::components::text_area::{TextArea, text_area};
 use nesso_ui::components::text_field::{TextInput, text_field};
 use nesso_ui::components::tree::DropMark;
 use nesso_ui::{FAMILIES, FONTS, Theme, icons, root, theme, tooltips};
@@ -90,7 +90,11 @@ const SCENES: &[(&str, Open)] = &[
         g.explorer.mark = Some(("no-projects", DropMark::Into));
     }),
     ("text-field", |g| g.show(text_fields)),
-    ("text-area", |g| g.show(text_areas)),
+    ("note-editor", |g| g.show(note_editors)),
+    ("note-editor-narrow", |g| {
+        g.show(note_editors);
+        g.right.pane.set_width(200.0);
+    }),
     ("list-row", |g| g.show(list_rows)),
     ("choice", |g| g.show(choice)),
     ("choice-open", |g| {
@@ -184,16 +188,28 @@ fn text_fields(g: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
     ])
 }
 
-fn text_areas(_: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
-    let long = "Plants turn light into sugar.\n\nIt happens in the chloroplasts, in two steps: \
-                the first needs light, the second doesn't.";
-    let tall = TextEdit::new([long; 4].join("\n\n"));
-    let (empty, long) = (TextEdit::new(""), TextEdit::new(long));
-    let input = |edit| TextArea::new(edit).placeholder("Write it in your own words");
-    col().w(200.0).gap(16.0).children([
-        text_area(theme, "Empty", input(&empty)),
-        text_area(theme, "Focus", input(&long).state(State::Focus)),
-        text_area(theme, "Tallest", input(&tall)),
+fn note_editors(g: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
+    let words = "# Photosynthesis\nPlants turn **light** into *sugar*, in the `chloroplasts`, with \
+                 ~~green~~ [water](https://nesso.how).\n\n## In short\n> Nothing in life is to be \
+                 **feared**, it is only to be understood.";
+    let lists = "- the first step needs light\n  - it makes oxygen, which leaves the plant\n\
+                 - the second doesn't\n\n1. Read the chapter about the cell again\n2. Draw it\n\n\
+                 - [x] a leaf seen up close, with its cells\n- [ ] a cell";
+    let mut focus = TextEdit::new("- A **word** with the cursor in it, and *another*\n- the rest");
+    focus.focused = true;
+    focus.set_selection(6, 6);
+    let tall = TextEdit::new([words, lists].join("\n\n"));
+    let [empty, words, lists] = ["", words, lists].map(TextEdit::new);
+    let editor = |label, edit, state| {
+        let input = TextArea::new(edit).placeholder("Write it in your own words");
+        note_editor::<Gallery>(theme, label, edit, input.state(state))
+    };
+    col().w(g.right.pane.width()).gap(16.0).children([
+        editor("Empty", &empty, State::Rest),
+        editor("Focus", &focus, State::Focus),
+        editor("Words", &words, State::Rest),
+        editor("Lists", &lists, State::Rest),
+        editor("Tallest", &tall, State::Rest),
     ])
 }
 

@@ -10,6 +10,7 @@ use std::{
 };
 
 mod connections;
+mod note;
 mod recovery;
 mod search;
 

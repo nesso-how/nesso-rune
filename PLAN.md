@@ -255,7 +255,7 @@ Milestone 1 still needs these. "Rune Kit" means the component exists there, not 
 | Where | Component | Starts from |
 |---|---|---|
 | Right panel | color picker, with the map | Rune Kit |
-| | note editor | Rune Kit's `TextArea`, with the Markdown styling tried in the spike. Enter in a list starts the next item, and on an empty one ends the list |
+| | note editor | Ours. Enter in a list starts the next item, and on an empty one ends the list |
 | Map | toolbar | Rune Kit |
 
 ### Agents
