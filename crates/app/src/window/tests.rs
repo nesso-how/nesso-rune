@@ -244,6 +244,21 @@ fn a_new_project_is_named_where_it_appears() {
 }
 
 #[test]
+fn undo_and_redo_have_buttons_that_first_save_what_is_written() {
+    let mut window = Window::scene("concept");
+    window.click_on("text-input", "Name");
+    window.write("s");
+    window.click("Undo");
+    assert_eq!(window.selected(), Some("Forgetting curve"));
+    window.click("Redo");
+    assert_eq!(window.selected(), Some("Forgetting curves"));
+    // There is nothing more to redo, and the button does nothing.
+    window.click("Redo");
+    assert_eq!(window.selected(), Some("Forgetting curves"));
+    assert_eq!(window.ui.state.refused, None);
+}
+
+#[test]
 fn a_name_being_written_is_kept_when_something_else_is_pressed() {
     let mut window = Window::scene("first-launch");
     window.click("New project");

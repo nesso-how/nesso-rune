@@ -20,9 +20,26 @@ fn new_concept(nesso: &mut Nesso, tx: &mut Tx) {
 }
 
 /// What the header has at its end.
-pub fn action(theme: &'static Theme) -> El {
-    let button = icon_button(&icons::PLUS, "New concept");
-    button.on_press(new_concept).build(theme)
+pub fn actions(nesso: &Nesso, theme: &'static Theme) -> Vec<El> {
+    let document = nesso.document();
+    let undo = document.is_some_and(|document| document.next_undo().is_some());
+    let redo = document.is_some_and(|document| document.next_redo().is_some());
+    let step = |icon, label, shortcut, command, enabled: bool| {
+        icon_button(icon, label)
+            .shortcut(shortcut)
+            .disabled(!enabled)
+            .on_press(move |nesso: &mut Nesso| drop(nesso.run(command, json!({}))))
+            .build(theme)
+    };
+    let mut actions = vec![
+        step(&icons::UNDO, "Undo", "Mod+Z", "history.undo", undo),
+        step(&icons::REDO, "Redo", "Mod+Shift+Z", "history.redo", redo),
+    ];
+    if nesso.explorer.open.is_some() {
+        let button = icon_button(&icons::PLUS, "New concept");
+        actions.push(button.on_press(new_concept).build(theme));
+    }
+    actions
 }
 
 /// The open project as a plugin shows it, or why it can't.

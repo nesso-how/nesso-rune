@@ -17,7 +17,7 @@ fn measure() {
     fs::create_dir_all(&folder.0).unwrap();
     let file = folder.0.join("backup.json");
     fs::write(&file, backup().to_string()).unwrap();
-    let mut times = [const { Vec::new() }; 7];
+    let mut times = [const { Vec::new() }; 8];
 
     for i in 0..10 {
         let document = folder.0.join(i.to_string());
@@ -62,6 +62,10 @@ fn measure() {
         }
         assert!((window.place(&name).0 - x - 20.0).abs() < 1.0);
         window.ui.pointer_up(x + 20.0, y);
+        for i in 0..20 {
+            let wheel = rune::WheelEvent::new(0.0, [-20.0, 20.0][i % 2]).at(x, y);
+            times[7].push(window.time(|ui| ui.wheel_event(wheel)));
+        }
         window.click_on("list-item", "Graph");
         for _ in 0..20 {
             times[6].push(window.time(|_| {}));
@@ -78,6 +82,7 @@ fn measure() {
         "Add what it holds",
         "Drag one of 200 concepts",
         "Move the graph of all",
+        "Zoom the map of 200 concepts",
     ];
     println!("{:30}{:>10}{:>10}", "milliseconds", "median", "slowest");
     for (name, mut times) in names.into_iter().zip(times) {

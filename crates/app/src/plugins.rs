@@ -3,19 +3,24 @@
 
 use crate::{details, window::Nesso, window::Phase};
 use nesso_host::{Plugins, Request, Sources};
-use nesso_ui::components::scene::{Action, Camera, DragPhase, Layer, SceneEvent, Targets, scene};
+use nesso_ui::components::scene::{
+    Action, Camera, DragPhase, Layer, SceneEvent, Targets, scene, with_controls,
+};
 use nesso_ui::theme;
 use rune::{Color, TextStyle, Tx};
 use rune_psychoscript::{Data, HostNode, NodeArgs, ScriptOptions};
 use std::{any::Any, rc::Rc};
 
-/// None enabled yet.
-pub fn none() -> Plugins {
+/// None enabled yet. All their scenes share one camera, because only one is shown at a time.
+pub fn none(camera: Rc<Camera>) -> Plugins {
     let options = ScriptOptions::new()
         .palette(Rc::new(color))
-        .node(scene_node());
+        .node(scene_node(camera));
     Plugins::new(options, on_event)
 }
+
+/// What the button over the map and the graph does.
+pub const SHOW_ALL: &str = "Show everything";
 
 /// The plugin that comes with the program. Nothing else tells it from the others.
 pub fn bundled() -> Sources {
@@ -43,9 +48,8 @@ fn color(name: &str, dark: bool) -> Option<Color> {
     })
 }
 
-/// `ui.scene`. All scenes share one camera, because only one is shown at a time.
-fn scene_node() -> HostNode {
-    let camera = Rc::<Camera>::default();
+/// `ui.scene`.
+fn scene_node(camera: Rc<Camera>) -> HostNode {
     HostNode::new("scene", move |args| {
         // The host's `entry.js` adds it as the last value.
         if !matches!(args.data("whole"), Some(Data::List(_))) {
@@ -97,7 +101,8 @@ fn scene_node() -> HostNode {
         };
         let fit = args.string("fit").unwrap_or_default();
         let theme = theme(args.dark());
-        Ok(scene(theme, &camera, layers, fit, reveal, None, on_event))
+        let scene = scene(theme, &camera, layers, fit, reveal, None, on_event);
+        Ok(with_controls::<Nesso>(theme, &camera, SHOW_ALL, scene))
     })
 }
 

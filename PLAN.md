@@ -34,8 +34,8 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 
 **Order**, for what is left:
 
-1. The buttons in "Controls of the map". With them, the "+" in the header that covers the title of the right panel when the window is 480 points wide.
-2. The rest of the map: colors and styles, also when importing, selecting several, sections, and boxes around nearby concepts.
+1. The right panel, which runs off the edge of a window 480 points wide: to decide is what gives way, the Explorer, the map, or the panel.
+2. The rest of the map: colors and styles, also when importing, selecting several, sections, and boxes around nearby concepts, with their button.
 3. Copy, cut, and paste.
 4. Filters and outlines on the graph.
 5. Trying by hand what is listed below, then an installed app and the trial week.
@@ -44,6 +44,7 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 
 - After "Connect to…", the cursor goes in the type of the relation, with the list of types open.
 - The dot at the end of a relation passes under the concepts while it is dragged.
+- The zoom at the bottom right follows two fingers on the map and on the graph, without a delay.
 
 **Done when** the maintainer has used it for a week on real projects. If the old Nesso is still the one they go back to, we find out why before going on.
 
@@ -170,8 +171,8 @@ Drawing, selecting, connecting, and bending them is in `ARCHITECTURE.md`; still 
 
 **Controls of the map**
 
-- **On the map,** at the bottom left: a button that fits it in the window, also with F, and one that shows or hides the boxes, also with G. At the bottom, the zoom as a percentage. The graph has the same button and percentage.
-- **In the header,** before "New concept": undo and redo, because they act on the whole document. Of a plugin, the header has only the tab of its view, so the two don't compete for room.
+- **On the map,** next to the button that shows everything: one that shows or hides the boxes, also with G.
+- **In the header,** a plugin has only the tab of its view, so it doesn't compete for room with the buttons there.
 - **Copy, cut, and paste,** once several concepts can be selected. Pasting in another project adds the same concepts there, without a copy of them, because concepts are shared; cutting takes them out of the project they were in. They keep their places relative to each other.
 - No lock for the map, which the current Nesso has.
 - **On the graph,** as today: filters by project and by group, and colored outlines around their concepts. After the rest of the map.
@@ -253,7 +254,6 @@ Milestone 1 still needs these. "Rune Kit" means the component exists there, not 
 | Where | Component | Starts from |
 |---|---|---|
 | Right panel | color picker, with the map | Rune Kit |
-| Map and graph | buttons over the view, and the zoom | Rune Kit |
 
 ### Agents
 
