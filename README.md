@@ -23,13 +23,13 @@ The current app is a web interface inside Electron. Rune draws a native interfac
 - plugins in JavaScript that run in a sandbox and draw native views;
 - interface checks that run without opening a window, useful to both people and agents.
 
-A first trial, in [`spike/`](spike/README.md), showed that the riskiest ideas work:
+A [first trial](https://github.com/nesso-how/nesso-rune/tree/c2d0ad4497/spike), no longer in the repo, showed that the riskiest ideas work:
 
 - **A map can be a plugin.** 233 lines of JavaScript in a sandbox draw a Nesso map with its positions, colors, and curves. You can drag concepts, and saving the script reloads it in place.
 - **Large graphs are fast to draw.** With 5,000 concepts, preparing a frame takes about 6.5 ms of CPU time on an M4 Pro, within the 16.7 ms of a 60 fps screen. This is the built-in Rust view, with labels hidden.
 - **Notes stay plain Markdown.** The editor styles the text on screen without changing the source.
 
-It doesn't save to disk, and we haven't compared its speed with the current app. The first milestone covers saving and daily use.
+We haven't compared its speed with the current app.
 
 Rune is young and its API still changes. The first milestone is a basic app, and it will tell us whether to continue.
 
@@ -38,6 +38,5 @@ Rune is young and its API still changes. The first milestone is a basic app, and
 - [`PLAN.md`](PLAN.md): the design still to build, with what is decided and what is open.
 - [`ARCHITECTURE.md`](ARCHITECTURE.md): what exists so far of the new app.
 - [`AGENTS.md`](AGENTS.md): the rules for working here.
-- [`spike/`](spike/README.md): the first trial of Rune. It is temporary: we take what is useful from it, then delete it.
 
 Run every check with `scripts/check.sh`, as CI does. It needs `cargo-deny` (`brew install cargo-deny`).

@@ -2,7 +2,7 @@
 
 What exists today, and why when the choice isn't obvious. What is still to build is in [PLAN.md](PLAN.md).
 
-Each crate of the new app has a section below. `spike/`, the first trial of Rune, is deleted once the new app replaces it.
+Each crate has a section below.
 
 ## Core
 
