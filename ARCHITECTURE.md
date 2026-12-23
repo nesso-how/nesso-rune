@@ -224,7 +224,8 @@ nesso.db                                      the document
 nesso.db-wal                                  SQLite's log, while open or after a crash
 backups/nesso-2026-12-22T091500Z.db           one a day, UTC
 backups/nesso.part                            a copy in progress, never taken for a backup
-nesso-unreadable-2026-12-22T101500Z.db        set aside by a restore, with its -wal
+nesso-unreadable-2026-12-22T101500Z.db        set aside, with the files SQLite keeps next to it
+nesso-unreadable-2026-12-22T101500Z-backups/  set aside by starting from empty
 ```
 
 The format version is SQLite's `user_version`, now 1. It also goes up when one of Nesso's record types is added or changes, because an older Nesso couldn't read it. So a document from a newer Nesso is recognized before reading it, instead of looking damaged. Adding `order` left it at 1, because no version of the app was out yet and the field is optional. Two tables:
@@ -276,6 +277,8 @@ A declaration is written as in a plugin's manifest, always in the shortest form:
 - The copy is made with `VACUUM INTO`, under the name `nesso.part`. It must open as a document and be on disk, file and folder, before the oldest backup is deleted.
 - If a backup fails, saving goes on and the caller is told. It is tried again with `retry`, at the next opening, or the next day, not at every change: with a full disk that would slow everything down.
 - **Restoring** checks a copy of the backup, sets the document aside, and then puts the copy in its place. The files SQLite keeps next to the document move with it: a log left there would be applied to the restored one. If the computer stops halfway, the document is `missing`, and restoring again works. Nothing set aside is ever deleted.
+- **Starting from empty** sets aside the document, if there is one, and then the backups, or those of the new document would replace them one by one. The backups go last, so until then they can still be restored.
+- `recovery` says whether a document that didn't open can be replaced, which is only if it is `damaged` or `missing`, and finds the latest backup that can be read. Both ways of replacing it check again under the lock, and do nothing if it opens: another window may have replaced it in the meantime.
 
 ## Components
 
@@ -296,11 +299,11 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 
 `crates/app` is the program, `nesso`. Today it is only the window, with the Explorer, the concepts of the open project, and their details; the CLI and MCP come later. `NESSO_DATA=/some/folder cargo run -p nesso-app` opens it on another document.
 
-- **The document** has four phases, `Opening`, `Open`, `NotOpen`, and `Closing`, with one transition function, `step`. Opening and closing run off the UI thread. They need no `Attempt`: each happens once at a time, so no answer can be taken for another.
+- **The document** has four phases, `Opening`, `Open`, `NotOpen`, and `Closing`, with one transition function, `step`. Opening, also after replacing the document, and closing run off the UI thread. They need no `Attempt`: each happens once at a time, so no answer can be taken for another.
 - **Changes** all go through one function, which runs a host command, or several as one undo step, as the person and then redraws the window from the document. If the command is refused, a notice says why until it is dismissed.
 - **When saving fails**, a notice stays until everything is saved, with the reason and "Retry". A failed backup has its own.
 - **Closing** first saves the text being written, then waits for the disk. If something can't be saved, the document stays open and the window asks whether to close anyway. While it is still opening there is nothing to lose, so it quits at once. When the system is logging out or shutting down the window blocks until it is saved, because asking to wait would cancel the logout.
-- **When the document doesn't open**, for example because another window has it, the window says why and only lets the person quit.
+- **When the document doesn't open**, the window says why. If it is damaged or missing, "Restore" puts back the latest backup that can be read, whose date is shown on the person's clock. It is never automatic, because it loses what changed after that backup. "Start from empty" is for who has no backup, or doesn't want it; it asks first if there is a backup that can be read. If either fails, the document is opened again as it is now, so the window offers what can still be done. In the other cases, such as a document open elsewhere or from a newer Nesso, the person can only quit.
 - **Undo and redo** get only the keys that the focused control didn't take, so a text field keeps its own undo.
 
 **Title bar.** The headers of the Explorer and of the center take its place, as tall as it is, so the content reaches the top. Rune says how much of the row the system's buttons take: nothing in full screen, or where Linux keeps its own title bar. Notices are in the center, below its header, so they never cover those buttons.

@@ -10,6 +10,7 @@ use std::{
 };
 
 mod connections;
+mod recovery;
 mod search;
 
 struct Window {
@@ -417,7 +418,7 @@ fn closing_while_opening_quits_at_once() {
     let mut phase = Phase::Opening;
     let effects = step(&mut phase, Event::Close);
     assert!(matches!(effects, Effects::One(Effect::Quit)));
-    let opened = Event::Opened(folder.open().map(Box::new));
+    let opened = Event::Opened(load(&folder.0, Start::Document, |_| {}));
     assert!(matches!(step(&mut phase, opened), Effects::None));
     assert!(matches!(phase, Phase::Closing));
 }
