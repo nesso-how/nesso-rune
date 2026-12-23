@@ -18,7 +18,9 @@ use nesso_ui::components::panel_header::{title, window_header};
 use nesso_ui::components::split_view::{PaneState, pane, split_view};
 use nesso_ui::{root, theme, tooltips};
 use rune::machine::Effects;
-use rune::{AppHandle, Cx, El, KeyEvent, QuitReason, QuitResponse, Tx, WindowPlacement, col};
+use rune::{
+    AppHandle, ColorScheme, Cx, El, KeyEvent, QuitReason, QuitResponse, Tx, WindowPlacement, col,
+};
 use serde_json::{Value as Json, json};
 use std::{
     mem,
@@ -47,6 +49,8 @@ pub struct Nesso {
     pub scene: Option<PathBuf>,
     /// Where the window is, or was before full screen.
     pub place: Option<WindowPlacement>,
+    /// Follows the system until the person chooses.
+    pub dark: Option<bool>,
 }
 
 pub enum Phase {
@@ -128,7 +132,18 @@ impl Nesso {
             folder: None,
             scene: None,
             place: None,
+            dark: None,
         }
+    }
+
+    pub fn set_dark(&mut self, dark: bool) {
+        self.dark = Some(dark);
+        // For what the system draws, such as menus and the file chooser.
+        self.handle.set_color_scheme(if dark {
+            ColorScheme::Dark
+        } else {
+            ColorScheme::Light
+        });
     }
 
     pub fn document(&self) -> Option<&Document> {
@@ -355,7 +370,8 @@ pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, _: &mut Tx) -> bool {
 }
 
 pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
-    let theme = theme(cx.system_dark());
+    let dark = nesso.dark.unwrap_or(cx.system_dark());
+    let theme = theme(dark);
     cx.help_look(tooltips(theme));
     let mut overlays = Vec::new();
     let system = cx.chrome_insets();
@@ -382,10 +398,10 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
         Phase::Open(_) | Phase::Closing => {
             search::view(nesso, theme, &mut overlays);
             import::view(nesso, theme, &mut overlays);
-            let side = explorer::view(nesso, theme, system.leading, &mut overlays);
+            let side = explorer::view(nesso, dark, system.leading, &mut overlays);
             let panel = details::view(nesso, theme, system.trailing, &mut overlays);
             let (action, content) = if nesso.explorer.open.is_some() {
-                let view = center::view(nesso, cx.system_dark());
+                let view = center::view(nesso, dark);
                 (Some(center::action(theme)), view)
             } else {
                 let empty = nesso.explorer.empty;

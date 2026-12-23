@@ -12,8 +12,8 @@ use nesso_ui::components::panel_header::{title as header_title, window_header};
 use nesso_ui::components::tree::{
     self, Drag, DropMark, RowExtras, Tree, TreeItem, TreeModel, TreeRow,
 };
-use nesso_ui::{Theme, icons};
-use rune::{El, Icon, Key, KeyEvent, PointerPress, Tx, col, icon, text};
+use nesso_ui::{Theme, icons, theme};
+use rune::{El, Icon, Key, KeyEvent, PointerPress, Tx, col, icon, row, text};
 use serde_json::json;
 use std::sync::Arc;
 
@@ -341,7 +341,8 @@ fn delete(nesso: &mut Nesso, row: &str) {
 }
 
 /// `start` is what the system's buttons take of the first row.
-pub fn view(nesso: &Nesso, theme: &'static Theme, start: f32, overlays: &mut Vec<El>) -> El {
+pub fn view(nesso: &Nesso, dark: bool, start: f32, overlays: &mut Vec<El>) -> El {
+    let theme = theme(dark);
     menu(nesso, theme, overlays);
     let new_group = |nesso: &mut Nesso, tx: &mut Tx| {
         create(nesso, "group", tx);
@@ -364,7 +365,14 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, start: f32, overlays: &mut Vec
         .leading(icon(&icons::SEARCH, 16.0).color(theme.c.icon_muted))
         .trailing_accessory(shortcut)
         .on_press(search::open);
-    let rows = col().w_full().grow(1.0).min_h(0.0).px(8.0).py(12.0);
+    let rows = col().w_full().grow(1.0).min_h(0.0).px(8.0).pt(12.0);
+    let (sun_or_moon, label) = if dark {
+        (&icons::SUN, "Light theme")
+    } else {
+        (&icons::MOON, "Dark theme")
+    };
+    let switch = icon_button(sun_or_moon, label)
+        .on_press(move |nesso: &mut Nesso, _: &mut Tx| nesso.set_dark(!dark));
     col()
         .w_full()
         .h_full()
@@ -382,6 +390,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, start: f32, overlays: &mut Vec
         ))
         .child(col().w_full().px(8.0).pt(12.0).child(search.build(theme)))
         .child(rows.child(self::rows(nesso, theme)))
+        .child(row().w_full().px(8.0).py(8.0).child(switch.build(theme)))
 }
 
 fn rows(nesso: &Nesso, theme: &'static Theme) -> El {
