@@ -11,9 +11,12 @@ use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::list_row::{ControlSize, ListRow};
 use nesso_ui::components::text_field::field;
 use nesso_ui::{Theme, icons};
-use rune::{El, Span, col, icon, rich, row, text};
+use rune::{El, Span, Tx, col, icon, rich, row, text};
 use serde_json::{Value as Json, json};
 use std::{collections::BTreeSet, sync::Arc};
+
+/// The field with the type of the selected relation.
+const TYPE: &str = "relation-type";
 
 #[derive(Default)]
 pub struct Connections {
@@ -76,6 +79,41 @@ impl Connections {
         }
         self.all
             .sort_by_cached_key(|c| (!c.here, name(&c.other).to_lowercase(), c.kind.clone()));
+    }
+}
+
+/// Connects the selected concept to a new one with this name, or to the one with this id, and
+/// selects the relation, with the cursor in its type. The other concept joins the open project, all
+/// in one undo step.
+pub fn connect(nesso: &mut Nesso, to: Result<&str, &str>, tx: &mut Tx) {
+    let details = &nesso.details;
+    let (source, project) = (details.selected.clone(), nesso.explorer.open.clone());
+    let is_other = |concept: &Record| to == Err(&*concept.id);
+    let here = details.concepts.iter().any(|concept| is_other(concept));
+    // Another without a type would be refused.
+    let mut same = details.connections.all.iter();
+    let same = same.find(|c| c.leaves && c.kind.is_empty() && is_other(&c.other));
+    let same = same.map(|connection| json!({ "id": connection.relation }));
+    let relation = nesso.change(|storage, person| {
+        storage.transaction("relation.create", person, |commands| {
+            let target = match to {
+                Ok(name) => {
+                    let concept = json!({ "name": name, "project": project });
+                    commands.run("concept.create", concept)?["id"].clone()
+                }
+                Err(id) => json!(id),
+            };
+            if to.is_err() && !here {
+                let joins = json!({ "project": project, "concept": target });
+                commands.run("project.add-concept", joins)?;
+            }
+            let ends = json!({ "source": source, "target": target });
+            same.map_or_else(|| commands.run("relation.create", ends), Ok)
+        })
+    });
+    if let Some(relation) = relation {
+        select(nesso, relation["id"].as_str().map(str::to_owned));
+        tx.focus_when_shown(TYPE, false);
     }
 }
 
@@ -143,7 +181,7 @@ pub fn relation(
         nesso.run("relation.update", fields);
     };
     let kind = Choice {
-        key: "relation-type",
+        key: TYPE,
         label: "Type",
         value: &connections.kind,
         names: &connections.kinds,

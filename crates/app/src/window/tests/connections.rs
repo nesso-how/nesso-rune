@@ -126,3 +126,108 @@ fn a_relation_stays_selected_only_where_both_its_concepts_are() {
     });
     assert_eq!(window.ui.state.details.selected, None);
 }
+
+/// Connects the selected concept to the first result.
+fn connect(window: &mut Window, query: &str) {
+    window.shortcut('l');
+    window.write(query);
+    window.press(Key::Enter);
+}
+
+/// How many concepts the open project has.
+fn here(window: &Window) -> usize {
+    window.ui.state.details.concepts.len()
+}
+
+#[test]
+fn a_concept_is_connected_to_another_of_the_project() {
+    let mut window = Window::scene("concept");
+    let concept = window.ui.state.details.selected.clone();
+    // Even while writing.
+    window.click_on("multiline-text-input", "Note");
+    connect(&mut window, "spaced");
+    let relation = "Forgetting curve > - > Spaced repetition";
+    assert_eq!(relations(&window), [relation]);
+    // It is selected.
+    window.click("Invert");
+    let inverted = "Spaced repetition > - > Forgetting curve";
+    assert_eq!(relations(&window), [inverted]);
+
+    // So it isn't the same as this one.
+    window.update(move |nesso| details::select(nesso, concept));
+    connect(&mut window, "spaced");
+    assert_eq!(relations(&window), [relation, inverted]);
+    undo(&mut window);
+    undo(&mut window);
+    undo(&mut window);
+    assert!(relations(&window).is_empty());
+}
+
+#[test]
+fn a_concept_from_outside_joins_the_project_in_the_same_step() {
+    let mut window = Window::scene("connections");
+    let before = relations(&window);
+    connect(&mut window, "savings");
+    let relation = "Forgetting curve > - > Savings method";
+    assert!(relations(&window).contains(&relation.into()));
+    assert_eq!(here(&window), 4);
+    window.click("Invert");
+    undo(&mut window);
+    undo(&mut window);
+    assert_eq!(relations(&window), before);
+    assert_eq!(here(&window), 3);
+}
+
+#[test]
+fn a_concept_is_connected_to_a_new_one_in_one_step() {
+    let mut window = Window::scene("concept");
+    window.click("More");
+    window.click_in_menu("Connect to…");
+    // Another has it in its name, so creating it comes after.
+    window.write("Memory");
+    window.press(Key::Down);
+    window.press(Key::Enter);
+    assert_eq!(relations(&window), ["Forgetting curve > - > Memory"]);
+    assert_eq!(here(&window), 4);
+    // The cursor is in its type.
+    window.write("shows");
+    window.press(Key::Enter);
+    assert_eq!(relations(&window), ["Forgetting curve > shows > Memory"]);
+    window.shortcut('z');
+    assert_eq!(relations(&window), ["Forgetting curve > - > Memory"]);
+    window.shortcut('z');
+    assert!(relations(&window).is_empty());
+    assert_eq!(window.names("concept").len(), 3);
+}
+
+#[test]
+fn connecting_again_selects_the_relation_that_is_there() {
+    let mut window = Window::scene("connections");
+    let before = relations(&window);
+    connect(&mut window, "working");
+    assert_eq!(relations(&window), before);
+    assert_eq!(window.ui.state.refused, None);
+    window.write("needs");
+    window.press(Key::Enter);
+    assert!(relations(&window).contains(&"Forgetting curve > needs > Working memory".into()));
+    assert_eq!(relations(&window).len(), 3);
+}
+
+#[test]
+fn only_a_concept_of_the_open_project_is_connected_and_never_to_itself() {
+    for (scene, connects) in [
+        ("concept", true),
+        ("explorer", false),
+        ("relation", false),
+        ("concept-alone", false),
+    ] {
+        let mut window = Window::scene(scene);
+        window.shortcut('l');
+        assert_eq!(window.ui.state.search.list.is_open(), connects, "{scene}");
+        if connects {
+            window.write("forgetting curve");
+            let tree = window.ui.accessibility_json();
+            assert!(find(&tree, "Forgetting curve", &["list-box-option"]).is_none());
+        }
+    }
+}

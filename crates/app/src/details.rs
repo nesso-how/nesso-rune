@@ -5,7 +5,7 @@ use crate::{
     explorer::{self, name},
     messages::Question,
     search,
-    window::Nesso,
+    window::{Nesso, shortcut},
 };
 use nesso_core::{Document, Fields, Id, Record, Value, Visit};
 use nesso_host::{Caller, ordered};
@@ -177,6 +177,12 @@ fn relation(nesso: &Nesso) -> Option<&Record> {
     subject.filter(|record| *record.type_name == *"relation")
 }
 
+/// Whether a concept of the open project is selected.
+pub fn on_map(nesso: &Nesso) -> bool {
+    let concept = nesso.details.selected.is_some() && relation(nesso).is_none();
+    concept && nesso.explorer.open.is_some()
+}
+
 fn remove(nesso: &mut Nesso, delete_orphans: bool) {
     let params = json!({
         "project": nesso.explorer.open,
@@ -192,9 +198,7 @@ pub fn on_key(nesso: &mut Nesso, key: &Key) -> bool {
     match key {
         Key::Escape if ours => select(nesso, None),
         Key::Delete | Key::Backspace if relation(nesso).is_some() => delete(nesso),
-        Key::Delete | Key::Backspace if ours && nesso.explorer.open.is_some() => {
-            remove(nesso, true)
-        }
+        Key::Delete | Key::Backspace if on_map(nesso) => remove(nesso, true),
         _ => return false,
     }
     true
@@ -370,9 +374,11 @@ fn menu(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
     } else {
         "Delete concept"
     };
-    if relation(nesso).is_none() && nesso.explorer.open.is_some() {
+    if on_map(nesso) {
+        let connect = item(&icons::ARROW_RIGHT, "Connect to…", search::connect_to);
         let leave = item(&icons::FOLDER_MINUS, "Remove from project", leave);
-        menu = menu.item(leave).separator();
+        let connect = connect.shortcut(shortcut('L'));
+        menu = menu.item(connect).item(leave).separator();
     }
     menu.item(item(&icons::TRASH, last, delete))
         .on_close(|nesso: &mut Nesso| nesso.details.menu = None)

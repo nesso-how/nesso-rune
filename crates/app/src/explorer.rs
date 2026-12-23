@@ -1,6 +1,11 @@
 //! The groups and projects on the left, and what a person can do to them.
 
-use crate::{details, import, messages::Question, search, window::Nesso};
+use crate::{
+    details, import,
+    messages::Question,
+    search,
+    window::{Nesso, shortcut},
+};
 use nesso_core::{Document, Record, Value};
 use nesso_host::{ordered, orphans};
 use nesso_ui::components::button::{Button, ButtonVariant};
@@ -352,12 +357,7 @@ pub fn view(nesso: &Nesso, dark: bool, start: f32, overlays: &mut Vec<El>) -> El
         icon_button(&icons::PLUS, "New project").on_press(new_project),
     ];
     let actions = actions.map(|button| button.build(theme));
-    let shortcut = if cfg!(target_os = "macos") {
-        "⌘K"
-    } else {
-        "Ctrl+K"
-    };
-    let shortcut = text(shortcut)
+    let shortcut = text(shortcut('K'))
         .font(theme.ty.small_medium)
         .color(theme.c.text_muted);
     let search = ListRow::new("Search")

@@ -100,6 +100,11 @@ pub const SCENES: &[(&str, Scene)] = &[
         n.details.pane.set_width(200.0);
         search::add_to_project(n);
     }),
+    ("connect", |n| {
+        connected(n);
+        search::connect_to(n);
+        *n.search.list.search_mut() = TextEdit::new("in");
+    }),
     ("import", |n| {
         let folder = empty(n);
         // The dialog itself reads it on another thread.

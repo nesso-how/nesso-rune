@@ -355,6 +355,35 @@ fn a_concept_that_joins_goes_near_one_it_is_related_to() {
     );
 }
 
+#[test]
+fn a_concept_joins_near_the_one_it_is_connected_to_and_in_view() {
+    let mut window = Window::scene("map");
+    let concepts = window.ui.state.details.concepts.clone();
+    let id = "00000000-0000-4000-8000-000000000001";
+    window.update(move |nesso| {
+        nesso.run("concept.create", json!({ "name": "Stress", "id": id }));
+        // It is related to all the others too.
+        for concept in concepts {
+            if concept.text("name") == Some("Cognitive load") {
+                details::select(nesso, Some(concept.id.to_string()));
+            } else {
+                let ends = json!({ "source": &*concept.id, "target": id });
+                nesso.run("relation.create", ends).unwrap();
+            }
+        }
+    });
+    // The free spot on the right goes out of the window.
+    let (x, y) = window.hold_at(EMPTY, (90.0, 0.0));
+    window.ui.pointer_up(x, y);
+    window.shortcut('l');
+    window.write("stress");
+    window.press(Key::Enter);
+    let (stress, load) = (window.place("Stress"), window.place("Cognitive load"));
+    assert!((stress.1 - load.1).abs() < 1.0, "{stress:?} {load:?}");
+    // The panel starts at 580.
+    assert!(load.0 < stress.0 && stress.0 < 540.0, "{stress:?}");
+}
+
 /// A plugin in the place of the map, with this code in its view.
 fn with_view(code: &str) -> Window {
     let mut window = Window::scene("concept");
