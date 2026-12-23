@@ -330,6 +330,7 @@ Prefer configuration of existing tools over scripts of our own.
 
 | What | When |
 |---|---|
+| `cargo-fallow`, run once by hand for unused public code and duplication. The first try, in #15, said little because the app didn't use most of that code yet. It joins `scripts/check.sh` only if it finds real problems with few false alarms | in the first simplification after the map |
 | `nesso plugin check` on bundled plugins | with the CLI |
 | An app to install, made on the maintainer's Mac with `rune bundle`, not signed by Apple. Not tried yet | for the trial week |
 | A release workflow for macOS, started by a `v*` tag: `rune bundle` signs the app and has Apple approve it. Updates wait for milestone 5 | after the trial week, if we go on |
