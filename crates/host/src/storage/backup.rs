@@ -111,36 +111,88 @@ pub fn back_up(db: &Connection, folder: &Path, now: i64) -> Result<(), Error> {
     Ok(())
 }
 
-/// Puts a backup in place of a document that doesn't open, which is set aside. Fails without
-/// changing anything if the document is open or the backup isn't valid.
+/// What can replace a document that doesn't open.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Recovery {
+    pub folder: PathBuf,
+    /// The latest that can be read.
+    pub backup: Option<Backup>,
+}
+
+/// `None` if the document may be fine, and what stops it is something else. It reads whole backups,
+/// so it takes as long as opening the document.
+pub fn recovery(folder: &Path, error: &Error) -> Result<Option<Recovery>, Error> {
+    if !replaceable(error) {
+        return Ok(None);
+    }
+    let mut backups = backups(folder)?.into_iter();
+    Ok(Some(Recovery {
+        folder: folder.into(),
+        backup: backups.find(|backup| check(&backup.path).is_ok()),
+    }))
+}
+
+fn replaceable(error: &Error) -> bool {
+    matches!(error.code, ErrorCode::Damaged | ErrorCode::Missing)
+}
+
+/// `None` if the document opens: another Nesso may have replaced it since this one tried.
+fn own_unreadable(folder: &Path) -> Result<Option<Owned>, Error> {
+    let owned = own(folder)?;
+    match super::open_owned(folder) {
+        Ok(_) => Ok(None),
+        Err(error) if replaceable(&error) => Ok(Some(owned)),
+        Err(error) => Err(error),
+    }
+}
+
+/// Puts a backup in place of a document that doesn't open, which is set aside. Does nothing if it
+/// opens. Fails without changing anything if the document is in use or the backup isn't valid.
 pub fn restore(folder: &Path, backup: &Path, now: i64) -> Result<(), Error> {
-    let _owned = own(folder)?;
+    let Some(_owned) = own_unreadable(folder)? else {
+        return Ok(());
+    };
     let part = clear_part(folder)?;
-    fs::copy(backup, &part)?;
+    // Not `fs::copy`, which would also make the document read-only if the backup is.
+    io::copy(&mut File::open(backup)?, &mut File::create(&part)?)?;
     check(&part).map_err(|error| {
         let message = format!("This backup can't be used, choose another. {error}");
         Error::new(error.code, message)
     })?;
     sync(&part)?;
-    set_aside(folder, now)?;
+    set_aside(folder, now, false)?;
     fs::rename(&part, database_path(folder))?;
     Ok(sync(folder)?)
 }
 
-/// Renames the document, if there is one, together with the files that SQLite keeps next to it: a
-/// `-wal` left behind would be applied to the next document.
-fn set_aside(folder: &Path, now: i64) -> Result<(), Error> {
-    let path = database_path(folder);
-    let with = |path: &Path, suffix: &str| {
-        let mut path = path.as_os_str().to_owned();
-        path.push(suffix);
-        PathBuf::from(path)
-    };
-    let aside = folder.join(format!("nesso-unreadable-{}.db", stamp(now)?));
+/// Makes room for an empty document, which the next opening creates. Does nothing if the document
+/// opens. The backups are set aside too, or those of the new document would replace them one by one.
+pub fn start_from_empty(folder: &Path, now: i64) -> Result<(), Error> {
+    match own_unreadable(folder)? {
+        Some(_owned) => set_aside(folder, now, true),
+        None => Ok(()),
+    }
+}
+
+/// Renames the document and the files that SQLite keeps next to it: a `-wal` left behind would be
+/// applied to the next document.
+fn set_aside(folder: &Path, now: i64, backups: bool) -> Result<(), Error> {
+    for (from, to) in moves(folder, now, backups)? {
+        fs::rename(from, to)?;
+    }
+    Ok(sync(folder)?)
+}
+
+/// What to rename, of what is there. The database first: if this stops halfway, the document is
+/// missing instead of half there. The backups last, so that until then they can be restored.
+pub fn moves(folder: &Path, now: i64, backups: bool) -> Result<Vec<(PathBuf, PathBuf)>, Error> {
+    let aside = format!("nesso-unreadable-{}", stamp(now)?);
+    let files = ["", "-wal", "-shm", "-journal"]
+        .map(|suffix| (format!("nesso.db{suffix}"), format!("{aside}.db{suffix}")));
+    let backups = backups.then(|| ("backups".into(), format!("{aside}-backups")));
     let mut moves = Vec::new();
-    // The database first: if this stops halfway, the document is missing instead of half there.
-    for suffix in ["", "-wal", "-journal"] {
-        let (from, to) = (with(&path, suffix), with(&aside, suffix));
+    for (from, to) in files.into_iter().chain(backups) {
+        let (from, to) = (folder.join(from), folder.join(to));
         if to.try_exists()? {
             let message = format!("{} already exists; try again in a second", to.display());
             return Err(Error::new(ErrorCode::Disk, message));
@@ -149,10 +201,7 @@ fn set_aside(folder: &Path, now: i64) -> Result<(), Error> {
             moves.push((from, to));
         }
     }
-    for (from, to) in moves {
-        fs::rename(from, to)?;
-    }
-    Ok(sync(folder)?)
+    Ok(moves)
 }
 
 /// Where a copy is made before it gets its name. Clears what a crash may have left there: SQLite

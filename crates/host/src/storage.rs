@@ -5,12 +5,13 @@ mod database;
 pub(crate) mod json;
 mod writer;
 
-pub use backup::{Backup, backups, restore};
+pub use backup::{Backup, Recovery, backups, recovery, restore, start_from_empty};
 pub use writer::Problems;
 
 use crate::{Error, ErrorCode};
 use database::Change;
 use nesso_core::{Author, Document, Name, RecordType, Step, Transaction, Visit};
+use rusqlite::Connection;
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
@@ -61,19 +62,7 @@ impl Storage {
     ) -> Result<Self, Error> {
         fs::create_dir_all(folder)?;
         let owned = backup::own(folder)?;
-        let path = backup::database_path(folder);
-        let empty = match fs::metadata(&path) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => true,
-            metadata => metadata?.len() == 0,
-        };
-        // SQLite would delete a `-wal` without its database.
-        if empty && (path.with_extension("db-wal").try_exists()? || !backups(folder)?.is_empty()) {
-            return Err(Error::new(
-                ErrorCode::Missing,
-                "The document is missing from its folder; put it back, or restore a backup",
-            ));
-        }
-        let (db, document) = database::open(&path)?;
+        let (db, document) = open_owned(folder)?;
         let writer = Writer {
             db,
             owned,
@@ -164,6 +153,24 @@ impl Storage {
         // Better to stop than to go on without saving.
         self.queue.send(message).expect(ALIVE);
     }
+}
+
+/// Opens or creates the document in a folder that the caller owns.
+fn open_owned(folder: &Path) -> Result<(Connection, Document), Error> {
+    let path = backup::database_path(folder);
+    let empty = match fs::metadata(&path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => true,
+        metadata => metadata?.len() == 0,
+    };
+    // SQLite would delete a `-wal` without its database.
+    if empty && (path.with_extension("db-wal").try_exists()? || !backups(folder)?.is_empty()) {
+        return Err(Error::new(
+            ErrorCode::Missing,
+            "The document is missing from its folder; put it back, restore a backup, or start from \
+             empty",
+        ));
+    }
+    database::open(&path)
 }
 
 const ALIVE: &str = "the thread that writes runs as long as the storage";

@@ -87,7 +87,6 @@ A new arrow has no label until it gets a name. The current Nesso does this with 
 
 Still to build, each with the part that needs it:
 
-- **When the document doesn't open**, the window says why; it will also offer the latest backup that can be read, with its date. "Restore" is the main button, but always the person's choice, because it can lose up to a day of work. Next to "Restore", "Start from empty" sets the file aside, if there is one, and creates a new document. It asks first if there is a backup to restore. The backups are set aside too, or those of the new document would replace them one by one. Without it, a person with no backup would be stuck. For a document from a newer Nesso, it suggests updating instead.
 - **When a plugin brings a new version of its type**, the document opens as it is, and the records are converted when the plugin is enabled. If that fails, they stay as they were and only that plugin isn't enabled, which is what happens today whenever there are records.
 - **A lasting history** is designed with agents and sync. Until then the author of a change is only on its undo step, and who made the earlier changes won't be known.
 - **One owner at a time:** if the window is open, the CLI talks to it and changes show immediately; otherwise the CLI opens the storage directly. No always-on service.

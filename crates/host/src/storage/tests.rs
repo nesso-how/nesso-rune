@@ -699,6 +699,8 @@ fn a_failed_backup_leaves_the_older_ones() {
     assert!(!backup_folder.join("nesso.part").exists());
 }
 
+mod recovery;
+
 /// Another process, which runs one ignored test on a folder.
 struct Child(std::process::Child, BufReader<std::process::ChildStdout>);
 

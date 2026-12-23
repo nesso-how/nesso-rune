@@ -103,7 +103,7 @@ pub(crate) fn in_use() -> Error {
 pub(crate) fn damaged(reason: impl fmt::Display) -> Error {
     Error::new(
         ErrorCode::Damaged,
-        format!("The document can't be read ({reason}); restore a backup"),
+        format!("The document can't be read ({reason}); restore a backup, or start from empty"),
     )
 }
 

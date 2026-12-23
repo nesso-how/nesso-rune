@@ -10,7 +10,7 @@ use crate::{
 use nesso_core::{Author, Permissions};
 use nesso_host::{
     Caller, Error, ErrorCode,
-    storage::{Problems, Storage},
+    storage::{Problems, Recovery, Storage, recovery, restore, start_from_empty},
 };
 use nesso_ui::components::panel_header::{title, window_header};
 use nesso_ui::components::split_view::{PaneState, pane, split_view};
@@ -18,7 +18,11 @@ use nesso_ui::{root, theme, tooltips};
 use rune::machine::Effects;
 use rune::{AppHandle, Cx, El, KeyEvent, QuitReason, QuitResponse, Tx, col};
 use serde_json::{Value as Json, json};
-use std::{mem, path::PathBuf, time::SystemTime};
+use std::{
+    mem,
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
 
 pub struct Nesso {
     pub phase: Phase,
@@ -36,19 +40,31 @@ pub struct Nesso {
 pub enum Phase {
     Opening,
     Open(Box<Storage>),
-    NotOpen(Error),
+    NotOpen(NotOpen),
     /// The storage is with the task that closes it.
     Closing,
 }
 
+/// Why the document isn't open, and what can replace it, if that helps.
+pub type NotOpen = (Error, Option<Recovery>);
+
+/// What to open.
+pub enum Start {
+    Document,
+    Backup(PathBuf),
+    Empty,
+}
+
 /// Opening and closing each have one answer at a time, so a late one can't be taken for another.
 pub enum Event {
-    Opened(Result<Box<Storage>, Error>),
+    Opened(Result<Box<Storage>, NotOpen>),
+    Replace(Start),
     Close,
     Closed(Result<(), (Box<Storage>, Error)>),
 }
 
 enum Effect {
+    Open(PathBuf, Start),
     Show,
     Save(Box<Storage>),
     WarnUnsaved(Error),
@@ -60,7 +76,11 @@ fn step(phase: &mut Phase, event: Event) -> Effects<Effect> {
         (Phase::Opening, Event::Opened(Ok(storage))) => {
             (Phase::Open(storage), Effects::one(Effect::Show))
         }
-        (Phase::Opening, Event::Opened(Err(error))) => (Phase::NotOpen(error), Effects::none()),
+        (Phase::Opening, Event::Opened(Err(why))) => (Phase::NotOpen(why), Effects::none()),
+        (Phase::NotOpen((_, Some(recovery))), Event::Replace(start)) => {
+            let open = Effect::Open(recovery.folder, start);
+            (Phase::Opening, Effects::one(open))
+        }
         (Phase::Open(storage), Event::Close) => {
             (Phase::Closing, Effects::one(Effect::Save(storage)))
         }
@@ -69,7 +89,7 @@ fn step(phase: &mut Phase, event: Event) -> Effects<Effect> {
             Effects::one(Effect::WarnUnsaved(error)),
         ),
         (Phase::Closing, Event::Closed(Ok(())))
-        // Until it is open, there is nothing to lose.
+        // Until it is open, there is nothing to lose: replacing it can stop anywhere.
         | (Phase::Opening | Phase::NotOpen(_), Event::Close) => {
             (Phase::Closing, Effects::one(Effect::Quit))
         }
@@ -95,17 +115,20 @@ impl Nesso {
     }
 
     pub fn open(&mut self, folder: Result<PathBuf, Error>) {
-        if !matches!(self.phase, Phase::Opening) {
-            return;
+        if matches!(self.phase, Phase::Opening) {
+            self.load(folder, Start::Document);
         }
+    }
+
+    fn load(&self, folder: Result<PathBuf, Error>, start: Start) {
         let handle = self.handle.clone();
         self.work("open document", move || {
             let on_problems = move |problems: &Problems| {
                 let problems = problems.clone();
                 handle.update(|nesso, _| nesso.problems = problems);
             };
-            let storage = folder.and_then(|folder| Storage::open(&folder, now, on_problems));
-            Event::Opened(storage.map(Box::new))
+            let folder = folder.map_err(|error| (error, None));
+            Event::Opened(folder.and_then(|folder| load(&folder, start, on_problems)))
         });
     }
 
@@ -127,6 +150,7 @@ impl Nesso {
 
     fn apply(&mut self, effect: Effect, tx: &mut Tx) {
         match effect {
+            Effect::Open(folder, start) => self.load(Ok(folder), start),
             Effect::Show => self.show(),
             Effect::Save(storage) => {
                 self.work("close document", || Event::Closed(storage.close()));
@@ -220,6 +244,26 @@ impl Nesso {
     }
 }
 
+/// If replacing the document fails, it is opened as it is now, which tells what can still be done.
+pub fn load(
+    folder: &Path,
+    start: Start,
+    on_problems: impl Fn(&Problems) + Send + 'static,
+) -> Result<Box<Storage>, NotOpen> {
+    let replaced = match start {
+        Start::Document => Ok(()),
+        Start::Backup(backup) => restore(folder, &backup, now()),
+        Start::Empty => start_from_empty(folder, now()),
+    };
+    match Storage::open(folder, now, on_problems) {
+        Ok(storage) => Ok(Box::new(storage)),
+        Err(error) => Err(match recovery(folder, &error) {
+            Ok(recovery) => (replaced.err().unwrap_or(error), recovery),
+            Err(error) => (error, None),
+        }),
+    }
+}
+
 fn now() -> i64 {
     let time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     time.map_or(0, |time| time.as_millis() as i64)
@@ -227,10 +271,11 @@ fn now() -> i64 {
 
 pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, _: &mut Tx) -> bool {
     // A dialog keeps the keys for itself.
-    if nesso.question.is_some() || nesso.search.list.is_open() {
+    let dialog = nesso.question.is_some() || nesso.search.list.is_open();
+    if dialog || !matches!(nesso.phase, Phase::Open(_)) {
         return false;
     }
-    if key.is_command('k') && matches!(nesso.phase, Phase::Open(_)) {
+    if key.is_command('k') {
         search::open(nesso);
         return true;
     }
@@ -264,14 +309,14 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
             .children(messages::notices(nesso, theme))
             .children(content.map(|content| content.key("content").grow(1.0).min_h(0.0)))
     };
+    messages::question(nesso, theme, &mut overlays);
     let window = match &nesso.phase {
         Phase::Opening => main((system.leading, system.trailing), "", None, None),
-        Phase::NotOpen(error) => {
-            let why = messages::not_open(theme, error);
+        Phase::NotOpen(why) => {
+            let why = messages::not_open(theme, why);
             main((system.leading, system.trailing), "", None, Some(why))
         }
         Phase::Open(_) | Phase::Closing => {
-            messages::question(nesso, theme, &mut overlays);
             search::view(nesso, theme, &mut overlays);
             let side = explorer::view(nesso, theme, system.leading, &mut overlays);
             let panel = details::view(nesso, theme, system.trailing, &mut overlays);

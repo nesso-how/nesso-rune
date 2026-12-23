@@ -3,17 +3,23 @@
 use crate::details;
 use crate::messages::Question;
 use crate::search;
-use crate::window::{Nesso, Phase};
+use crate::window::{Nesso, Phase, Start, load};
 use nesso_host::{Error, ErrorCode, storage::Storage};
 use rune::{PointerPress, TextEdit};
 use serde_json::{Value as Json, json};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::{env, fs, process};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process,
+};
 
 type Scene = fn(&mut Nesso);
 
 pub const SCENES: &[(&str, Scene)] = &[
-    ("first-launch", empty),
+    ("first-launch", |n| {
+        empty(n);
+    }),
     ("explorer", |n| {
         sample(n);
     }),
@@ -107,7 +113,16 @@ pub const SCENES: &[(&str, Scene)] = &[
     ("not-open", |n| {
         let message = "The document is already open; close it there, or use that Nesso".into();
         let code = ErrorCode::InUse;
-        n.phase = Phase::NotOpen(Error { code, message });
+        n.phase = Phase::NotOpen((Error { code, message }, None));
+    }),
+    // Its buttons work, on a real damaged document.
+    ("damaged", |n| {
+        damaged(n);
+    }),
+    ("damaged-without-backups", |n| {
+        let folder = damaged(n);
+        fs::remove_dir_all(folder.join("backups")).expect("the backups can be deleted");
+        reload(n, &folder);
     }),
 ];
 
@@ -162,7 +177,35 @@ fn full_disk() -> Error {
     }
 }
 
-fn empty(nesso: &mut Nesso) {
+/// Leaves a document that can't be read, with a backup of the sample. Returns its folder.
+fn damaged(nesso: &mut Nesso) -> PathBuf {
+    let folder = empty(nesso);
+    create(nesso, "project", json!({ "name": "Memory" }));
+    // The next opening backs it up.
+    close(nesso);
+    reload(nesso, &folder);
+    close(nesso);
+    fs::write(folder.join("nesso.db"), "damaged").expect("the document can be replaced");
+    reload(nesso, &folder);
+    folder
+}
+
+fn close(nesso: &mut Nesso) {
+    if let Phase::Open(storage) = std::mem::replace(&mut nesso.phase, Phase::Opening) {
+        storage
+            .close()
+            .map_err(|(_, error)| error)
+            .expect("the sample is saved");
+    }
+}
+
+fn reload(nesso: &mut Nesso, folder: &Path) {
+    let loaded = load(folder, Start::Document, |_| {});
+    nesso.phase = loaded.map_or_else(Phase::NotOpen, Phase::Open);
+}
+
+/// Returns its folder.
+fn empty(nesso: &mut Nesso) -> PathBuf {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let next = NEXT.fetch_add(1, Ordering::Relaxed);
     let folder = env::temp_dir().join(format!("nesso-scene-{}-{next}", process::id()));
@@ -172,6 +215,7 @@ fn empty(nesso: &mut Nesso) {
     let storage = Storage::open(&folder, || 0, |_| {}).expect("a new folder opens");
     nesso.phase = Phase::Open(Box::new(storage));
     nesso.show();
+    folder
 }
 
 /// Returns the open project.
