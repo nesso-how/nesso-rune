@@ -29,19 +29,24 @@ fn key(window: &mut Window, key: Key) {
 const SPACED: &str = "Spaced repetition > slows down > Forgetting curve";
 
 #[test]
-fn a_connection_opens_the_other_concept_and_the_relation() {
+fn a_connection_opens_the_other_concept() {
     let mut window = Window::scene("connections");
-    window.click("Relation with Spaced repetition: slows down");
+    // Each row is only in the panel of the concept the other opens.
+    for _ in 0..2 {
+        window.click_on("list-item", "Spaced repetition slows down");
+        window.click_on("list-item", "slows down Forgetting curve");
+    }
+}
+
+#[test]
+fn a_relation_is_inverted_and_deleted() {
+    let mut window = Window::scene("relation");
     window.click("Invert");
     let inverted = "Forgetting curve > slows down > Spaced repetition";
     assert!(relations(&window).contains(&inverted.into()));
     undo(&mut window);
     assert!(relations(&window).contains(&SPACED.into()));
 
-    window.click_on("list-item", "From Spaced repetition");
-    window.click_on("button", "Forgetting curve");
-    // This one has no type.
-    window.click("Relation with Working memory");
     window.click("More");
     window.click_in_menu("Delete relation");
     assert_eq!(relations(&window).len(), 2);

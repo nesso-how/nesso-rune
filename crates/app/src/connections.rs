@@ -95,69 +95,39 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> Option<El> {
     (!all.is_empty()).then(|| list(theme, "Connections", rows))
 }
 
-/// It reads as a sentence: "→ causes Sleep" from the selected concept, "Sleep causes →" to it. The
-/// name opens the other concept, and the arrow with the type opens the relation.
+/// It opens the other concept.
 fn connection_row(theme: &'static Theme, connection: &Connection) -> El {
     let Connection { kind, here, .. } = connection;
     let other = name(&connection.other);
+    // The type reads in the direction of the arrow.
+    let (title, start) = match (kind.is_empty(), connection.leaves) {
+        (true, _) => (other.to_owned(), 0),
+        (_, true) => (format!("{kind} {other}"), 0),
+        (_, false) => (format!("{other} {kind}"), other.len() + 1),
+    };
+    let arrow = if connection.leaves {
+        &icons::ARROW_RIGHT
+    } else {
+        &icons::ARROW_LEFT
+    };
     let ink = if *here {
         theme.c.text_base
     } else {
         theme.c.text_muted
     };
-    let part = |label: String, shown: &str, spans: Vec<Span>, id: &str| {
-        let (shown, id) = (shown.to_owned(), id.to_owned());
-        let part = ListRow::new(label)
-            .key(&*id)
-            .control_size(ControlSize::Small)
-            .title_with(move |_, _| {
-                rich(shown, spans)
-                    .font(theme.ty.ui_medium)
-                    .color(ink)
-                    .truncate()
-            });
-        if !here {
-            return part;
-        }
-        part.on_press(move |nesso: &mut Nesso| {
-            go(nesso, nesso.explorer.open.clone(), Some(id.clone()));
-        })
-    };
-    let role = if *here { "button" } else { "text" };
-    let fit = |part: ListRow| part.build(theme).role(role).w_fit().max_w_full().px(8.0);
-    let concept = fit(part(other.to_owned(), other, vec![], &connection.other.id));
-    let bold = vec![Span::new(0, kind.len()).bold()];
-    let mut label = format!("Relation with {other}");
-    if !kind.is_empty() {
-        label = format!("{label}: {kind}");
-    }
-    let relation = part(label, kind, bold, &connection.relation);
-    let arrow = icon(&icons::ARROW_RIGHT, 14.0).color(theme.c.icon_muted);
-    let relation = if connection.leaves {
-        relation.leading(arrow)
-    } else {
-        relation.trailing_accessory(arrow)
-    };
-    let relation = fit(relation).gap(if kind.is_empty() { 0.0 } else { 6.0 });
-    let parts = if connection.leaves {
-        [relation, concept]
-    } else {
-        [concept, relation]
-    };
-    let row = row()
+    let (shown, bold) = (title.clone(), Span::new(start, start + kind.len()).bold());
+    let row = ListRow::new(title)
         .key(&*connection.relation)
-        .role("listitem")
-        .w_full()
-        .px(2.0)
-        // On two lines, the parts stay closer to each other than to the next connection.
-        .py(4.0)
-        .flex_wrap()
-        .children(parts);
-    if *here {
-        row
-    } else {
-        row.help("Not in this project")
+        .title_with(move |font, _| rich(shown, vec![bold]).font(font).color(ink).w_full())
+        .leading(icon(arrow, 14.0).color(theme.c.icon_muted));
+    if !here {
+        return row.build(theme).help("Not in this project");
     }
+    let id = connection.other.id.to_string();
+    row.on_press(move |nesso: &mut Nesso| {
+        go(nesso, nesso.explorer.open.clone(), Some(id.clone()));
+    })
+    .build(theme)
 }
 
 /// What the panel says of the selected relation, before its projects.
