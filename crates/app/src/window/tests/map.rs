@@ -605,13 +605,16 @@ fn with_view(code: &str) -> Window {
     let files = Sources::new()
         .with("package.json", package.to_string())
         .with("init.js", code);
-    window.update(move |nesso| enable(nesso, files));
+    window.update(move |nesso| {
+        nesso.camera = Rc::default();
+        enable(nesso, files);
+    });
     window
 }
 
 /// In the place of those that were.
-fn enable(nesso: &mut Nesso, files: Sources) {
-    let mut plugins = plugins::none(Rc::default());
+pub fn enable(nesso: &mut Nesso, files: Sources) {
+    let mut plugins = plugins::none(nesso.camera.clone());
     let Phase::Open(storage) = &mut nesso.phase else {
         panic!("the scene is open");
     };
@@ -670,7 +673,7 @@ fn a_stored_color_that_is_not_valid_is_drawn_as_none() {
     let mut window = Window::scene("map");
     window.update(|nesso| {
         let maps = include_str!("../../../../../plugins/maps/init.js");
-        // Only Maps can write its records, and it has no command for the color.
+        // Only Maps can write its records, and its command refuses such a color.
         let code = r#"commands.move = () =>
             nesso.apply(nesso.list("maps.node").map(({ id }) => ({ update: id, fields: { color: "gold" } })));"#;
         let files = plugins::bundled().with("init.js", format!("{maps}{code}"));
@@ -718,4 +721,60 @@ fn an_event_stops_at_what_is_refused() {
     window.click_at(EMPTY);
     assert!(window.ui.state.refused.is_some());
     assert_eq!(window.selected(), Some("Forgetting curve"));
+}
+
+#[test]
+fn a_drag_whose_events_fail_is_given_up_at_the_first() {
+    let mut window = with_view(
+        r#"return ui.scene({
+            layers: [{ type: "rects", points: [0, 0, 900, 900], ids: ["a"] }],
+            onDrag() { throw new Error("no"); },
+        });"#,
+    );
+    let (x, y) = window.hold_at(EMPTY, (20.0, 0.0));
+    let refused = window.ui.state.refused.take();
+    assert!(refused.unwrap().starts_with("test: "));
+    for i in 1..=5 {
+        window.ui.pointer_move(x + i as f32, y);
+        window.frame();
+    }
+    window.release((x + 5.0, y));
+    assert_eq!(window.ui.state.refused, None);
+    // Nothing stopped, so the next one is tried.
+    window.pull(EMPTY, (x, y));
+    assert!(window.ui.state.refused.is_some());
+}
+
+#[test]
+fn a_failed_event_gives_up_the_drag_in_progress() {
+    let mut window = Window::scene("explorer");
+    window.update(|nesso| {
+        let maps = include_str!("../../../../../plugins/maps/init.js");
+        let drag = "onDrag({ phase, ...event }) {";
+        assert!(maps.contains(drag));
+        let fails = format!("{drag} if (event.dx > 50) throw new Error(\"no\");");
+        let files = plugins::bundled().with("init.js", maps.replace(drag, &fails));
+        enable(nesso, files);
+        // Otherwise the map stays as the plugin before this one drew it.
+        let concept = nesso.details.concepts[0].id.to_string();
+        details::select(nesso, [concept]);
+    });
+    let names = ["Forgetting curve", "Working memory", "Spaced repetition"];
+    let before = names.map(|name| window.place(name));
+    // Their places are only in the memory of the script, which starts again.
+    let (x, y) = window.hold(names[0], (20.0, 90.0));
+    window.ui.pointer_move(x + 60.0, y);
+    window.frame();
+    assert!(window.ui.state.refused.is_some());
+    window.release((x + 60.0, y));
+    window.click("Dismiss");
+    let are_at = |window: &Window, places: [(f32, f32); 3]| {
+        let mut both = names.into_iter().zip(places);
+        both.all(|(name, place)| near(window.place(name), place))
+    };
+    assert!(are_at(&window, before));
+    assert_eq!(window.nodes(), 0);
+    let end = window.hold(names[0], (20.0, 90.0));
+    window.release(end);
+    assert!(are_at(&window, [end, before[1], before[2]]));
 }

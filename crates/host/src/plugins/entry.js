@@ -41,7 +41,7 @@ const plugin = require("../init.js");
 
 module.exports = {
   exported: () =>
-    ["commands", "views"].flatMap((kind) => {
+    ["commands", "views", "sections"].flatMap((kind) => {
       const all = plugin[kind] ?? {};
       const names = Object.keys(all).filter((name) => typeof all[name] === "function");
       return names.map((name) => `${kind}.${name}`);
@@ -56,5 +56,9 @@ module.exports = {
       running = false;
     }
   },
-  view: (view, name, context) => plugin.views[name](view, JSON.parse(context)),
+  // `id` is like `views.map`.
+  draw: (view, id, context) => {
+    const [kind, name] = id.split(".");
+    return plugin[kind][name](view, JSON.parse(context));
+  },
 };

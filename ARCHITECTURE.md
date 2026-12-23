@@ -101,7 +101,7 @@ Errors are like the core's, with more codes, all in the host's `ErrorCode`.
 
 ### Plugins
 
-`Plugins` holds the plugins that are enabled. `Plugins::enable` takes the files of one, reads its manifest, starts its code, and declares its record types. `Plugins::commands` and `Plugins::run` then cover Nesso's commands and theirs. `Plugins::views` lists what they can show, and `Plugins::view` draws one.
+`Plugins` holds the plugins that are enabled. `Plugins::enable` takes the files of one, reads its manifest, starts its code, and declares its record types. `Plugins::commands` and `Plugins::run` then cover Nesso's commands and theirs. `Plugins::views` and `Plugins::sections` list what they can show, and `Plugins::draw` draws one.
 
 It is apart from `Storage` because a script stays on the thread that started it, while a document is opened and closed on another.
 
@@ -132,7 +132,8 @@ It is apart from `Storage` because a script stays on the thread that started it,
         "params": { "concept": { "ref": "concept" }, "at": "date", "rating": "number" }
       }
     },
-    "views": { "review": { "label": "Review" } }
+    "views": { "review": { "label": "Review" } },
+    "sections": { "schedule": { "for": "concept", "label": "Next review", "several": true } }
   }
 }
 ```
@@ -141,9 +142,10 @@ It is apart from `Storage` because a script stays on the thread that started it,
 - A field is `text`, `number`, `boolean`, `date`, or a reference, and required unless it says `"optional": true`. An optional reference is `{ "ref": "group", "optional": true }`. A record type with a key adds `"key": ["membership"]`.
 - What the plugin declares has a short name, to which Nesso adds the plugin's id: `answer` becomes `review.answer`. So a plugin can't declare anything in another's name. Everywhere else names are full, even for its own types.
 - The id can't be the first part of one of Nesso's commands, such as `project`, nor that of a plugin already enabled.
+- A section says the record type it is about in `for`. With `several` it is also there when more than one is selected, and with `view`, such as `"view": "review"`, only while that view of the same plugin is shown.
 - `read` and `write` list record types of Nesso; `write` includes reading. A plugin can always read and write its own types, and can't reach those of others.
 
-**The code** starts from `init.js`, and exports a function for each command and each view, with the same name:
+**The code** starts from `init.js`, and exports a function for each command, view, and section, with the same name:
 
 ```js
 const nesso = require("nesso");
@@ -161,6 +163,9 @@ module.exports = {
   views: {
     review: (view, ctx) => ui.text(nesso.get(ctx.project).fields.name),
   },
+  sections: {
+    schedule: (view, ctx) => ui.text(`${ctx.selection.length} to review`),
+  },
 };
 ```
 
@@ -169,26 +174,28 @@ module.exports = {
 | `get(id, fields)` | gives a record as `{ id, type, fields }`, or `null` |
 | `list(type, filter, fields)` | gives those of a type, by id; the filter, optional, is the fields they must have |
 | `apply(operations)` | makes a batch of `{ create: type, id, fields }`, `{ update: id, fields }`, and `{ delete: id }` |
-| `run(command, params)` | runs a command of Nesso and gives its result; undo and redo are refused, because they can't be part of another change. In an event of a view it is different, see "Views" |
-| `select(ids, options)` | in an event of a view, selects these records and no others; `[]` goes back to the project, and `{ rename: true }` puts the cursor in the name of the only one |
+| `run(command, params)` | runs a command of Nesso and gives its result; undo and redo are refused, because they can't be part of another change. In an event it is different, see "Views and sections" |
+| `select(ids, options)` | in an event, selects these records and no others; `[]` goes back to the project, and `{ rename: true }` puts the cursor in the name of the only one |
 | `measure(text, style)` | gives the width of a line of text in points; the style, optional, has `size` and `bold`. Italic is as wide, because our font has none and Rune slants the upright one |
 
 - Values are written as in the document on disk (see "Files"): a date is a number, a reference is `{ "@id": id }`. In an update, `null` clears a field. In the parameters of a command a reference is a plain id, as in Nesso's commands. `NaN` and infinity are refused.
 - **The `fields` of `get` and `list`** are the names of those to give, such as `nesso.get(id, ["name"])`; without them, all. One that the record type doesn't have is an error, and an optional one that is empty is missing from the answer. In a view, ask only for what it uses: it is drawn again when any of them changes.
 - A type with a key needs no `id` in `create`; any other does.
 - An `update` needs a record that was there before its `apply`: one created in the same batch gets all its fields in `create`.
-- The functions work only while one of the plugin's commands runs or one of its views is drawn or used, and only a command can `apply`, so every change belongs to a command. A command can't be async, and fails if code it left for later calls them after it returned.
+- The functions work only while one of the plugin's commands runs or one of its views or sections is drawn or used, and only a command can `apply`, so every change belongs to a command. A command can't be async, and fails if code it left for later calls them after it returned.
 - A command is one undo step, and sees its own changes. **If one of its `apply` or `run` fails, the whole command fails and changes nothing, even if the code catches the error**: otherwise it could go on believing that something was done. `get` and `list` change nothing, so catching their errors is fine.
 - An error thrown by these functions has a `code` and a `message`. A command that throws an error of its own fails with `plugin-failed`.
 - The author of the changes is the plugin, also when a person starts the command, and only the plugin's permissions count. That is why, for now, only a person can run these commands: an agent could otherwise do what only the plugin may.
 
-**Views.** A view describes what to show, and Rune draws it. It receives `view`, Rune's own argument, which also says whether the theme is dark, and `ctx`, with the id of the open project and the `selection`, always a list, even for one record.
+**Views and sections.** A view shows the open project in the center, a section what is selected in the right panel. They work in the same way, so what follows about a view holds for a section too. A view describes what to show, and Rune draws it. It receives `view`, Rune's own argument, which also says whether the theme is dark, and `ctx`, with the id of the open project and the `selection`, always a list, even for one record. A section gets there only the records of its type.
 
 - It is called again when something it read changes, when `ctx` or the theme does, or after its plugin's code has run, as in an event or a command. There is nothing to declare, so nothing to forget: a view can't use a field it didn't ask for.
 - **What it read** is counted by record type and field, not by record, which is simpler and never misses a change. So it is also called again when another record of the same type changes in a field it read, or is created or deleted. A filter counts as reading its fields, and a `get` that found nothing waits for that record. What was read once counts until the plugin is enabled again, because a view can keep a part drawn before.
 - **While it is drawn it can only read.** An event, such as a click, can also `run` the commands of its plugin and `select`. Those start once the event is over, because the script can't run a command while it is running: so `run` gives no answer there, and what needs the id of a new record chooses it beforehand. All the commands of an event are one undo step, named after the first: if one is refused none changes anything, and the selection stays as it was, so it never follows a change that wasn't made. Each still has only the permissions it would have on its own. That is why a command needs no list in its parameters: to move five concepts, an event runs the same command five times.
 - **A `console.error` during an event counts as that event failing**, also when the plugin wrote it itself: Rune only logs the error of an event, so Nesso can't tell the two apart. Use `console.warn` for anything else.
-- **If a view or an event fails**, Nesso does nothing of what the event asked for, starts the script again, and gives the reason in place of every view of that plugin until `Plugins::retry`. An event also fails if one of its `run` or `select` is refused and the code catches the error. It never tries again by itself, or a slow view would block the window at every change. The plugin's commands still work.
+- **If a view fails while it is drawn**, the reason takes its place until `Plugins::retry`, and the other views, the sections, and the commands of the plugin still work. It is never tried again by itself, or a slow view would block the window at every change.
+- **If an event fails**, Nesso does nothing of what it asked for and says why, and nothing stops: a script doesn't say which of its views an event came from. An event also fails if one of its `run` or `select` is refused and the code catches the error.
+- **After either**, the script starts again, because its variables can be wrong, so all of them lose what they kept there.
 - The rows of a `ui.virtualList` are drawn after the view has returned, when the document is no longer lent: read what they need before.
 - The storage lends the document to the script only for that call. If something held it longer, the next change would have to copy it all; it panics instead, so that a test finds it.
 - The caller of `Plugins::new` gives the colors and the elements a view can use besides Rune's.
@@ -341,10 +348,11 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 
 **Explorer.** Two levels, group → project: no nested folders and no files. Pinned projects come first, then the groups, then the projects without one, in the order the person gives them; the pinned ones follow it too, so they can't be moved there. A pinned project also appears in its group; when open, only the row in the group is highlighted. An icon at the bottom switches between light and dark; until it is pressed, the window follows the system. "New group" and "New project" are icons at the right of its header, and create the record at once, with the cursor in its name; until it has one it reads "Untitled". Dragging a row, or "Move up" and "Move down" in its menu, changes the order; a project can also be dragged to another group or out of them, and the title for projects without a group appears for that even when there are none. A project dropped on a title goes last there. The menu of a row can also rename, pin, move to a group, and delete, as in the current Nesso. Deleting a project also deletes the concepts found only there, with a checkbox to keep them: concepts created by mistake would otherwise pile up in the graph.
 
-**Plugins.** Maps, the one that comes with the program, is inside it, and is enabled each time a document opens, through the same function as any other. If it can't be, a notice says why. The app gives views two things:
+**Plugins.** Maps, the one that comes with the program, is inside it, and is enabled each time a document opens, through the same function as any other. If it can't be, a notice says why. The app gives views and sections three things:
 
 - **Colors** by name, `background`, `surface`, `text`, `muted`, `border`, `line`, and `primary`, so that they follow the theme. `line` is for lines, on which `border` would be too faint. For what a person colors there are also eight presets, `neutral`, `sand`, `peach`, `rose`, `sage`, `mint`, `sky`, and `lavender`, which follow the theme too, and any `"#rrggbb"`, the same in both themes.
 - **`ui.scene`**, the scene of `crates/ui`. One camera serves the window, because only one scene is shown at a time.
+- **`ui.button({ icon, label, pressed, onPress })`**, a button with an icon, `bold`, `italic`, or `strikethrough`, and its label as a tooltip. `pressed` is `true`, `false`, or `"mixed"`, for what only some of the selected records have: then it has an edge, and the tooltip adds "(only some)". Another value is an error. More icons, and buttons that aren't on or off, come with the first plugin that needs them.
 
 ```js
 ui.scene({
@@ -373,7 +381,7 @@ Each layer is over those before it. `id` is `null` on the empty space, where dra
 - **Wrong values.** An unknown type or color, a point that isn't a finite number, an id that is neither a text nor a list of at least one text, or a missing color stop the view with an error that says what a layer can be. Points left over after the last whole shape are ignored, and so are valid ids without a shape. A size, a width, or a text style of the wrong kind counts as not given.
 - **Size.** Rune passes at most 65,536 values to a scene, counting every number, text, list, and object. All the points of a layer count as one, because the host's `entry.js` turns them into bytes, which a plugin doesn't see. A scene that is too large stops the view with an error that says so, instead of losing what is over.
 
-**Center.** The open project, in the first view a plugin has, today the map. If the view fails, its space says why and offers "Try again", and the rest of the window works. "New concept" creates one without a name, selects it, and puts the cursor in its name in the panel. With no concepts, the center asks "What are you studying?" and offers "New project" and "Import from Nesso".
+**Center.** The open project, in the first view a plugin has, today the map. If the view fails, its space says why and offers "Try again", and the rest of the window works. If one of its events fails, a notice says why, and a drag in progress is given up, or it would fail again at every movement. "New concept" creates one without a name, selects it, and puts the cursor in its name in the panel. With no concepts, the center asks "What are you studying?" and offers "New project" and "Import from Nesso".
 
 **Graph.** Every concept, also those in no project, in the center when no project is open: "Graph" in the Explorer opens it, and so does the end of an import. It is part of the app, not a plugin, for performance. A bubble is larger the more relations it has, and the concepts of one project gather. A click selects a concept, highlights its neighbors, and shows it in the panel, or selects a relation by its line; a double click opens the first of its projects, as the search does. The types of relations show only near the selected concept or the one under the pointer. With nothing selected the panel shows a hint. Names and notes can be edited there, but creating a concept needs an open project. Positions, also after dragging a bubble, and the camera last until the app closes: nothing is saved in the document. The same document always starts the same, because the first positions come from the ids.
 
@@ -401,6 +409,7 @@ Several are selected in the same way on the map and on the graph, by the app and
 - **Undo** has two levels. In a field it is the field's own, and never goes past it. Outside, all that was written in one visit is one step; looking at another window doesn't end the visit.
 - **Connections** are for moving around: clicking one opens the other concept. The arrow gives the direction, and the type, in bold, reads along it: "→ causes Sleep", "← Sleep causes". Those to concepts outside the project come last, in gray, and can't be opened. A relation is selected on the map or on the graph.
 - **Several records.** The panel shows how many concepts and relations are selected. Only concepts: also their names, where clicking one selects only that one, and their projects, with how many of them each contains; opening one of those keeps selected the ones it contains. Only relations of the same type: the type, and a button that inverts them, each for all of them at once. What makes sense for one record, such as "Connect to…", isn't there.
+- **Sections of plugins** come after the app's, each for the records of its type among those selected, also with others of another type. A click on its title closes it, until the program closes; a closed one runs no code. One that fails says why in its own space, with "Try again".
 - **Relation types.** A type no relation uses is hidden from the list, not deleted: with sync, another device could be creating a relation with it, which would then be lost. Typing its name again brings it back.
 - **Deleting** keeps concepts created by mistake from piling up in the graph. The Delete key takes a concept out of the open project, and deletes it if it is in no other. A relation is deleted without asking, because undo brings it back. In the "…" menu, "Remove from project" always keeps it, and "Delete concept" deletes it everywhere, asking first if it is in other projects. With several selected the same rules apply to each, all in one undo step, and the question, asked once, says that some are in more than one project. "Remove from project" is there only if no relation is selected. Without an open project the Delete key does nothing. The Explorer keeps the Delete key for itself, so that it never deletes a concept while a project is highlighted.
 
@@ -411,7 +420,7 @@ Several are selected in the same way on the map and on the graph, by the app and
 
 **Scenes and tests.** Each scene brings its own made-up document in a temporary folder, deleted when it ends, so `--scene` never opens the real one, nor touches `window.json`: `cargo run -p nesso-app -- --scene explorer`. Its records always have the same ids, so two images of a scene differ only if something changed, except in `damaged`, which shows the time. Where something moves for a while, as in the graph, `--at 12` is needed instead of `--settle`. A `--script` holds a key such as Shift with `{"t":0.4,"modifier":"ShiftLeft","down":true,"mods":"shift"}`. The tests press keys and click in the same scenes, without a window.
 
-**Measuring.** For agents, before and after touching these parts: how long it takes to open a made-up document of 2,000 concepts, write a letter in a note and in the search with a map of 200 concepts open, drag one of those and all of them, zoom that map, move the graph of them all, and import a backup. Letters are timed until the window has drawn them, except for the work of the graphics card. It isn't a check, because times change from one computer to another. It is a test that runs only when asked, so it uses the window of the tests and is never part of the app:
+**Measuring.** For agents, before and after touching these parts: how long it takes to open a made-up document of 2,000 concepts, write a letter in a note and in the search with a map of 200 concepts open, drag one of those and all of them, select one and all, make them all bold, zoom that map, move the graph of them all, and import a backup. Letters are timed until the window has drawn them, except for the work of the graphics card. It isn't a check, because times change from one computer to another. It is a test that runs only when asked, so it uses the window of the tests and is never part of the app:
 
 ```sh
 cargo test --release -p nesso-app measure -- --ignored --nocapture
@@ -430,7 +439,8 @@ The project says **which** concepts are there, Maps **where** they are and how t
 
 Both types are declared in full from the start, because changing a declaration that has records needs a conversion.
 
-- **`color`** is the name of a preset or `#rrggbb`, as in the current Nesso. For now a color and a style come only from there. The core knows only that it is a text, so one that is neither, as in a file edited by hand, is drawn as no color.
+- **`color`** is the name of a preset or `#rrggbb`, as in the current Nesso. For now a color comes only from there. The core knows only that it is a text, so one that is neither, as in a file edited by hand, is drawn as no color.
+- **"Style on the map"** is the section with bold, italic, and strikethrough, for all the selected concepts. A press gives the style to all of them, or takes it away if all have it. It runs `maps.style` for each, one undo step. That command changes only what it is given, also a color, and `null` clears it. A concept without a saved position gets one, as after a drag.
 - **A selected concept with a color** keeps it inside the border, with the background in between, so the border shows even on a color equal to its own. The same goes for the one an arrow is dragged to.
 - **A map opens showing everything.** Where it was left isn't remembered.
 - **A concept without a position** goes near one it is related to that has a position, however it joined the project. If the selected relation is one of its own, it goes near that one: it joined by being connected. Otherwise it gets the first free spot of a grid under the others. It keeps its place while the program is open. It isn't saved, because a view can't write: on a map where nothing was ever dragged, a new concept can take another's spot after a restart.

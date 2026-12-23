@@ -77,6 +77,13 @@ pub const SCENES: &[(&str, Scene)] = &[
         let selected = ["sand", "sky", "#fff6bf", "#1d2b53", "#ff3d00"];
         colors(n, &[&selected[..], &PRIMARY, &["All", ""]].concat());
     }),
+    ("style", |n| colors(n, &["All"])),
+    ("style-several", |n| colors(n, &["sand", "sky"])),
+    ("style-mixed", |n| colors(n, &["Italic", "All"])),
+    ("style-narrow", |n| {
+        colors(n, &["Italic", "All"]);
+        n.details.pane.set_width(200.0);
+    }),
     ("delete-several", |n| {
         several(n, true, false);
         n.question = Some(Question::DeleteSelected(2));
@@ -276,7 +283,7 @@ fn map(nesso: &mut Nesso) {
 const PRIMARY: [&str; 2] = ["#1a202b", "#e6e8ec"];
 
 /// A map with every preset, other colors, and the styles, each on a concept named after it. It
-/// comes from a backup, the only way to give them for now.
+/// comes from a backup.
 fn colors(nesso: &mut Nesso, selected: &[&str]) {
     let folder = empty(nesso);
     let look = |name: &str| match name {

@@ -35,7 +35,7 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 **Order**, for what is left:
 
 1. The rest of the map, a PR for each:
-   1. Choosing the colors and styles of concepts in the right panel, in the section of a plugin.
+   1. Choosing the color of concepts, in the section that has their style.
    2. Boxes around nearby concepts, with their button.
 2. Copy, cut, and paste.
 3. Filters and outlines on the graph.
@@ -49,6 +49,7 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 - The window can't be made narrower than 780 points, or lower than 480.
 - On the map and on the graph, a click with Cmd, Ctrl, or Shift adds to the selection, and dragging with Shift draws a rectangle that follows the pointer. Ctrl+click must not open a menu instead.
 - Dragging one of several selected concepts moves them together, and Cmd+Z brings them all back.
+- In "Style on the map", the tooltips of the three buttons, and whether an edge is clear enough for a style that only some of the selected concepts have.
 - A click on the shared segment of an arrow, or on its type, selects all its relations, and dragging the dot at its end moves them together. Near the other concepts the arrow can split while it is dragged, and the dot then disappears; after the release it is there only if they still share one arrow.
 
 **Done when** the maintainer has used it for a week on real projects. If the old Nesso is still the one they go back to, we find out why before going on.
@@ -126,13 +127,11 @@ Each plugin's details are decided when that plugin is designed. The API can chan
 
 **API**
 
-Sections are exported like views, with the ids the manifest declares, and work in the same way:
+`ui.color({ label, color, onChange })` is a swatch that opens a color picker, for the section of Maps:
 
-```js
-module.exports = {
-  sections: { schedule: (view, ctx) => … },
-};
-```
+- `color` is a preset, `#rrggbb`, nothing, or `"mixed"`. `onChange({ phase, color })` has `move` while choosing, `end` with the choice, or `cancel`.
+- The app draws the picker over the window and keeps it open: the square, the hue, and the field for the code of Rune Kit, with a row of ours for "No color" and the eight presets, which are saved by name. While it is open it has the keyboard. Closing it with a valid code in the field is an `end`.
+- Maps shows the color of a `move` on the map without saving it, and runs `maps.style` only at the `end`, so a choice is one undo step.
 
 Agents and sync will write operations in the same shape as `apply`.
 
@@ -158,8 +157,7 @@ Built when a plugin first reads another's data, probably with Reading and Review
 Still to add to the one in `ARCHITECTURE.md`; until they work, declaring them is an error:
 
 ```json
-"uses": { "reading.excerpt": { "version": 1, "optional": true } },
-"sections": { "schedule": { "for": "concept", "label": "Review" } }
+"uses": { "reading.excerpt": { "version": 1, "optional": true } }
 ```
 
 - TypeScript types are generated from the declared fields, which the core checks.
@@ -175,6 +173,7 @@ Drawing, selecting, connecting, and bending them is in `ARCHITECTURE.md`; still 
 **Controls of the map**
 
 - **On the map,** next to the button that shows everything: one that shows or hides the boxes, also with G.
+- **Cmd+B, Cmd+I, and Cmd+Shift+X** for the style of the selected concepts, as today, once plugins can declare shortcuts.
 - **In the header,** a plugin has only the tab of its view, so it doesn't compete for room with the buttons there.
 - **Copy, cut, and paste.** Pasting in another project adds the same concepts there, without a copy of them, because concepts are shared; cutting takes them out of the project they were in. They keep their places relative to each other.
 - No lock for the map, which the current Nesso has.
@@ -200,17 +199,17 @@ A normal `npm publish` from the author's account, with no registry or package ma
 The navbar stays as in the current Nesso. Neither it nor the Explorer is extensible, apart from view tabs and menu commands. A plugin extends the window in two places:
 
 - **View:** fills the central content. Still to build is a tab for each in the navbar, once there are two. A view's controls live in the view.
-- **Section:** a block in the right panel. The app's sections come first. Plugin sections can be collapsed from the start; reordering and hiding them arrive when there are at least two.
+- **Section:** a block in the right panel. Still to build is reordering and hiding them, once there are at least two.
 
 **Settings** is a dialog. It takes the light and dark switch from the bottom of the Explorer, and adds going back to following the system.
 
 The right panel shows the details of what is selected, whichever view is open. No plugin takes over the whole panel.
 
-The app sections in this table are those still to build. A section declares which record type it appears for (`for`) and, if needed, only in which view (`view`). If a section breaks, it shows the error in its own space and the rest keeps working. For example:
+The sections still to build, for example:
 
 | Selection | App sections | Plugin sections |
 |---|---|---|
-| Concept | | Maps: color and style, only in the map view. Review: next date. Reading: linked excerpts |
+| Concept | | Maps: color, with the style. Review: next date. Reading: linked excerpts |
 | Excerpt | | Reading: text, source, create concept |
 | Nothing | | Reading: project sources |
 
@@ -225,7 +224,6 @@ Selecting concepts and relations, also several, is in `ARCHITECTURE.md`; still t
 - **What:** also the records a plugin makes selectable, such as an excerpt or a source. Not groups, nor internal records such as nodes and answers.
 - **How:** also a command.
 - **Switching view** keeps it.
-- **Several records at once:** the panel also shows the sections that declare they handle more than one, such as color and style, which apply to all the selected concepts.
 - Selecting doesn't move the view: "show on map" is a separate command.
 - Text highlighted with the cursor is not a selection: the excerpt is, once created.
 
@@ -239,7 +237,7 @@ Selecting concepts and relations, also several, is in `ARCHITECTURE.md`; still t
 Still to build:
 
 - **The other components we use**, re-exported from Rune Kit, plus the few it lacks. They arrive when a screen needs them. We adapt them first through the theme, and with our own code only where that isn't enough.
-- **The same components for plugins**, as `ui.button` and so on: `@rune/ui` has only boxes and text, so each plugin would otherwise draw its own button. Each arrives when a plugin needs it, but before others start writing plugins there are at least a button with text, a text field, a checkbox, and a menu: a plugin can draw other controls by itself, but not a text field, which has to keep its cursor and text.
+- **The same components for plugins**, besides `ui.button`, which has only an icon: `@rune/ui` has only boxes and text, so each plugin would otherwise draw its own button. Each arrives when a plugin needs it, but before others start writing plugins there are at least a button with text, a text field, a checkbox, and a menu: a plugin can draw other controls by itself, but not a text field, which has to keep its cursor and text.
 - **A web gallery**, perhaps, as a catalog for plugin authors.
 
 | Rule | Checked by |

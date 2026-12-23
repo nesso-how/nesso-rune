@@ -207,6 +207,11 @@ impl Camera {
         self.moved.set(false);
     }
 
+    /// Gives up the drag in progress: the pointer does nothing more until it is pressed again.
+    pub fn let_go(&self) {
+        self.gesture.take();
+    }
+
     /// The same at once, without drawing the scene.
     pub fn show_all(&self) {
         self.moved.set(false);

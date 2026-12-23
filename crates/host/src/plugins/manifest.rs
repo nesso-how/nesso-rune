@@ -1,7 +1,7 @@
 //! The manifest: the `nesso` field of a plugin's `package.json`.
 
 use crate::{
-    Command, View,
+    Command, Section, View,
     commands::{Action, commands},
     storage::json::read_field,
 };
@@ -19,6 +19,7 @@ pub struct Manifest {
     pub permissions: Permissions,
     pub commands: Vec<Command>,
     pub views: Vec<View>,
+    pub sections: Vec<Section>,
 }
 
 impl Manifest {
@@ -32,7 +33,9 @@ impl Manifest {
                  or Nesso"
             ));
         }
-        let known = ["api", "commands", "id", "read", "types", "views", "write"];
+        let known = [
+            "api", "commands", "id", "read", "sections", "types", "views", "write",
+        ];
         only("nesso", &nesso, &known)?;
 
         let id = nesso.get("id").and_then(Json::as_str).unwrap_or_default();
@@ -90,8 +93,34 @@ impl Manifest {
             check_name(&at, name)?;
             let json = object(&at, Some(json))?;
             only(&at, &json, &["label"])?;
-            let (id, label) = (full(name), label(&at, &json)?);
+            let id = full(&format!("views.{name}"));
+            let label = label(&at, &json)?;
             views.push(View { id, label });
+        }
+        let mut sections = Vec::new();
+        for (name, json) in &object("nesso.sections", nesso.get("sections"))? {
+            let at = format!("nesso.sections.{name}");
+            check_name(&at, name)?;
+            let json = object(&at, Some(json))?;
+            only(&at, &json, &["for", "label", "several", "view"])?;
+            let record_type = json.get("for").and_then(Json::as_str).unwrap_or_default();
+            exists(&format!("{at}.for"), record_type, &known)?;
+            let view = json.get("view").map(|view| {
+                let id = full(&format!("views.{}", view.as_str().unwrap_or_default()));
+                let found = views.iter().find(|view| view.id == id);
+                let found = found.ok_or_else(|| {
+                    format!("{at}.view must be the name of a view in nesso.views, not {view}")
+                });
+                found.map(|view| view.id.clone())
+            });
+            let several = json.get("several").map_or(Some(false), Json::as_bool);
+            sections.push(Section {
+                id: full(&format!("sections.{name}")),
+                label: label(&at, &json)?,
+                record_type: record_type.into(),
+                view: view.transpose()?,
+                several: several.ok_or_else(|| format!("{at}.several must be true or false"))?,
+            });
         }
         Ok(Self {
             id: id.into(),
@@ -99,6 +128,7 @@ impl Manifest {
             permissions: Permissions::Only { read, write },
             commands,
             views,
+            sections,
         })
     }
 }

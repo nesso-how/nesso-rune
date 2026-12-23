@@ -1,10 +1,9 @@
 //! The center of the window, where a plugin shows the open project.
 
-use crate::{details, window::Nesso, window::Phase};
-use nesso_ui::components::button::Button;
-use nesso_ui::components::empty_state::empty_state;
+use crate::{details, plugins, window::Nesso};
+use nesso_host::View;
 use nesso_ui::components::icon_button::icon_button;
-use nesso_ui::{Theme, icons, theme};
+use nesso_ui::{Theme, icons};
 use rune::{El, Tx};
 use serde_json::json;
 
@@ -42,22 +41,14 @@ pub fn actions(nesso: &Nesso, theme: &'static Theme) -> Vec<El> {
     actions
 }
 
+/// The view that shows the open project, if there is one.
+pub fn shown(nesso: &Nesso) -> Option<&View> {
+    nesso.explorer.open.as_ref()?;
+    nesso.plugins.views().next()
+}
+
 /// The open project as a plugin shows it, or why it can't.
-pub fn view(nesso: &Nesso, dark: bool) -> Option<El> {
-    let (Phase::Open(storage), Some(project)) = (&nesso.phase, &nesso.explorer.open) else {
-        return None;
-    };
-    let view = nesso.plugins.views().next()?;
-    let selected = &nesso.details.selected;
-    let drawn = nesso
-        .plugins
-        .view::<Nesso>(&view.id, project, selected, dark, storage);
-    Some(drawn.unwrap_or_else(|problem| {
-        let id = view.id.clone();
-        let retry = Button::new("Try again")
-            .on_press(move |nesso: &mut Nesso, _: &mut Tx| nesso.plugins.retry(&id));
-        let title = format!("{} has stopped", view.label);
-        let retry = retry.build(theme(dark));
-        empty_state(theme(dark), &title, &problem, Some(retry))
-    }))
+pub fn view(nesso: &Nesso, theme: &'static Theme) -> Option<El> {
+    let view = shown(nesso)?;
+    plugins::draw(nesso, theme, &view.id, &view.label, &nesso.details.selected)
 }
