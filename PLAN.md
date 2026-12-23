@@ -154,9 +154,7 @@ Still to add to the one in `ARCHITECTURE.md`; until they work, declaring them is
 Drawing, selecting, and bending them is in `ARCHITECTURE.md`; still to build:
 
 - **A click on a shared segment** selects all its relations, once several can be selected.
-- **Creating a connection** happens here, not in the right panel, which is for moving around. A concept from another project, or a new one, joins the open project in the same undo step, and the map puts it near the one it is connected to.
-  - With the mouse, as today: a drag from a concept's handle to another concept, or to an empty spot, which creates a concept there and starts naming it.
-  - With "Connect to…", also in the concept's menu and with Cmd+L: a search like that of "Add to project", with the concepts of the open project first, then the others, and last "Create" with the name typed. It then selects the relation, so the panel can change its type or invert it. It is the only way to reach a concept of another project, which the map doesn't show.
+- **Creating a connection with the mouse,** as today: a drag from a concept's handle to another concept, or to an empty spot, which creates a concept there and starts naming it, in the same undo step.
 - **Moving an end:** the selected relation has a dot at each end. Dragging one to another concept moves that end there, in one undo step, and the relation keeps its type. As today, nothing happens on an empty spot, on the concept at the other end, or if that relation already exists. In a shared arrow only the end on the branch can be moved; the shared one moves with all its relations, once several can be selected.
 - **Boxes around nearby concepts,** as today and once several can be selected: concepts at most 28 points apart, related to the same one by the same type in the same direction, get a box around them, with one arrow for all. There is none if it would cover another concept, and a bent relation stays out. A click on the box selects its concepts. It is worked out from positions and relations, so nothing is saved.
 - Dragging stays under 16.7 ms a frame in a release build with 200 concepts and their relations.
@@ -228,7 +226,7 @@ Today it is one concept or one relation; still to build:
 **First launch**
 
 - The navbar appears once there is something to show.
-- **No guided introduction:** one short hint appears on the map when it helps. The one for the first concept is there; still to build is how to connect two once they exist. The current Nesso has a four-step introduction with an example graph; hints are less to build and leave no example to delete.
+- **No guided introduction:** one short hint appears on the map when it helps. Those for the first concept and for connecting two are there; the second has to mention the drag once it is built. The current Nesso has a four-step introduction with an example graph; hints are less to build and leave no example to delete.
 
 ### Components
 

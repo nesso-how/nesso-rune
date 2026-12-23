@@ -1,6 +1,8 @@
-//! Finding projects and concepts by name, to open one or to add the selected concept to a project.
+//! Finding projects and concepts by name, to open one, to add the selected concept to a project, or
+//! to connect it to another.
 
 use crate::{
+    connections,
     details::{self, linked},
     explorer::{group_name, name},
     import,
@@ -12,72 +14,108 @@ use nesso_ui::components::search::{self, ComboboxState, Fold, ResultGroup, Searc
 use nesso_ui::{Theme, icons};
 use rune::{El, Icon, Tx};
 use serde_json::json;
-use std::{cmp::Reverse, sync::Arc};
+use std::{cmp::Reverse, collections::BTreeSet, sync::Arc};
 
 /// The keys of the buttons that open it.
 pub const KEY: &str = "open-search";
 pub const ADD: &str = "add-to-project";
+/// Before the name of a concept to create, in the id of its result.
+const NEW: &str = "new:";
 /// How many results of a kind are shown.
 const SHOWN: usize = 8;
 
 #[derive(Default)]
 pub struct Search {
     pub list: ComboboxState,
-    /// Whether the choice is a project for the selected concept.
-    adding: bool,
+    purpose: Purpose,
+}
+
+/// What happens to the result that is chosen.
+#[derive(Default)]
+enum Purpose {
+    #[default]
+    Open,
+    /// The selected concept is added to it.
+    AddToProject,
+    /// The selected concept is connected to it.
+    Connect,
 }
 
 pub fn open(nesso: &mut Nesso) {
-    nesso.search.adding = false;
-    search::open(&mut nesso.search.list);
+    open_for(nesso, Purpose::Open);
 }
 
 pub fn add_to_project(nesso: &mut Nesso) {
-    nesso.search.adding = true;
+    open_for(nesso, Purpose::AddToProject);
+}
+
+/// Only for a concept of the open project.
+pub fn connect_to(nesso: &mut Nesso) {
+    if details::on_map(nesso) {
+        open_for(nesso, Purpose::Connect);
+    }
+}
+
+fn open_for(nesso: &mut Nesso, purpose: Purpose) {
+    nesso.search.purpose = purpose;
     search::open(&mut nesso.search.list);
 }
 
 pub fn view(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
-    let Search { list, adding } = &nesso.search;
+    let Search { list, purpose } = &nesso.search;
     let (true, Some(document)) = (list.is_open(), nesso.document()) else {
         return;
     };
     let query = list.search().text.trim();
-    let mut projects: Vec<_> = nesso.explorer.projects().cloned().collect();
-    if *adding {
-        projects.retain(|project| !nesso.details.projects.contains(project));
-    }
-    let group = |project: &Record| group_name(document, project).into();
-    let mut groups = vec![found("Projects", &icons::WORKFLOW, query, projects, group)];
-    if !adding && !query.is_empty() {
-        let places = |concept: &Record| {
-            let projects = linked(document, "concept", Some(&concept.id), "project");
-            let names: Vec<_> = projects.iter().map(|project| name(project)).collect();
-            if names.is_empty() {
-                "No project".into()
-            } else {
-                names.join(", ")
+    let projects = |records| {
+        let group = |project: &Record| group_name(document, project).into();
+        found("Projects", &icons::WORKFLOW, query, records, group)
+    };
+    let places = |concept: &Record| {
+        let projects = linked(document, "concept", Some(&concept.id), "project");
+        let names: Vec<_> = projects.iter().map(|project| name(project)).collect();
+        if names.is_empty() {
+            "No project".into()
+        } else {
+            names.join(", ")
+        }
+    };
+    let every = nesso.explorer.projects().cloned();
+    let (label, focus_return, groups) = match purpose {
+        Purpose::Open => {
+            let mut groups = vec![projects(every.collect())];
+            if !query.is_empty() {
+                let concepts = ordered(document, "concept");
+                groups.push(found("Concepts", &icons::CIRCLE, query, concepts, places));
             }
-        };
-        let concepts = ordered(document, "concept");
-        groups.push(found("Concepts", &icons::CIRCLE, query, concepts, places));
-    }
-    if !adding && !query.is_empty() && score(import::NAME, query) > 0 {
-        let result = SearchResult {
-            id: import::KEY.into(),
-            icon: &icons::DOWNLOAD,
-            name: import::NAME.into(),
-            detail: String::new(),
-        };
-        groups.push(ResultGroup {
-            title: "Commands".into(),
-            results: vec![result],
-        });
-    }
-    let (label, focus_return) = if *adding {
-        ("Add to project", ADD)
-    } else {
-        ("Search", KEY)
+            if !query.is_empty() && score(import::NAME, query) > 0 {
+                let id = import::KEY.into();
+                let name = import::NAME.into();
+                groups.push(command("Commands", id, &icons::DOWNLOAD, name));
+            }
+            ("Search", KEY, groups)
+        }
+        Purpose::AddToProject => {
+            let others = every.filter(|project| !nesso.details.projects.contains(project));
+            ("Add to project", ADD, vec![projects(others.collect())])
+        }
+        Purpose::Connect => {
+            let mut here = nesso.details.concepts.clone();
+            let ids: BTreeSet<_> = here.iter().map(|concept| concept.id.clone()).collect();
+            here.retain(|concept| Some(&*concept.id) != nesso.details.selected.as_deref());
+            let mut others = ordered(document, "concept");
+            others.retain(|concept| !ids.contains(&concept.id));
+            let nowhere = |_: &Record| String::new();
+            let mut groups = vec![
+                found("In this project", &icons::CIRCLE, query, here, nowhere),
+                found("Not in this project", &icons::CIRCLE, query, others, places),
+            ];
+            if !query.is_empty() {
+                let (id, name) = (format!("{NEW}{query}"), format!("Create “{query}”"));
+                groups.push(command("New concept", id, &icons::PLUS, name));
+            }
+            ("Connect to…", details::MENU, groups)
+        }
     };
     let content = search::Search {
         key: "search",
@@ -91,6 +129,19 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
 
 fn state(nesso: &mut Nesso) -> &mut ComboboxState {
     &mut nesso.search.list
+}
+
+/// A result that isn't a record, under a title of its own.
+fn command(title: &str, id: String, icon: &'static Icon, name: String) -> ResultGroup {
+    ResultGroup {
+        title: title.into(),
+        results: vec![SearchResult {
+            id,
+            icon,
+            name,
+            detail: String::new(),
+        }],
+    }
 }
 
 /// The records whose names match best, which among equals stay in the order given.
@@ -134,10 +185,17 @@ fn choose(nesso: &mut Nesso, id: &str, tx: &mut Tx) {
         import::open(nesso, tx);
         return;
     }
-    if nesso.search.adding {
-        let params = json!({ "project": id, "concept": nesso.details.selected });
-        nesso.run("project.add-concept", params);
-        return;
+    match nesso.search.purpose {
+        Purpose::Open => {}
+        Purpose::AddToProject => {
+            let params = json!({ "project": id, "concept": nesso.details.selected });
+            nesso.run("project.add-concept", params);
+            return;
+        }
+        Purpose::Connect => {
+            connections::connect(nesso, id.strip_prefix(NEW).ok_or(id), tx);
+            return;
+        }
     }
     if nesso.explorer.projects().any(|project| *project.id == *id) {
         details::go(nesso, Some(id.into()), None);

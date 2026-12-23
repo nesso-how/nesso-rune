@@ -27,7 +27,7 @@ function width(name) {
   return widths.get(name);
 }
 
-function read(project) {
+function read(project, selection = []) {
   const nodes = nesso.list("membership", { project: ref(project) }, ["concept"]).map((membership) => {
     const [node] = nesso.list("maps.node", { membership: ref(membership.id) }, ["x", "y"]);
     const id = membership.fields.concept["@id"];
@@ -37,7 +37,7 @@ function read(project) {
     return { id, name, membership: membership.id, node: node?.id, x, y, w, h: HEIGHT };
   });
   const relations = connect(project, nodes);
-  place(nodes, relations);
+  place(nodes, relations, selection);
   return { nodes, relations };
 }
 
@@ -74,8 +74,9 @@ function bendOf(curve, a, b) {
 }
 
 // Puts those without a place in the first spot that is free: around a concept they are related to,
-// or on a grid under the others.
-function place(nodes, relations) {
+// or on a grid under the others. If the selected relation is one of theirs, it decides: they joined
+// by being connected.
+function place(nodes, relations, selection) {
   const there = nodes.filter((n) => n.x !== undefined);
   if (there.length === nodes.length) return;
   // The spots of those that left are free again.
@@ -91,7 +92,8 @@ function place(nodes, relations) {
     return at;
   };
   const near = new Map();
-  for (const { a, b } of relations) {
+  const decides = ({ id }) => Number(selection.includes(id));
+  for (const { a, b } of [...relations].sort((r, s) => decides(r) - decides(s))) {
     if (a.x === undefined && b.x !== undefined) near.set(a, around(b, a));
     if (b.x === undefined && a.x !== undefined) near.set(b, around(a, b));
   }
@@ -193,18 +195,27 @@ function drawDot([x, y]) {
   ];
 }
 
-const hint = {
+const hint = (text, x, y) => ({
   ...FONT,
   type: "texts",
-  points: [0, 0],
-  texts: ["Double-click to add the first concept"],
-  width: 300,
+  points: [x, y],
+  texts: [text],
+  width: 340,
   color: "muted",
-};
+});
+
+// Under the concepts, until two are connected.
+function connectHint(nodes, relations) {
+  if (nodes.length < 2 || relations.length) return [];
+  const left = Math.min(...nodes.map((n) => n.x));
+  const right = Math.max(...nodes.map((n) => n.x + n.w));
+  const bottom = Math.max(...nodes.map((n) => n.y)) + HEIGHT;
+  return [hint("Select a concept, then “Connect to…” in its menu", (left + right) / 2, bottom + 24)];
+}
 
 const views = {
   map(view, { project, selection }) {
-    const { nodes, relations } = read(project);
+    const { nodes, relations } = read(project, selection);
     const isSelected = ({ id }) => selection.includes(id);
     const bent = drag?.id === BEND && relations.find(isSelected);
     if (bent) bent.bend = bendAt(bent, drag.x, drag.y);
@@ -223,9 +234,10 @@ const views = {
       ...drawLines(selected, true),
       ...nodes.flatMap((n) => draw(n, isSelected(n))),
       ...selected.filter((line) => line.bends).flatMap((line) => drawDot(line.middle)),
+      ...connectHint(nodes, relations),
     ];
     return ui.scene({
-      layers: nodes.length ? layers : [hint],
+      layers: nodes.length ? layers : [hint("Double-click to add the first concept", 0, 0)],
       fit: project,
       reveal: nodes.length ? placed : [-150, -10, 300, 20],
       onClick({ id, x, y, double }) {

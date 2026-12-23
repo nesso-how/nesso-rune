@@ -367,6 +367,10 @@ pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, _: &mut Tx) -> bool {
         search::open(nesso);
         return true;
     }
+    if key.is_command('l') {
+        search::connect_to(nesso);
+        return true;
+    }
     if key.is_command('z') {
         let command = if key.mods.shift {
             "history.redo"
@@ -377,6 +381,16 @@ pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, _: &mut Tx) -> bool {
         return true;
     }
     details::on_key(nesso, &key.key)
+}
+
+/// How a shortcut is written on this system.
+pub fn shortcut(letter: char) -> String {
+    let command = if cfg!(target_os = "macos") {
+        "⌘"
+    } else {
+        "Ctrl+"
+    };
+    format!("{command}{letter}")
 }
 
 pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
