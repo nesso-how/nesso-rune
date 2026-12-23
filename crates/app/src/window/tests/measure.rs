@@ -5,7 +5,7 @@ use super::*;
 use nesso_host::import;
 
 const CONCEPTS: usize = 2_000;
-const PROJECTS: usize = 20;
+const PROJECTS: usize = 10;
 
 #[test]
 #[ignore = "it only measures"]
@@ -17,7 +17,7 @@ fn measure() {
     fs::create_dir_all(&folder.0).unwrap();
     let file = folder.0.join("backup.json");
     fs::write(&file, backup().to_string()).unwrap();
-    let mut times = [const { Vec::new() }; 5];
+    let mut times = [const { Vec::new() }; 6];
 
     for i in 0..10 {
         let document = folder.0.join(i.to_string());
@@ -46,6 +46,21 @@ fn measure() {
         for text in ["m", "e", "m", "o", "r", "y"] {
             times[2].push(window.time(|ui| ui.key(letter(text))));
         }
+        window.press(Key::Escape);
+        let tree = window.ui.accessibility_json();
+        let concepts = window.ui.state.details.concepts.iter();
+        let mut names = concepts.map(|concept| concept.text("name").unwrap().to_owned());
+        // Not one under a panel.
+        let shown = |name: &String| {
+            let place = find(&tree, name, &["label"]);
+            place.is_some_and(|(x, _)| (300.0..500.0).contains(&x))
+        };
+        let name = names.find(shown).unwrap();
+        let (x, y) = window.hold(&name, (10.0, 10.0));
+        for i in 1..=20 {
+            times[5].push(window.time(|ui| ui.pointer_move(x + i as f32, y)));
+        }
+        assert!((window.place(&name).0 - x - 20.0).abs() < 1.0);
         window.quit();
     }
 
@@ -55,6 +70,7 @@ fn measure() {
         "Write a letter in the search",
         "Read a backup",
         "Add what it holds",
+        "Drag one of 200 concepts",
     ];
     println!("{:30}{:>10}{:>10}", "milliseconds", "median", "slowest");
     for (name, mut times) in names.into_iter().zip(times) {
@@ -82,7 +98,7 @@ fn letter(text: &str) -> KeyEvent {
     KeyEvent { key, mods }
 }
 
-/// With a project open and one of its concepts selected, if there are any.
+/// With a project of 200 concepts open and one of them selected, if there are any.
 fn open(document: &Path) -> (Window, Duration) {
     let (mut window, document) = (Window::new(), document.to_owned());
     let time = window.time(|ui| {
@@ -94,7 +110,7 @@ fn open(document: &Path) -> (Window, Duration) {
             nesso.explorer.open = id("project");
             nesso.details.selected = id("concept");
             nesso.phase = Phase::Open(storage);
-            nesso.show();
+            nesso.start();
         });
     });
     (window, time)

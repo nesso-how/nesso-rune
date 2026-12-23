@@ -12,4 +12,4 @@ pub mod storage;
 pub use commands::{Caller, Command, Transaction, commands, orphans};
 pub use error::{Error, ErrorCode};
 pub use order::ordered;
-pub use plugins::{Plugins, Sources};
+pub use plugins::{Around, Plugins, Request, Sources, View};

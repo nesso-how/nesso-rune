@@ -11,32 +11,37 @@ let running = false;
 const finite = (_, value) =>
   typeof value === "number" && !Number.isFinite(value) ? { notFinite: String(value) } : value;
 
-for (const name of ["get", "list", "apply", "run"]) {
+for (const name of ["get", "list", "apply", "run", "select", "measure"]) {
   nesso[name] = (a, b) => {
     let args = "";
-    let problem = running ? "" : "The functions of nesso work only while a command runs, not after it returns";
+    let problem = "";
     try {
       args = JSON.stringify([a, b], finite);
     } catch {
-      problem ||= `The arguments of ${name} can't be written as JSON`;
+      problem = `The arguments of ${name} can't be written as JSON`;
     }
-    // Even reading, when late, fails the command: what follows it would be lost in silence.
-    return JSON.parse(call(running ? name : "late", args, problem));
+    return JSON.parse(call(name, args, problem, running));
   };
 }
 
-const { commands = {} } = require("../init.js");
+const plugin = require("../init.js");
 
 module.exports = {
-  commands: () => Object.keys(commands).filter((name) => typeof commands[name] === "function"),
+  exported: () =>
+    ["commands", "views"].flatMap((kind) => {
+      const all = plugin[kind] ?? {};
+      const names = Object.keys(all).filter((name) => typeof all[name] === "function");
+      return names.map((name) => `${kind}.${name}`);
+    }),
   run: (name, params) => {
     running = true;
     try {
-      const result = commands[name](JSON.parse(params));
+      const result = plugin.commands[name](JSON.parse(params));
       if (result instanceof Promise) throw new TypeError("a command can't be async");
       return JSON.stringify(result ?? null);
     } finally {
       running = false;
     }
   },
+  view: (view, name, context) => plugin.views[name](view, JSON.parse(context)),
 };

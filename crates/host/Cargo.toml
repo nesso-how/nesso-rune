@@ -9,7 +9,8 @@ workspace = true
 
 [dependencies]
 nesso-core = { path = "../core" }
-rune-psychoscript = { workspace = true }
+rune.workspace = true
+rune-psychoscript.workspace = true
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
 # Without `float_roundtrip`, about 7% of decimal numbers come back slightly different.
 serde_json = { version = "1", features = ["float_roundtrip"] }

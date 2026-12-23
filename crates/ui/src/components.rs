@@ -11,6 +11,7 @@ pub mod list_row;
 pub mod note_editor;
 pub mod notice;
 pub mod panel_header;
+pub mod scene;
 pub mod search;
 pub mod section;
 pub mod split_view;

@@ -72,10 +72,8 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 
 **Projects**
 
-- The project replaces the map as the container. Each project has **one map**, drawn by the Maps plugin.
-- The project says **which** concepts are there; the Maps plugin only says **where** they are and how they look. If a concept has no position yet, the plugin gives it one, unsaved because a view can't write. The first drag saves every missing position on that map in the same change, so nothing moves after a restart.
 - Whether a project is pinned is data, so it syncs.
-- The import will also bring positions, colors, and curves, in the same step, once the record types of Maps exist. Its command, for the CLI and agents, comes with the CLI, on top of the same two functions the window uses.
+- The import will also bring positions, colors, and curves, in the same step. Its command, for the CLI and agents, comes with the CLI, on top of the same two functions the window uses.
 
 **Relation types**
 
@@ -99,36 +97,35 @@ The open project, selection, open note, zoom, and panels are **app state**: they
 
 Still to build:
 
-- **Creating a concept already related to another one** comes with the map, which has to save its position in the same step.
+- **Creating a concept already related to another one** comes with the connections of the map, which has to save its position in the same step.
 - **A command that needs the window**, such as selecting a concept or opening a note, declares it and returns a clear error without one. All others work without a window.
 
-Continuous gestures aren't commands: during a drag the preview stays in the plugin, which runs one command, on release. The interface shows "Rename" and "Pin", though both run `project.update`. Which permissions agents get is decided in milestone 2, and with them whether an agent can run the commands of plugins: until then only a person can.
+The interface shows "Rename" and "Pin", though both run `project.update`. Which permissions agents get is decided in milestone 2, and with them whether an agent can run the commands of plugins: until then only a person can.
 
 ### Plugins
 
-Bundled plugins use the same API as everyone else's, with no private access. What they lack is added to the API for all plugins. Example: a map needs the width of a text, so every plugin can measure one.
+Bundled plugins use the same API as everyone else's, with no private access. What they lack is added to the API for all plugins.
 
 Each plugin's details are decided when that plugin is designed. The API can change until others start writing plugins, when this app replaces the current Nesso.
 
 **API**
 
-Views and sections are exported beside the commands, with the ids the manifest declares:
+Sections are exported like views, with the ids the manifest declares, and work in the same way:
 
 ```js
 module.exports = {
-  views:    { review: (view, ctx) => … },
   sections: { schedule: (view, ctx) => … },
 };
 ```
 
-`ctx` gives the open project and the selection, always a list, even for one record. `view` is Rune's own argument, which also says whether the theme is dark. `get` and `list` work here too; to change something, an event runs a command. Agents and sync will write operations in the same shape as `apply`.
+Agents and sync will write operations in the same shape as `apply`.
 
-- A view **describes** what to show; the app draws it and decides when to call it again: when a record type it reads changes, when `ctx` changes, or after one of its events, such as a click. Hidden views aren't recomputed. There is no `watch`.
+- There is no `watch`.
 - View state, such as the current card of a review, stays in the plugin. For an animation the plugin uses a timer, which also causes a redraw.
 - Layout uses `@rune/ui` as it is; controls such as buttons come from Nesso's components (see "Components").
-- To draw, a view also has `ui.scene`, a canvas with zoom, layers of shapes and text, and areas that react to clicks and drags, and `nesso.measure(text, style)`, which gives a text's width. The maps trial needed both.
+- `ui.scene` still needs lines, for the arrows of the map.
 - Files, images, notifications, and network are capabilities to declare, added when a plugin really uses them.
-- No API for device state, such as zoom, until a plugin needs to keep it. So at first a map opens showing everything after a restart, not where it was left; to revisit if it annoys during the trial week.
+- No API for device state, such as zoom, until a plugin needs to keep it. To revisit if it annoys, during the trial week, that a map always opens showing everything.
 - The overview graph, with every concept, is part of the app, not a plugin, for performance. It behaves as in the current Nesso: **Graph** in the Explorer opens it, a click highlights the neighbors and shows the note, and a double click opens the project that contains the concept. With nothing selected, the right panel shows a short hint. Names and notes can be edited there, but creating a concept needs an open project.
 
 **Dependencies**
@@ -147,21 +144,17 @@ Still to add to the one in `ARCHITECTURE.md`; until they work, declaring them is
 
 ```json
 "uses": { "reading.excerpt": { "version": 1, "optional": true } },
-"views": { "review": { "label": "Review" } },
 "sections": { "schedule": { "for": "concept", "label": "Review" } }
 ```
 
 - TypeScript types are generated from the declared fields, which the core checks.
 - The id never changes after publishing, because it ends up in saved data.
 
-**Maps records**
+**Relations on the map**
 
-| Record type | Fields |
-|---|---|
-| node: how a concept appears on a project's map | `membership`, `x`, `y`; optional `color`, `bold`, `italic`, `strikethrough` |
-| curve: how far a relation is bent by hand | `project`, `relation`, `source` and `target` (the memberships of its two concepts), `bend` |
+The record types are in `ARCHITECTURE.md`; still to build is what draws and changes the relations.
 
-- One node per membership, and one curve per relation in each project: those references are their keys. A curve's `source` and `target` are not part of its key, because a relation can be inverted or moved to another concept.
+- A curve's `source` and `target` are not part of its key, because a relation can be inverted or moved to another concept.
 - **Shared arrows:** relations of the same type that leave or reach the same concept on the same side share one labeled segment that branches, as today. The map works this out while drawing: nothing is stored, and there is no switch. Clicking the segment selects them all; clicking a branch selects that relation. Relations without a type share a segment without a label, and a relation bent by hand stays on its own.
 - **Creating a connection** happens here, not in the right panel, which is for moving around. A concept from another project, or a new one, joins the open project in the same undo step, and the map puts it near the one it is connected to.
   - With the mouse, as today: a drag from a concept's handle to another concept, or to an empty spot, which creates a concept there and starts naming it.
@@ -169,7 +162,7 @@ Still to add to the one in `ARCHITECTURE.md`; until they work, declaring them is
 - A curve also points to memberships, so removing a concept from the project removes its curves too, and undo brings them back, without any code for it.
 - `bend` is measured from the curve's own `source` to its `target`, not along the relation. So inverting a relation keeps the shape and flips only the arrowhead, without writing to the curve; the current Nesso straightens it instead.
 - If a relation moves to another concept, its curve no longer matches and is ignored: the arrow goes back to automatic, as today. Bending it again updates the same record.
-- A map of 200 concepts must stay smooth while dragging, under 16.7 ms a frame in a release build; the trial took about 10 on an M4 Pro. Larger maps work, but aren't worth more code: 500 concepts took about 25.
+- A map of 200 concepts must stay smooth while dragging, under 16.7 ms a frame in a release build, also with its relations; the trial took about 10 on an M4 Pro. Larger maps work, but aren't worth more code: 500 concepts took about 25.
 
 **Examples of other plugin records**
 
@@ -190,7 +183,7 @@ A normal `npm publish` from the author's account, with no registry or package ma
 
 The navbar stays as in the current Nesso. Neither it nor the Explorer is extensible, apart from view tabs and menu commands. A plugin extends the window in two places:
 
-- **View:** fills the central content, with a tab in the navbar. The map is a view too. A view's controls live in the view.
+- **View:** fills the central content. Still to build is a tab for each in the navbar, once there are two. A view's controls live in the view.
 - **Section:** a block in the right panel. The app's sections come first. Plugin sections can be collapsed from the start; reordering and hiding them arrive when there are at least two.
 
 The right panel shows the details of what is selected, whichever view is open. No plugin takes over the whole panel.
@@ -213,11 +206,10 @@ Each "…" menu acts on what it sits next to:
 
 **Selection**
 
-There is one selection for the whole window: views read and change it, so plugins work together without knowing each other. Today it is one concept or one relation; still to build:
+Today it is one concept or one relation; still to build:
 
 - **What:** also the records a plugin makes selectable, such as an excerpt or a source. Not groups, nor internal records such as nodes and answers.
-- **How:** also a click in a view, or a command.
-- **Back to the project:** also a click on the empty space of a view.
+- **How:** also a command.
 - **Switching view** keeps it.
 - **Several records at once:** the panel shows the count and only the sections that declare they handle more than one, such as color.
   - Concepts: their names, where clicking one selects only that one, and their projects, with how many of them each contains. Opening one of those projects keeps selected the concepts it contains. Color and style apply to all of them.
@@ -229,9 +221,8 @@ There is one selection for the whole window: views read and change it, so plugin
 **First launch**
 
 - With no data, the window offers import from the current Nesso next to "New project". The navbar appears once there is something to show.
-- A new project opens on its empty map. The map replaces the list of concepts in the center, which is there only until then.
 - **Import:** Nesso finds the latest backup by itself and shows its date and contents before importing; another file can be chosen. The dialog says that the current Nesso stays as it is, that later changes there won't arrive, that importing again adds a second copy, and what is left out. Then the graph opens, with a notification to undo the whole import. Once there is data, the import is still found by typing "import" in the search, the only command listed there for now.
-- **No guided introduction:** one short hint appears on the map when it helps, such as how to add the first concept, or how to connect two once they exist. The current Nesso has a four-step introduction with an example graph; hints are less to build and leave no example to delete.
+- **No guided introduction:** one short hint appears on the map when it helps. The one for the first concept is there; still to build is how to connect two once they exist. The current Nesso has a four-step introduction with an example graph; hints are less to build and leave no example to delete.
 
 ### Components
 
@@ -240,8 +231,6 @@ Still to build:
 - **The other components we use**, re-exported from Rune Kit, plus the few it lacks. They arrive when a screen needs them. We adapt them first through the theme, and with our own code only where that isn't enough.
 - **The same components for plugins**, as `ui.button` and so on: `@rune/ui` has only boxes and text, so each plugin would otherwise draw its own button.
 - **A web gallery**, perhaps, as a catalog for plugin authors.
-
-The app connects the components to the data and gives them to the plugin runtime.
 
 | Rule | Checked by |
 |---|---|
@@ -309,7 +298,6 @@ Declare the plugin API 1.0 only when Maps, Reading, and Review all work on it.
 Still to add:
 
 ```
-plugins/             bundled plugins
 fixtures/            sample documents for tests
 ```
 
@@ -320,7 +308,6 @@ Storage, plugins, and sync start as modules of the host and become crates only i
 An image can't show a lost record, and a test can't say whether a view looks right: hence the rules in `AGENTS.md`. Still to come:
 
 - **Property tests**, as the core and the storage have: export and import give back the same data; two devices that receive the same changes end up equal.
-- **Gestures that change data**, such as dragging a concept or cancelling with Esc: a few tests with Rune's `App::headless_runtime`.
 
 To be reviewed during development if it proves unsustainable.
 
@@ -349,7 +336,7 @@ Prefer configuration of existing tools over scripts of our own.
 - **A row of formatting buttons above the note**, and **pasting from the web with its formatting**. At first the note editor has only Markdown and shortcuts, and pastes plain text.
 - **Images, tables, formulas, and code blocks in notes.** They show as they are written, as in the current Nesso.
 - **Guided introduction:** only if people get stuck with the hints alone.
-- **Heavy views:** a large view is recomputed on every change. When a real one slows down, use Rune's `view.Memo`, similar to React's `useMemo`. The first to check is writing a note, which refreshes the Explorer and the panel at every letter: about 2 ms with 2,000 concepts on an M4 Pro.
+- **Heavy views:** a large view is recomputed on every change. When a real one slows down, use Rune's `view.Memo`, similar to React's `useMemo`. The first to check is writing a note, which refreshes the Explorer, the panel, and the map at every letter: about 6 ms on an M4 Pro, with 2,000 concepts and 200 of them on the map.
 - **Review plugin:** what gets reviewed, only concepts or also relations and excerpts. Also whether to bring over the review data of the current Nesso, which the import leaves out for now: imported concepts get new ids, so nothing links them to it.
 - **Replacing the current Nesso:** how its users move to this one, such as whether its own update installs this app, is decided with milestone 5. The import and its dialog are deleted a few months after that; whoever comes later can import with an earlier version and then update.
 - **Reading plugin:** highlighting creates an excerpt, which becomes a concept when you rewrite it in your own words. Agreed direction, to pick up when the plugin is designed. Sources and excerpts open inside the project and don't appear in the Explorer.

@@ -1,7 +1,7 @@
 //! The manifest: the `nesso` field of a plugin's `package.json`.
 
 use crate::{
-    Command,
+    Command, View,
     commands::{Action, commands},
     storage::json::read_field,
 };
@@ -18,6 +18,7 @@ pub struct Manifest {
     pub types: BTreeMap<Name, RecordType>,
     pub permissions: Permissions,
     pub commands: Vec<Command>,
+    pub views: Vec<View>,
 }
 
 impl Manifest {
@@ -31,7 +32,7 @@ impl Manifest {
                  or Nesso"
             ));
         }
-        let known = ["api", "commands", "id", "read", "types", "write"];
+        let known = ["api", "commands", "id", "read", "types", "views", "write"];
         only("nesso", &nesso, &known)?;
 
         let id = nesso.get("id").and_then(Json::as_str).unwrap_or_default();
@@ -76,21 +77,28 @@ impl Manifest {
             check_name(&at, name)?;
             let json = object(&at, Some(json))?;
             only(&at, &json, &["label", "params"])?;
-            let label = json.get("label").and_then(Json::as_str);
             commands.push(Command {
                 id: full(name),
-                label: label
-                    .ok_or_else(|| format!("{at}.label must be the text people read"))?
-                    .into(),
+                label: label(&at, &json)?,
                 params: fields(&format!("{at}.params"), json.get("params"), &known)?,
                 action: Action::Plugin,
             });
+        }
+        let mut views = Vec::new();
+        for (name, json) in &object("nesso.views", nesso.get("views"))? {
+            let at = format!("nesso.views.{name}");
+            check_name(&at, name)?;
+            let json = object(&at, Some(json))?;
+            only(&at, &json, &["label"])?;
+            let (id, label) = (full(name), label(&at, &json)?);
+            views.push(View { id, label });
         }
         Ok(Self {
             id: id.into(),
             types,
             permissions: Permissions::Only { read, write },
             commands,
+            views,
         })
     }
 }
@@ -117,6 +125,12 @@ fn only(at: &str, object: &Map<String, Json>, known: &[&str]) -> Result<(), Stri
         )),
         None => Ok(()),
     }
+}
+
+fn label(at: &str, json: &Map<String, Json>) -> Result<String, String> {
+    let label = json.get("label").and_then(Json::as_str);
+    let label = label.ok_or_else(|| format!("{at}.label must be the text people read"))?;
+    Ok(label.into())
 }
 
 fn check_name(at: &str, name: &str) -> Result<(), String> {

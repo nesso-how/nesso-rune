@@ -15,7 +15,10 @@ use rusqlite::Connection;
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
-    sync::mpsc::{Sender, channel},
+    sync::{
+        Arc,
+        mpsc::{Sender, channel},
+    },
     thread::{self, JoinHandle},
 };
 use writer::{Message, Writer};
@@ -49,7 +52,8 @@ pub fn data_folder() -> Result<PathBuf, Error> {
 /// End with [`close`](Self::close). Dropping it writes the last changes without waiting for them,
 /// and loses the ones that already failed.
 pub struct Storage {
-    document: Document,
+    /// Shared only while a plugin reads it.
+    document: Arc<Document>,
     queue: Sender<Message>,
     thread: JoinHandle<()>,
 }
@@ -81,7 +85,7 @@ impl Storage {
             .name("storage".into())
             .spawn(move || writer.run(inbox))?;
         Ok(Self {
-            document,
+            document: Arc::new(document),
             queue,
             thread,
         })
@@ -89,6 +93,16 @@ impl Storage {
 
     pub fn document(&self) -> &Document {
         &self.document
+    }
+
+    /// For the functions of a script, which can't borrow it. Release it before the next change.
+    pub(crate) fn share(&self) -> Arc<Document> {
+        self.document.clone()
+    }
+
+    fn document_mut(&mut self) -> &mut Document {
+        // A copy could take longer than a frame.
+        Arc::get_mut(&mut self.document).expect("who reads the document releases it at once")
     }
 
     /// Makes several changes as one undo step, written once they are complete, or none of them.
@@ -99,25 +113,28 @@ impl Storage {
         visit: Option<Visit>,
         change: impl FnOnce(Transaction) -> (Transaction, Result<T, E>),
     ) -> Result<T, E> {
-        let (value, changes) = self.document.transaction(author, command, visit, change)?;
+        let (value, changes) = self
+            .document_mut()
+            .transaction(author, command, visit, change)?;
         self.write(changes);
         Ok(value)
     }
 
     /// From outside it is a command, which checks the author, like redo.
     pub(crate) fn undo(&mut self) {
-        let changes = ids(self.document.undo());
+        let changes = ids(self.document_mut().undo());
         self.write(changes);
     }
 
     pub(crate) fn redo(&mut self) {
-        let changes = ids(self.document.redo());
+        let changes = ids(self.document_mut().redo());
         self.write(changes);
     }
 
     pub fn declare(&mut self, name: Name, declared: RecordType) -> Result<(), nesso_core::Error> {
         let known = self.document.record_type(&name).ok() == Some(&declared);
-        self.document.declare(name.clone(), declared.clone())?;
+        self.document_mut()
+            .declare(name.clone(), declared.clone())?;
         if !known {
             self.send(Message::Write([Change::Declare(name, declared)].into()));
         }
