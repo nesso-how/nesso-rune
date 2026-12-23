@@ -14,7 +14,7 @@ use nesso_ui::components::choice::ComboboxState;
 use nesso_ui::components::context_menu::{MenuItem, context_menu};
 use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::list_row::ListRow;
-use nesso_ui::components::note_editor::{TextArea, note_editor};
+use nesso_ui::components::note_editor::{Note, TextArea, note_editor};
 use nesso_ui::components::panel_header::{back, panel_header, title};
 use nesso_ui::components::text_field::{TextInput, text_field};
 use nesso_ui::components::tree::DropMark;
@@ -39,6 +39,7 @@ struct Gallery {
     /// Whether the confirmation or the toast is open.
     message: bool,
     checked: bool,
+    note: Note,
 }
 
 impl Gallery {
@@ -54,6 +55,7 @@ impl Gallery {
             chosen: String::new(),
             message: false,
             checked: false,
+            note: Note::default(),
         }
     }
 
@@ -202,7 +204,14 @@ fn note_editors(g: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
     let [empty, words, lists] = ["", words, lists].map(TextEdit::new);
     let editor = |label, edit, state| {
         let input = TextArea::new(edit).placeholder("Write it in your own words");
-        note_editor::<Gallery>(theme, label, edit, input.state(state))
+        note_editor(
+            theme,
+            label,
+            edit,
+            input.state(state),
+            |g: &mut Gallery| &mut g.note,
+            |_| {},
+        )
     };
     col().w(g.right.pane.width()).gap(16.0).children([
         editor("Empty", &empty, State::Rest),

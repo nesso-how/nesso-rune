@@ -12,7 +12,7 @@ use nesso_host::{Caller, ordered};
 use nesso_ui::components::context_menu::{MenuItem, context_menu};
 use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::list_row::ListRow;
-use nesso_ui::components::note_editor::{TextArea, note_editor};
+use nesso_ui::components::note_editor::{Note, TextArea, note_editor};
 use nesso_ui::components::panel_header::{back, title, window_header};
 use nesso_ui::components::split_view::{PaneState, pane};
 use nesso_ui::components::text_field::{TextInput, field, text_field};
@@ -33,7 +33,7 @@ pub struct Details {
     /// What the panel shows, and the fields are about.
     subject: Option<Arc<Record>>,
     name: TextEdit,
-    note: TextEdit,
+    note: Note,
     /// All that is written in a field from entering it to leaving it is one undo step.
     visit: Visit,
     /// Those of the open project, by name.
@@ -51,7 +51,7 @@ impl Details {
             menu: None,
             subject: None,
             name: TextEdit::default(),
-            note: TextEdit::default(),
+            note: Note::default(),
             visit: Visit::default(),
             concepts: Vec::new(),
             projects: Vec::new(),
@@ -95,7 +95,7 @@ impl Details {
         let subject = self.subject.as_deref();
         self.connections
             .show(document, subject, &self.concepts, !same);
-        for (field, edit) in [("name", &mut self.name), ("note", &mut self.note)] {
+        for (field, edit) in [("name", &mut self.name), ("note", &mut self.note.edit)] {
             let text = self.subject.as_ref().and_then(|record| record.text(field));
             let text = text.unwrap_or_default();
             // While it is the same, a field keeps its cursor and its own undo.
@@ -126,7 +126,7 @@ pub fn linked(document: &Document, end: &str, id: Option<&str>, other: &str) -> 
 pub fn finish_edit(nesso: &mut Nesso) -> bool {
     // An accent or a word still being composed isn't in the text yet.
     nesso.details.name.finish_composition();
-    nesso.details.note.finish_composition();
+    nesso.details.note.edit.finish_composition();
     save(nesso)
 }
 
@@ -141,9 +141,9 @@ fn save(nesso: &mut Nesso) -> bool {
     if !name.is_empty() && Some(name) != subject.text("name").map(str::trim) {
         params.insert("name".into(), json!(name));
     }
-    if details.note.text != subject.text("note").unwrap_or_default() {
+    if details.note.edit.text != subject.text("note").unwrap_or_default() {
         // Emptied, it is as if it had never been written.
-        let note = Some(&details.note.text).filter(|note| !note.is_empty());
+        let note = Some(&details.note.edit.text).filter(|note| !note.is_empty());
         params.insert("note".into(), json!(note));
     }
     if params.is_empty() {
@@ -283,19 +283,29 @@ fn texts(details: &Details, theme: &'static Theme) -> Vec<El> {
             finish_edit(nesso);
         })
         .on_focus_change(visit);
-    let note = TextArea::new(&details.note)
+    let note = TextArea::new(&details.note.edit)
         .placeholder(match details.selected {
             Some(_) => "Write it in your own words",
             None => "What are you studying, and why?",
         })
-        .on_edit(|nesso: &mut Nesso| &mut nesso.details.note)
-        .on_change(|nesso: &mut Nesso, _| {
-            save(nesso);
-        })
         .on_focus_change(visit);
+    let changed = |nesso: &mut Nesso| {
+        if !nesso.details.note.edit.focused {
+            // A box ticked without entering the note is undone alone.
+            nesso.details.visit = Visit::default();
+        }
+        save(nesso);
+    };
     vec![
         text_field(theme, "Name", name).key(NAME),
-        note_editor::<Nesso>(theme, "Note", &details.note, note),
+        note_editor(
+            theme,
+            "Note",
+            &details.note.edit,
+            note,
+            |nesso: &mut Nesso| &mut nesso.details.note,
+            changed,
+        ),
     ]
 }
 

@@ -3,28 +3,90 @@
 
 use std::ops::Range;
 
-use rune::{Color, El, InputPress, LineFill, LineLayout, Span, TextEdit, Tx};
-use rune_markdown::{Event, Options, Parser, Tag, TagEnd};
+use rune::{
+    ClipboardContent, Color, El, FieldMenuContext, InputPress, Key, KeyEvent, LineFill, LineLayout,
+    Mods, PopupItem, PopupMenu, Shortcut, Span, TextEdit, Tx,
+};
+use rune_markdown::{Event, Parser, Tag, TagEnd};
 
 pub use rune_kit::TextArea;
 
+mod writing;
+
 use super::text_field::field;
 use crate::Theme;
+use writing::{Format, Marker, OPTIONS, inner};
 
 /// A text longer than this, about fifty pages, stays plain: formatting it again at every letter
 /// would slow down the writing.
 const LONGEST: usize = 100_000;
 
+/// After this many seconds without a key, what is written next is undone apart.
+const PAUSE: f64 = 1.0;
+
+/// A note in the state of the app.
+#[derive(Default)]
+pub struct Note {
+    pub edit: TextEdit,
+    /// When the last key was pressed.
+    key_at: f64,
+}
+
 /// A Markdown text of several lines under its label. It grows with the text, up to a height, then
-/// scrolls. Return starts a new line, Tab leaves it, and ⌘-click opens a link. `S` is the app.
-pub fn note_editor<S: 'static>(theme: &Theme, label: &str, edit: &TextEdit, input: TextArea) -> El {
+/// scrolls. Return and Tab work on the items of a list; elsewhere Tab leaves the field. ⌘-click
+/// opens a link. `note` finds in the app what `edit` shows, and `changed` runs after each change.
+pub fn note_editor<S: 'static>(
+    theme: &Theme,
+    label: &str,
+    edit: &TextEdit,
+    input: TextArea,
+    note: fn(&mut S) -> &mut Note,
+    changed: fn(&mut S),
+) -> El {
     let look = Look::of(edit, theme);
-    let links = look.links;
-    let open = move |_: &mut S, press: &InputPress, tx: &mut Tx| {
-        let at = press.glyph_offset().filter(|_| press.mods().primary());
-        let link = at.and_then(|at| links.iter().find(|(label, _)| label.contains(&at)));
-        // An address that can't be opened does nothing.
-        link.is_some_and(|(_, address)| tx.open_url(address).is_ok())
+    let (links, tasks) = (look.links, look.tasks);
+    let write = move |state: &mut S, act: &dyn Fn(&mut Note) -> bool| {
+        let done = act(note(state));
+        if done {
+            changed(state);
+        }
+        done
+    };
+    let press = move |state: &mut S, press: &InputPress, tx: &mut Tx| {
+        let Some(at) = press.glyph_offset() else {
+            return false;
+        };
+        if press.mods().primary() {
+            let link = links.iter().find(|(label, _)| label.contains(&at));
+            // An address that can't be opened does nothing.
+            return link.is_some_and(|(_, address)| tx.open_url(address).is_ok());
+        }
+        let task = tasks.iter().find(|&&task| (task..task + 3).contains(&at));
+        task.is_some_and(|&task| write(state, &|note| writing::toggle_task(&mut note.edit, task)))
+    };
+    let key = move |state: &mut S, key: &KeyEvent, tx: &mut Tx| {
+        write(state, &|Note { edit, key_at }| {
+            if tx.clock() - *key_at > PAUSE {
+                edit.break_history_group();
+            }
+            *key_at = tx.clock();
+            press_key(edit, key, tx)
+        })
+    };
+    let paste = move |state: &mut S, pasted: &ClipboardContent, _: &mut Tx| {
+        write(state, &|note| {
+            writing::paste_link(&mut note.edit, pasted.text())
+        })
+    };
+    let menu = |_: &mut S, _: &FieldMenuContext, menu: PopupMenu| {
+        let item = |(_, name, key)| PopupItem::new(name, name).key_equivalent(shortcut(key));
+        menu.separator().items(Format::ALL.map(item))
+    };
+    let pick = move |state: &mut S, id: &str, _: &FieldMenuContext, _: &mut Tx| {
+        let format = Format::ALL.iter().find(|(_, name, _)| *name == id);
+        write(state, &|note| {
+            format.is_some_and(|(format, ..)| format.toggle(&mut note.edit))
+        });
     };
     let input = input
         .label(label)
@@ -39,8 +101,44 @@ pub fn note_editor<S: 'static>(theme: &Theme, label: &str, edit: &TextEdit, inpu
         .line_layouts(look.layouts)
         .line_fills(look.bars)
         .decorations(look.spans)
-        .on_input_press(open);
+        .on_edit(move |state: &mut S| &mut note(state).edit)
+        .on_change(move |state: &mut S, _| changed(state))
+        .on_input_press(press)
+        .on_key(key)
+        .on_input_paste(paste)
+        .field_menu(menu, pick);
     field(theme, label, strike(input.build(theme), &look.strikes))
+}
+
+/// What a key does here and not in any other field. False if nothing.
+fn press_key(edit: &mut TextEdit, key: &KeyEvent, tx: &Tx) -> bool {
+    // Return and Tab can choose a word that is being composed.
+    if edit.is_composing() || edit.has_extra_carets() {
+        return false;
+    }
+    let Mods {
+        shift, cmd, alt, ..
+    } = key.mods;
+    match key.key {
+        Key::Enter if key.mods.is_empty() => writing::next_item(edit),
+        Key::Tab if !cmd && !alt && !key.mods.ctrl => writing::move_items(edit, !shift),
+        _ if cmd && !alt => {
+            // Shift changes what a digit types, differently on each keyboard.
+            let pressed = |c: char| match shift {
+                true => c.is_ascii_digit() && tx.physical_key() == Some(shortcut(c).key),
+                false => key.key == Key::Command(c),
+            };
+            let format = Format::ALL.iter().find(|(_, _, c)| pressed(*c));
+            format.is_some_and(|(format, ..)| format.toggle(edit))
+        }
+        _ => false,
+    }
+}
+
+fn shortcut(key: char) -> Shortcut {
+    let shift = if key.is_ascii_digit() { "shift+" } else { "" };
+    let shortcut = format!("mod+{shift}{key}").parse();
+    shortcut.expect("a letter or a digit makes a shortcut")
 }
 
 /// `TextArea` can't strike a text through, but the field inside it can.
@@ -65,6 +163,8 @@ struct Look {
     strikes: Vec<Strike>,
     /// The text to click, and the address.
     links: Vec<(Range<usize>, String)>,
+    /// Where the checkboxes start.
+    tasks: Vec<usize>,
 }
 
 impl Look {
@@ -91,11 +191,12 @@ impl Look {
             layouts: vec![LineLayout::default(); lines.len()],
             ..Self::default()
         };
-        let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_AUTOLINKS;
         let mut quotes = 0;
+        // The number of the next item in each open list.
+        let mut lists = Vec::new();
         // The open link: its address, and its label so far.
         let mut link: Option<(String, Option<Range<usize>>)> = None;
-        for (event, range) in Parser::new_ext(source, options).into_offset_iter() {
+        for (event, range) in Parser::new_ext(source, OPTIONS).into_offset_iter() {
             if let Some((_, label)) = &mut link
                 && !matches!(event, Event::End(TagEnd::Link))
             {
@@ -103,25 +204,19 @@ impl Look {
                 *label = Some(start..range.end);
             }
             let text = &source[range.clone()];
-            let repeated = |c: char| text.len() - text.trim_start_matches(c).len();
-            let inner = |n: usize| range.start + n..range.end - n;
-            match event {
-                Event::Start(Tag::Strong) => {
-                    look.inline(source, &range, inner(2), touched(&range), Span::bold);
-                }
-                Event::Start(Tag::Emphasis) => {
-                    look.inline(source, &range, inner(1), touched(&range), Span::italic);
-                }
-                Event::Start(Tag::Strikethrough) => {
-                    let inner = inner(repeated('~'));
+            if let Some(inner) = inner(&event, source, &range) {
+                if event == Event::Start(Tag::Strikethrough) {
                     look.strikes.push((inner.start, inner.end, None));
-                    look.inline(source, &range, inner, touched(&range), |span| span);
                 }
-                Event::Code(_) => {
-                    let code = |span: Span| span.mono().size(size - 1.0).bg(theme.c.pressed, 2.0);
-                    let inner = inner(repeated('`'));
-                    look.inline(source, &range, inner, touched(&range), code);
-                }
+                let style = |span: Span| match event {
+                    Event::Start(Tag::Strong) => span.bold(),
+                    Event::Start(Tag::Emphasis) => span.italic(),
+                    Event::Code(_) => span.mono().size(size - 1.0).bg(theme.c.pressed, 2.0),
+                    _ => span,
+                };
+                look.inline(source, &range, inner, touched(&range), style);
+            }
+            match event {
                 Event::Start(Tag::Link { dest_url, .. }) => {
                     link = Some((dest_url.into_owned(), None));
                 }
@@ -169,36 +264,45 @@ impl Look {
                     }
                 }
                 Event::End(TagEnd::BlockQuote(_)) => quotes -= 1,
+                Event::Start(Tag::List(first)) => lists.push(first),
+                Event::End(TagEnd::List(_)) => _ = lists.pop(),
                 Event::Start(Tag::Item) => {
                     let line = line(range.start);
                     let whole = line_range(line);
+                    let number = lists.last_mut().and_then(Option::as_mut).map(|next| {
+                        *next += 1;
+                        *next - 1
+                    });
+                    let Some(marker) = Marker::of(&source[range.start..whole.end]) else {
+                        continue;
+                    };
                     let shown = touched(&whole);
-                    let text = &source[range.start..whole.end];
-                    let number = text.trim_start_matches(|c: char| c.is_ascii_digit());
-                    let bullet = number.len() == text.len();
-                    let rest = number.get(1..).unwrap_or_default().trim_start_matches(' ');
-                    let marker = &text[..text.len() - rest.len()];
-                    let task = ["[ ] ", "[x] ", "[X] "]
-                        .iter()
-                        .position(|t| rest.starts_with(t));
-                    let (marker_drawn, task_drawn) = match task {
-                        _ if shown => (marker.into(), task.map_or("", |_| &rest[..4])),
-                        None if bullet => (format!("•{}", &marker[1..]), ""),
-                        None => (marker.into(), ""),
-                        Some(task) => {
-                            let marker = if bullet { "" } else { marker };
-                            (marker.into(), if task == 0 { "☐ " } else { "☑ " })
-                        }
+                    let Marker { sign, space, task } = marker;
+                    let task_at = range.start + sign.len() + space.len();
+                    let drawn = match number {
+                        _ if shown => format!("{sign}{space}"),
+                        // An item added or moved leaves the numbers after it as they were.
+                        Some(number) => format!("{number}{}{space}", &sign[sign.len() - 1..]),
+                        None if task.is_empty() => format!("•{space}"),
+                        None => String::new(),
+                    };
+                    let task_drawn = match task {
+                        "" => "",
+                        _ if shown => task,
+                        "[ ] " => "☐ ",
+                        _ => "☑ ",
                     };
                     let before = &source[whole.start..range.start];
                     let before = if shown { before } else { unquoted(before) };
-                    let drawn = width(before) + width(&marker_drawn) + width(task_drawn);
-                    look.layouts[line].wrap_x += drawn * size;
+                    let wide = width(before) + width(&drawn) + width(task_drawn);
+                    look.layouts[line].wrap_x += wide * size;
                     if !shown {
-                        let at = whole.end - rest.len();
-                        look.marks.push((range.start..at, marker_drawn));
-                        if task.is_some() {
-                            look.marks.push((at..at + 4, task_drawn.into()));
+                        look.marks.push((range.start..task_at, drawn));
+                    }
+                    if !task.is_empty() {
+                        look.tasks.push(task_at);
+                        if !shown {
+                            look.marks.push((task_at..task_at + 4, task_drawn.into()));
                         }
                     }
                 }

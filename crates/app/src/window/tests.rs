@@ -18,13 +18,12 @@ mod search;
 
 struct Window {
     ui: Runtime<Nesso>,
-    time: f64,
 }
 
 impl Window {
     fn new() -> Self {
         let ui = app().headless_runtime((900.0, 640.0), Env::new(false, 1.0));
-        let mut window = Self { ui, time: 0.0 };
+        let mut window = Self { ui };
         window.frame();
         window
     }
@@ -46,8 +45,7 @@ impl Window {
     /// A tree draws its rows only after it knows its height, hence more than one.
     fn frame(&mut self) {
         for _ in 0..4 {
-            self.time += 0.1;
-            self.ui.frame(self.time);
+            self.ui.frame(0.1);
         }
     }
 
