@@ -2,11 +2,11 @@
 
 What exists today, and why when the choice isn't obvious. What is still to build is in [PLAN.md](PLAN.md).
 
-The repo has four crates of the new app, the core, the host, the components, and the app itself, and `spike/`, the first trial of Rune, deleted once the new app replaces it.
+Each crate of the new app has a section below. `spike/`, the first trial of Rune, is deleted once the new app replaces it.
 
 ## Core
 
-`crates/core` answers one question: what is valid? It receives operations and answers with the new data or an error. Something belongs here only if plugins that don't know each other must agree on what it means, or if a plugin's mistake could damage other plugins' data or security. In short: if it must hold without a screen and without a disk, it is core.
+`crates/core` answers one question: what is valid? It receives operations and answers with the new data or an error. Something belongs here only if plugins that don't know each other must agree on what it means, or if a plugin's mistake could damage other plugins' data or security.
 
 It never uses Rune, files, the network, the clock, or randomness: callers pass in times and ids. Two checks hold this:
 
@@ -59,58 +59,34 @@ A `name` is required but can be empty, so a project can exist before it has one.
 
 ### Operations
 
-Data changes only through batches of `create`, `update`, and `delete`:
+Data changes only through `Document::transaction`, which makes one undo step of one or more batches of `create`, `update`, and `delete`:
 
-- A batch passes in full or not at all, and is undone together. References and the rules about relations are checked once it is complete, so its operations can create a record before the one it points to.
-- `Document::transaction` makes several batches one undo step. Each is checked on its own and sees those before it. If the caller gives up, for example because one was refused, the document goes back to how it was, redo included.
+- A batch passes in full or not at all. References and the rules about relations are checked once it is complete, so its operations can create a record before the one it points to.
+- Each batch sees those before it. If the caller gives up, for example because one was refused, the document goes back to how it was, redo included.
 - Only the given fields change, so changes to different fields merge.
 - Deleting a record that the same batch already took away is not an error: a concept and its relations can be deleted together, in any order.
-- Each undo step has an author, person, plugin, or agent, and the name of its command, given once for all its batches. The host sets the author, so nobody can claim to be someone else.
-- A batch that changes nothing leaves no undo step, and a new one drops redo.
-- Applying, undoing, and redoing return the step, which knows the ids of every record it touched, also through references: the host saves those.
+- Each undo step has an author, person, plugin, or agent, and the name of its command. The host sets the author, so nobody can claim to be someone else.
+- What changes nothing leaves no undo step, and a new step drops redo.
+- Changing, undoing, and redoing return the step, which knows the ids of every record it touched, also through references: the host saves those.
 - A count per record type grows with every change, so a view knows when to redraw.
 
-**Permissions** are the record types a caller can read and write, not single changes: whoever can rename a concept can also delete it. Writing includes reading, because the answer to a change already tells something about what is there, such as an identical relation. A batch is checked against the permissions passed with it, for the records its operations name. What a deletion takes with it through references is always allowed, whatever its type. The same check is available on its own, for reading and for commands.
+**Permissions** are the record types a caller can read and write, not single changes: whoever can rename a concept can also delete it. Writing includes reading, because the answer to a change already tells something about what is there, such as an identical relation. A batch needs them for the records its operations name; what a deletion takes with it through references is always allowed, whatever its type.
 
 **Errors** have a stable code, in `ErrorCode`, and a message that says how to fix the problem: agents read them too. Invalid input never panics.
 
-### Tests
-
-`document/tests.rs` covers each rule. `document/properties.rs` applies random sequences, valid and not, and checks that the document stays valid, that undo and redo restore it exactly, that a rejected batch changes nothing, and that a deletion leaves what a simpler, slower version of the rule would.
-
 ## Host
 
-`crates/host` is a library for everything Nesso does without a window. Today it has five modules: `commands`, `order`, which sorts groups and projects, `plugins`, which runs their code, `storage`, which keeps the document on disk, and `import`, which reads backups of the previous Nesso.
+`crates/host` is a library for everything Nesso does without a window.
 
 ### Commands
 
-Everything a person can do to a document with Nesso's own commands goes through `Storage::run`, or `Storage::transaction` for several at once, whoever asks. Importing and the commands of plugins have their own way in (see below). `Storage::run` takes a command's id, its parameters as JSON, and the caller, that is author and permissions. `commands()` lists them all with their readable names and parameters. `?` marks an optional parameter:
-
-| Command | Parameters | Result |
-|---|---|---|
-| `group.create` | `name`, `id?` | `{ id }` |
-| `group.update` | `id`, `name?` | `{}` |
-| `group.delete` | `id` | `{}` |
-| `group.move` | `id`, `before?` | `{}` |
-| `project.create` | `name`, `note?`, `group?`, `pinned?`, `id?` | `{ id }` |
-| `project.update` | `id`, `name?`, `note?`, `pinned?` | `{}` |
-| `project.move` | `id`, `group?`, `before?` | `{}` |
-| `project.delete` | `id`, `delete-orphans?` | `{}` |
-| `project.add-concept` | `project`, `concept` | `{ id }` of the membership |
-| `project.remove-concept` | `project`, `concept`, `delete-orphans?` | `{}` |
-| `concept.create` | `name`, `note?`, `project?`, `id?` | `{ id }` |
-| `concept.update` | `id`, `name?`, `note?` | `{}` |
-| `concept.delete` | `id` | `{}` |
-| `relation.create` | `source`, `target`, `type?`, `id?` | `{ id }` |
-| `relation.update` | `id`, `source?`, `target?`, `type?` | `{}` |
-| `relation.delete` | `id` | `{}` |
-| `history.undo`, `history.redo` | | `{ command, author }`, or `null` if there is nothing left |
+Whoever changes a document does it with a command, apart from importing, through `Storage::run`, or `Storage::transaction` for several as one undo step. `Storage::run` takes a command's id, its parameters as JSON, and the caller, that is author and permissions. `commands()` lists them all with their readable names and parameters: create, update, and delete for groups, projects, concepts, and relations; move for the first two; adding a concept to a project and removing it; undo and redo. What creates a record answers with its `id`, undo and redo with the `command` and its `author`, or `null` if there is nothing left, and the others with `{}`.
 
 - They are few and general: less code, and less for an agent to learn. The cost is that undo says "update project", not "rename project".
 - The record's fields come from the core's declarations, so the two can't drift apart. A reference is written as a plain id, since the parameter's type already says what it is.
 - An update changes only the parameters it is given; `null` clears an optional one.
-- Each command is one core batch, so it passes in full or not at all, and, run on its own, leaves one undo step with its id, or none if nothing changed. Undo and redo move through those steps instead. The caller's author and permissions apply to everything it names, such as each concept `delete-orphans` deletes.
-- `Storage::transaction` runs several commands as one undo step, with a name given by the caller, such as creating a group and moving a project into it. They all pass or none does, even if the caller ignores an error, and nothing goes to disk before the last one. Each sees what the ones before it did. Undo and redo can't be among them.
+- Run on its own, a command leaves one undo step with its id, or none if nothing changed. The caller's author and permissions apply to everything it names, such as each concept `delete-orphans` deletes.
+- The commands of a `Storage::transaction` all pass or none does, even if the caller ignores an error, and nothing goes to disk before the last one. Each sees what the ones before it did. Undo and redo can't be among them.
 - It never asks for confirmation; the interface does, before running it.
 - **New ids** come from SQLite's random numbers, seeded by the system, which avoids a dependency. The caller can also choose the id, to know it beforehand.
 - **`concept.create` with a `project`** also adds the new concept to it, in the same step.
@@ -119,7 +95,7 @@ Everything a person can do to a document with Nesso's own commands goes through 
 - **A relation's `type` is a name:** it reuses the type with that name, or creates it. Spaces around it and case don't count, but a type written exactly the same wins; among those that differ only in case it takes the first by id. An empty name removes the type. No command renames or deletes a type, so writing its name with a different case doesn't fix it, as in the current Nesso. Giving a name needs permission to read relation types, or the answer would tell which ones exist.
 - **Undo and redo:** a person can do it to any change; an agent or a plugin only to its own, so it can't take back by mistake what a person has just done. Permissions wouldn't be enough: deleting a concept also takes records of plugins the agent can't write, and it couldn't undo that. In the result, `author` is `"person"`, `{ "agent": name }`, or `{ "plugin": name }`.
 
-Errors have a stable code and say how to fix the problem. Besides the core's: `unknown-command`, `invalid-parameter`, and `not-your-change`.
+Errors are like the core's, with more codes, all in the host's `ErrorCode`.
 
 ### Plugins
 
@@ -199,14 +175,12 @@ module.exports = {
 
 **When a plugin can't be enabled**, the error says what to fix, and the document stays open with the plugin's records as they were. This also happens when a declaration changes and there are records of the old one: converting them isn't built yet.
 
-Error codes: `invalid-plugin` for the manifest and the code, and `plugin-failed` for a command.
-
 ### Importing from the previous Nesso
 
 "Previous" is the Nesso before Rune, which `PLAN.md` calls current. The host reads one of its backup files, the only ones that hold every map with its groups, and never touches its data. It takes two steps, so that the window can show what would come in before anything changes:
 
 1. `import::read` checks a file and gives its date, how many groups, projects, concepts, and relations it would add, and how many relations it leaves out. It needs no document, so it can run away from the UI thread. `import::latest` finds the latest automatic backup, only in the folder the previous Nesso uses now: an older one elsewhere could pass for the latest.
-2. `Storage::import` adds it all as one undo step named `import`, or nothing, with the caller's author and permissions. A reading can be imported once.
+2. `Storage::import` adds it all as one undo step named `import`, or nothing.
 
 | Previous Nesso | Here |
 |---|---|
@@ -282,7 +256,7 @@ A declaration is written as in a plugin's manifest, always in the shortest form:
 
 ### When something goes wrong
 
-- **A write fails:** the document goes on from memory. What is waiting stays in order and is tried again at the next change, or with `retry`. `problems` says why, and the caller is told when that changes. `close` gives the document back if it can't write everything, instead of losing it. After a disk is disconnected, trying again doesn't work even once it is back: the document has to be opened again.
+- **A write fails:** the document goes on from memory. What is waiting stays in order and is tried again at the next change, or with `retry`. The caller is told why, and when that changes. `close` gives the document back if it can't write everything, instead of losing it. After a disk is disconnected, trying again doesn't work even once it is back: the document has to be opened again.
 - **The document doesn't open:** nothing in it changes, not even a log left by a crash, which SQLite would normally move into the file on closing. At most an empty `-wal` appears next to it. Every opening checks the whole file, about 14 ms for 30,000 records, because a damaged index would otherwise show up only when every write fails.
 
 | Error code | Meaning |
@@ -298,12 +272,8 @@ A declaration is written as in a plugin's manifest, always in the shortest form:
 - One a day, keeping the last seven: after opening, or after the first change of a new day if the app stays open. The day is the UTC one, which needs no time zones.
 - If the document is the same as in the latest backup, no other is made, so the seven are seven different versions. The documents are compared, not the files, which differ also after an undo or a restore. A latest backup that can't be read doesn't count.
 - The copy is made with `VACUUM INTO`, under the name `nesso.part`. It must open as a document and be on disk, file and folder, before the oldest backup is deleted.
-- If a backup fails, saving goes on and `problems` says so. It is tried again with `retry`, at the next opening, or the next day, not at every change: with a full disk that would slow everything down.
+- If a backup fails, saving goes on and the caller is told. It is tried again with `retry`, at the next opening, or the next day, not at every change: with a full disk that would slow everything down.
 - **Restoring** checks a copy of the backup, sets the document aside, and then puts the copy in its place. The files SQLite keeps next to the document move with it: a log left there would be applied to the restored one. If the computer stops halfway, the document is `missing`, and restoring again works. Nothing set aside is ever deleted.
-
-### Tests
-
-They cover each rule above, with real files in temporary folders. `storage/properties.rs` applies random changes, undo, and redo, and checks that the reopened document is the same. Another test kills a process while it writes, and finds whole batches, in order.
 
 ## Components
 
@@ -312,28 +282,12 @@ They cover each rule above, with real files in temporary folders. `storage/prope
 - **Theme.** `theme(dark)` is a Rune Kit theme with the current app's colors, sizes, and spacing. Only the values our components read are set; Rune derives the others.
 - **Font and icons.** Geist and the Lucide icons in use, each with its license in `assets/`. Geist is the whole font, 169 KB, because the subset in Rune has no `ł`, `ż`, or Cyrillic.
 
-| Component | What it is |
-|---|---|
-| `button` | Rune Kit's, unchanged |
-| `checkbox` | Rune Kit's, unchanged |
-| `icon_button` | Rune Kit's, with a tooltip that is also its accessible name |
-| `context_menu` | Rune Kit's, opened at a point |
-| `tree` | Rune Kit's, with the row that is open in the window and a button on hover. Rows can be dragged with Rune's payloads: each half of a row says when something is over it, the app decides where it would go, and a line or an outline shows it. Tab skips that button: the Menu key and Shift+F10 open the same menu from the row |
-| `split_view` | Rune Kit's, without its title bar. Dragging a panel stops at 200 points instead of closing it, so it can't disappear by mistake |
-| `text_field` | Rune Kit's, under its label |
-| `choice` | a text field that lists the names matching what is typed, and offers to create a new one. Ours, on Rune Kit's list: its combobox opens from a button and has its own field |
-| `section` | Rune Kit's, with a line above and a detail such as a count |
-| `search` | a dialog with a field and grouped results, on the same list as `choice`. It doesn't use Rune Kit's dialog, which stays centered, so the field would move as results change |
-| `confirmation` | Rune Kit's dialog, with room for a checkbox above its buttons |
-| `toast` | Rune Kit's, on one row with "Undo". The caller decides when it closes |
-| `notice` | Rune Kit's banner, for a problem that stays until it is solved, with one button |
-| `empty_state` | ours |
-| `panel_header` | ours, with one fixed height so the content below never shifts. `window_header` is the same at the top of the window, in place of the title bar: it moves the window and leaves room for the system's buttons |
+- **Components.** Each has a file in `src/components`, which says how it differs from Rune Kit's, and scenes in the gallery.
 
-**Gallery.** `cargo run -p nesso-ui --example gallery` opens a window with a scene per component in its states, and the Explorer and the right panel on sample data. It is an example, so it is never part of the app. A test checks that every component has a scene. To save one as an image, `--settle` is needed: a tree draws its rows only after it knows its height.
+**Gallery.** `cargo run -p nesso-ui --example gallery` opens a window with a scene per component in its states, and the right panel on sample data. It is an example, so it is never part of the app. To save a scene as an image, `--settle` is needed: a tree draws its rows only after it knows its height.
 
 ```sh
-cargo run -p nesso-ui --example gallery -- --scene explorer --settle --snap explorer.png --theme dark --size 308x560
+cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png --theme dark --size 308x560
 ```
 
 ## App

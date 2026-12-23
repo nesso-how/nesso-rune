@@ -1,13 +1,12 @@
 //! Random changes, undo, and redo come back the same from the disk.
 
 use super::{tests::*, *};
-use nesso_core::{Id, Operation, Value};
+use nesso_core::{Id, Operation, Permissions, Value};
 use proptest::{collection::vec, option, prelude::*, sample::select};
 
 #[derive(Clone, Debug)]
 enum Action {
-    Apply(Vec<Operation>),
-    /// Several batches as one step, and whether it fails at the end.
+    /// Batches as one step, and whether it fails at the end.
     Transaction(Vec<Vec<Operation>>, bool),
     Undo,
     Redo,
@@ -63,8 +62,7 @@ fn action() -> impl Strategy<Value = Action> {
         letters().prop_map(member),
     ];
     prop_oneof![
-        8 => vec(operation.clone(), 1..3).prop_map(Action::Apply),
-        3 => (vec(vec(operation, 1..3), 1..4), any::<bool>())
+        11 => (vec(vec(operation, 1..3), 1..4), prop::bool::weighted(0.2))
             .prop_map(|(batches, fails)| Action::Transaction(batches, fails)),
         3 => Just(Action::Undo),
         2 => Just(Action::Redo),
@@ -88,7 +86,6 @@ proptest! {
         for action in actions {
             // Some are refused, and then nothing is written.
             match action {
-                Action::Apply(operations) => drop(apply(&mut storage, operations)),
                 Action::Transaction(batches, fails) => {
                     let change = |mut transaction: Transaction| {
                         for operations in batches {

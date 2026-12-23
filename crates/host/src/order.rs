@@ -8,19 +8,16 @@ use std::sync::Arc;
 pub fn ordered(document: &Document, type_name: &str) -> Vec<Arc<Record>> {
     let records = document.list(type_name, &Fields::new());
     let mut records = records.expect("the core declares Nesso's types");
-    records.sort_by_cached_key(|record| match record.fields.get("name") {
-        Some(Value::Text(name)) => name.to_lowercase(),
-        _ => String::new(),
-    });
-    let order = |record: &Arc<Record>| order(record).unwrap_or(f64::INFINITY);
+    records.sort_by_cached_key(|record| record.text("name").map(str::to_lowercase));
     records.sort_by(|a, b| order(a).total_cmp(&order(b)));
     records
 }
 
-fn order(record: &Arc<Record>) -> Option<f64> {
+/// Infinity if it has none.
+fn order(record: &Arc<Record>) -> f64 {
     match record.fields.get("order") {
-        Some(Value::Number(order)) => Some(*order),
-        _ => None,
+        Some(Value::Number(order)) => *order,
+        _ => f64::INFINITY,
     }
 }
 
@@ -48,29 +45,26 @@ pub(crate) fn place(
         Some(before) => others.iter().position(|record| record.id == *before)?,
         None => others.len(),
     };
-    let previous = others[..index].last().map(order);
-    let next = others.get(index).and_then(order);
-    let free = match (previous, next) {
-        (None, None) => Some(1.0),
-        (None, Some(next)) => Some(next - 1.0),
-        (Some(previous), None) => previous.map(|previous| previous + 1.0),
-        (Some(previous), Some(next)) => previous.map(|previous| f64::midpoint(previous, next)),
+    let previous = others[..index].last().map_or(f64::NEG_INFINITY, order);
+    let next = others.get(index).map_or(f64::INFINITY, order);
+    let free = match (previous.is_finite(), next.is_finite()) {
+        (false, false) => 1.0,
+        (false, true) => next - 1.0,
+        (true, false) => previous + 1.0,
+        (true, true) => f64::midpoint(previous, next),
     };
-    let free = free.filter(|free| {
-        previous.flatten().is_none_or(|previous| previous < *free)
-            && next.is_none_or(|next| *free < next)
-    });
-    let number = |index: usize| Value::Number(index as f64 + 1.0);
-    if free.is_none() {
-        operations.extend(others.iter().enumerate().map(|(i, record)| {
-            let order = number(i + usize::from(i >= index));
-            Operation::Update {
-                id: record.id.clone(),
-                fields: [("order".into(), Some(order))].into(),
-            }
-        }));
+    if previous < free && free < next {
+        return Some(Some(Value::Number(free)));
     }
-    Some(Some(free.map_or(number(index), Value::Number)))
+    let number = |index: usize| Some(Value::Number(index as f64 + 1.0));
+    operations.extend(others.iter().enumerate().map(|(i, record)| {
+        let order = number(i + usize::from(i >= index));
+        Operation::Update {
+            id: record.id.clone(),
+            fields: [("order".into(), order)].into(),
+        }
+    }));
+    Some(number(index))
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@ use crate::{Error, ErrorCode, Name};
 use alloc::{collections::BTreeSet, format};
 
 /// The record types a caller can read and write. Writing includes reading, because the answer to a
-/// change already tells something about what is there. [`Document::apply`](crate::Document::apply)
+/// change already tells something about what is there. [`Transaction::apply`](crate::Transaction::apply)
 /// checks writes; the host checks reads, and commands before running them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Permissions {

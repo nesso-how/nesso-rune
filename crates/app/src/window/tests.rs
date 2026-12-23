@@ -114,9 +114,9 @@ impl Window {
             panic!("the document isn't open");
         };
         let document = storage.document();
-        let name = |record: &nesso_core::Record| match &record.fields["name"] {
-            nesso_core::Value::Text(name) => name.chars().take(7).collect::<String>(),
-            _ => panic!("a name is text"),
+        let name = |record: &nesso_core::Record| {
+            let name = record.text("name").unwrap().chars();
+            name.take(7).collect::<String>()
         };
         let projects = nesso_host::ordered(document, "project");
         let inside = |group: Option<&nesso_core::Id>| {
@@ -133,17 +133,9 @@ impl Window {
         let Phase::Open(storage) = &self.ui.state.phase else {
             panic!("the document isn't open");
         };
-        let records = storage.document().list(type_name, &Fields::new());
-        let mut names: Vec<_> = records
-            .unwrap()
-            .iter()
-            .map(|record| match &record.fields["name"] {
-                nesso_core::Value::Text(name) => name.to_string(),
-                _ => panic!("a name is text"),
-            })
-            .collect();
-        names.sort();
-        names
+        let records = nesso_host::ordered(storage.document(), type_name);
+        let names = records.iter().map(|record| record.text("name").unwrap());
+        names.map(str::to_owned).collect()
     }
 }
 
@@ -371,8 +363,7 @@ fn closing_waits_for_the_disk() {
         }
     };
     let projects = storage.document().list("project", &Fields::new());
-    let name = &projects.unwrap()[0].fields["name"];
-    assert_eq!(*name, nesso_core::Value::Text("Biology".into()));
+    assert_eq!(projects.unwrap()[0].text("name"), Some("Biology"));
     let late = window.ui.state.run("project.create", json!({ "name": "" }));
     assert!(late.is_none());
     assert!(window.ui.state.refused.is_some());

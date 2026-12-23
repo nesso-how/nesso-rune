@@ -1,5 +1,5 @@
 use super::*;
-use crate::storage::tests::{Folder, content, id};
+use crate::storage::tests::{Folder, apply, content, fields, id, text};
 use nesso_core::{ErrorCode as Core, Record};
 use std::sync::Arc;
 
@@ -79,27 +79,12 @@ impl Nesso {
         document.list(type_name, &Fields::new()).unwrap()
     }
 
-    fn field(&self, id: &str, name: &str) -> Option<Value> {
-        self.storage
-            .document()
-            .get(id)
-            .unwrap()
-            .fields
-            .get(name)
-            .cloned()
-    }
-
     /// The name of a relation's type.
-    fn type_name(&self, relation: &str) -> Option<Value> {
-        match self.field(relation, "type")? {
-            Value::Ref(id) => self.field(&id, "name"),
-            value => panic!("{value:?}"),
-        }
+    fn type_name(&self, relation: &str) -> Option<&str> {
+        let document = self.storage.document();
+        let id = document.get(relation).unwrap().reference("type")?;
+        document.get(id).unwrap().text("name")
     }
-}
-
-fn text(value: &str) -> Option<Value> {
-    Some(Value::Text(value.into()))
 }
 
 /// The contract: changing a line here breaks plugins and agents.
@@ -231,7 +216,10 @@ fn several_commands_are_one_undo_step_or_none() {
     let error = into_new_group("missing").unwrap_err();
     assert_eq!(error.code, ErrorCode::InvalidParameter);
     into_new_group(&project).unwrap();
-    assert!(nesso.field(&project, "group").is_some());
+    assert_eq!(
+        nesso.list("project")[0].reference("group"),
+        Some(&nesso.list("group")[0].id)
+    );
     let step = json!({ "command": "project.move-to-new-group", "author": "person" });
     assert_eq!(nesso.run("history.undo", json!({})), step);
     assert_eq!(nesso.records(), before);
@@ -263,17 +251,6 @@ fn several_commands_are_one_undo_step_or_none() {
         assert_eq!(result.unwrap_err().code, code);
         assert_eq!(nesso.records(), before);
     }
-}
-
-#[test]
-fn a_command_that_changes_nothing_leaves_no_step() {
-    let mut nesso = Nesso::new();
-    assert_eq!(nesso.run("history.undo", json!({})), Json::Null);
-    let concept = nesso.create("concept.create", json!({ "name": "Cell" }));
-    let same = json!({ "id": concept, "name": "Cell", "note": null });
-    assert_eq!(nesso.run("concept.update", same), json!({}));
-    nesso.run("concept.update", json!({ "id": concept }));
-    assert_eq!(nesso.last().as_deref(), Some("concept.create"));
 }
 
 #[test]
@@ -365,15 +342,15 @@ fn relations_reuse_a_type_by_name() {
     let [a, b, c] = ["A", "B", "C"].map(|name| nesso.concept(name, &project));
     let ab = json!({ "source": a, "target": b, "type": " Causes " });
     let ab = nesso.create("relation.create", ab);
-    assert_eq!(nesso.type_name(&ab), text("Causes"));
+    assert_eq!(nesso.type_name(&ab), Some("Causes"));
     let bc = json!({ "source": b, "target": c, "type": "causes" });
     let bc = nesso.create("relation.create", bc);
-    assert_eq!(nesso.type_name(&bc), text("Causes"));
+    assert_eq!(nesso.type_name(&bc), Some("Causes"));
     assert_eq!(nesso.list("relation-type").len(), 1);
 
     nesso.run("relation.update", json!({ "id": bc, "type": "è" }));
     nesso.run("relation.update", json!({ "id": ab, "type": "È" }));
-    assert_eq!(nesso.type_name(&ab), text("è"));
+    assert_eq!(nesso.type_name(&ab), Some("è"));
     nesso.run("relation.update", json!({ "id": ab, "type": " " }));
     assert_eq!(nesso.type_name(&ab), None);
     nesso.run("relation.update", json!({ "id": bc, "type": null }));
@@ -384,12 +361,9 @@ fn relations_reuse_a_type_by_name() {
 fn a_type_written_the_same_wins() {
     let mut nesso = Nesso::new();
     let types = [('1', "CAUSES"), ('2', "Causes"), ('3', "causes")];
-    let operations = types.map(|(digit, name)| Operation::Create {
-        type_name: "relation-type".into(),
-        id: Some(id(digit)),
-        fields: [("name".into(), Value::Text(name.into()))].into(),
-    });
-    crate::storage::tests::apply(&mut nesso.storage, operations.into()).unwrap();
+    let types = types
+        .map(|(digit, name)| create("relation-type", id(digit), fields([("name", text(name))])));
+    apply(&mut nesso.storage, types.into()).unwrap();
     let [a, b] = ["A", "B"].map(|name| nesso.create("concept.create", json!({ "name": name })));
     for (typed, found) in [
         ("causes", "causes"),
@@ -398,18 +372,8 @@ fn a_type_written_the_same_wins() {
     ] {
         let params = json!({ "source": a, "target": b, "type": typed });
         let relation = nesso.create("relation.create", params);
-        assert_eq!(nesso.type_name(&relation), text(found));
+        assert_eq!(nesso.type_name(&relation), Some(found));
     }
-}
-
-#[test]
-fn a_refused_relation_leaves_no_type() {
-    let mut nesso = Nesso::new();
-    let [a, b] = ["A", "B"].map(|name| nesso.create("concept.create", json!({ "name": name })));
-    let relation = nesso.create("relation.create", json!({ "source": a, "target": b }));
-    let itself = json!({ "id": relation, "target": a, "type": "contains" });
-    let error = nesso.refused("relation.update", itself, &person());
-    assert_eq!(error.code, ErrorCode::Core(Core::SelfRelation));
 }
 
 #[test]

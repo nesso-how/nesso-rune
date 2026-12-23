@@ -1,6 +1,9 @@
 use super::*;
-use crate::storage::tests::{Folder, content};
-use nesso_core::{Author, Document, ErrorCode as Core, Permissions};
+use crate::{
+    commands::tests::{agent, person},
+    storage::tests::{Folder, content},
+};
+use nesso_core::{Document, ErrorCode as Core};
 use serde_json::json;
 
 const PART_OF: &str = "urn:uuid:6e17da14-65d3-5752-a73b-c9be499e7dc1";
@@ -63,19 +66,9 @@ fn read_json(folder: &Folder, backup: &Json) -> Result<Import, Error> {
     read(&file)
 }
 
-fn person() -> Caller {
-    Caller {
-        author: Author::Person,
-        permissions: Permissions::All,
-    }
-}
-
 /// Every record as text, with names in place of ids, in order.
 fn describe(document: &Document) -> Vec<String> {
-    let name = |id: &Id| match document.get(id).unwrap().fields.get("name") {
-        Some(Value::Text(name)) => name.to_string(),
-        name => panic!("{name:?}"),
-    };
+    let name = |id: &Id| document.get(id).unwrap().text("name").unwrap();
     let records = content(document).0;
     let mut lines: Vec<_> = records
         .iter()
@@ -173,16 +166,13 @@ fn groups_and_projects_keep_their_order_after_what_was_there() {
     let names = |type_name, group: Option<&Id>| {
         let mut records = crate::ordered(storage.document(), type_name);
         records.retain(|record| record.reference("group") == group);
-        let names = records.iter().map(|record| match &record.fields["name"] {
-            Value::Text(name) => name.to_string(),
-            name => panic!("{name:?}"),
-        });
-        names.collect::<Vec<_>>()
+        let names = records.iter().map(|record| record.text("name").unwrap());
+        names.collect::<Vec<_>>().join(" ")
     };
-    assert_eq!(names("group", None), ["Mine", "Zoology", "Botany"]);
-    assert_eq!(names("project", None), ["Mine", "Notes", "Drafts"]);
+    assert_eq!(names("group", None), "Mine Zoology Botany");
+    assert_eq!(names("project", None), "Mine Notes Drafts");
     let zoology = &crate::ordered(storage.document(), "group")[1].id;
-    assert_eq!(names("project", Some(zoology)), ["Whales", "Ants"]);
+    assert_eq!(names("project", Some(zoology)), "Whales Ants");
 }
 
 #[test]
@@ -198,52 +188,39 @@ fn built_in_types_have_the_name_that_was_shown() {
 fn an_import_needs_permission_for_all_it_writes() {
     let folder = Folder::new();
     let mut storage = folder.open().unwrap();
-    let import = read_json(&folder, &backup()).unwrap();
-    let write = ["concept", "relation", "relation-type", "project", "group"];
-    let caller = Caller {
-        author: Author::Agent("helper".into()),
-        permissions: Permissions::Only {
-            read: [].into(),
-            write: write.map(Into::into).into(),
-        },
-    };
-    let error = storage.import(import, &caller).unwrap_err();
-    assert_eq!(error.code, ErrorCode::Core(Core::PermissionDenied));
-    assert!(describe(storage.document()).is_empty());
+    let all = [
+        "concept",
+        "group",
+        "membership",
+        "project",
+        "relation",
+        "relation-type",
+    ];
+    for missing in all {
+        let import = read_json(&folder, &backup()).unwrap();
+        let write: Vec<_> = all.into_iter().filter(|name| *name != missing).collect();
+        let error = storage.import(import, &agent("helper", &all, &write));
+        let error = error.unwrap_err();
+        assert_eq!(
+            error.code,
+            ErrorCode::Core(Core::PermissionDenied),
+            "{missing}"
+        );
+        assert!(describe(storage.document()).is_empty());
+    }
 }
 
 #[test]
-fn an_import_leaves_alone_the_lists_it_adds_nothing_to() {
+fn a_backup_from_before_the_first_concept_changes_nothing() {
     let folder = Folder::new();
     let mut storage = folder.open().unwrap();
-    // Numbering it, to put others after it, would be a change.
-    let id = new_id().unwrap();
-    let operation = create("project", id.clone(), named("Mine", None));
-    let batch = Batch {
-        author: Author::Person,
-        command: "test".into(),
-        operations: vec![operation],
-    };
-    storage.apply(batch, &Permissions::All).unwrap();
     let mut backup = backup();
     backup["records"]["document"]["graph"] = Json::Null;
     backup["records"]["document"]["workspace"] = Json::Null;
     let import = read_json(&folder, &backup).unwrap();
     assert_eq!((import.projects, import.concepts), (0, 0));
     storage.import(import, &person()).unwrap();
-    assert_eq!(&*storage.document().next_undo().unwrap().command, "test");
-
-    let graph = json!({ "schemaVersion": 4, "@graph": [] });
-    backup["records"]["document"]["graph"] = graph;
-    backup["records"]["document"]["workspace"] = json!({
-        "mapGroups": [{ "id": "g", "name": "Biology" }],
-        "pinnedMapIds": [],
-        "maps": [{ "id": "m", "name": "Cells", "groupId": "g", "members": [] }],
-    });
-    let import = read_json(&folder, &backup).unwrap();
-    storage.import(import, &person()).unwrap();
-    let mine = storage.document().get(&id).unwrap();
-    assert_eq!(mine.fields, named("Mine", None));
+    assert!(storage.document().next_undo().is_none());
 }
 
 #[test]

@@ -22,6 +22,8 @@ pub struct Choice<'a> {
 /// A text field that lists the names matching what is typed. `on_choose` gets the name, which is
 /// new when it isn't among `names`, or an empty one to clear the choice. Leaving the field or
 /// pressing Esc brings the current value back.
+///
+/// Ours, because Rune Kit's combobox opens from a button and has a field of its own.
 pub fn choice<S: 'static>(
     theme: &Theme,
     state: &ComboboxState,

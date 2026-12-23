@@ -10,17 +10,14 @@ pub use writer::Problems;
 
 use crate::{Error, ErrorCode};
 use database::Change;
-use nesso_core::{Author, Batch, Document, Name, Permissions, RecordType, Step, Transaction};
+use nesso_core::{Author, Document, Name, RecordType, Step, Transaction};
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
-    sync::{
-        Arc, Mutex,
-        mpsc::{Sender, channel},
-    },
+    sync::mpsc::{Sender, channel},
     thread::{self, JoinHandle},
 };
-use writer::{LOCK, Message, Writer};
+use writer::{Message, Writer};
 
 /// Where the document is, unless `NESSO_DATA` names another folder.
 pub fn data_folder() -> Result<PathBuf, Error> {
@@ -48,7 +45,6 @@ pub fn data_folder() -> Result<PathBuf, Error> {
 pub struct Storage {
     document: Document,
     queue: Sender<Message>,
-    problems: Arc<Mutex<Problems>>,
     thread: JoinHandle<()>,
 }
 
@@ -57,7 +53,7 @@ impl Storage {
     /// changes.
     ///
     /// `clock` gives the time in milliseconds since 1970 UTC, for the daily backup. `on_problems`
-    /// is called when [`problems`](Self::problems) change, from the thread that writes.
+    /// is called when they change, from the thread that writes.
     pub fn open(
         folder: &Path,
         clock: impl Fn() -> i64 + Send + 'static,
@@ -78,13 +74,12 @@ impl Storage {
             ));
         }
         let (db, document) = database::open(&path)?;
-        let problems = Arc::<Mutex<Problems>>::default();
         let writer = Writer {
             db,
             owned,
             folder: folder.into(),
             clock: Box::new(clock),
-            problems: problems.clone(),
+            problems: Problems::default(),
             on_problems: Box::new(on_problems),
         };
         let (queue, inbox) = channel();
@@ -94,23 +89,12 @@ impl Storage {
         Ok(Self {
             document,
             queue,
-            problems,
             thread,
         })
     }
 
     pub fn document(&self) -> &Document {
         &self.document
-    }
-
-    pub fn apply(
-        &mut self,
-        batch: Batch,
-        permissions: &Permissions,
-    ) -> Result<(), nesso_core::Error> {
-        let changes = ids(self.document.apply(batch, permissions)?);
-        self.write(changes);
-        Ok(())
     }
 
     /// Makes several changes as one undo step, written once they are complete, or none of them.
@@ -144,10 +128,6 @@ impl Storage {
             self.send(Message::Write([Change::Declare(name, declared)].into()));
         }
         Ok(())
-    }
-
-    pub fn problems(&self) -> Problems {
-        self.problems.lock().expect(LOCK).clone()
     }
 
     /// Tries again to save and to back up, if that failed, without waiting for the next change.
