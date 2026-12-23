@@ -13,7 +13,7 @@ use crate::{
 };
 use manifest::{Manifest, owner};
 use nesso_core::{
-    Author, Document, ErrorCode as Core, Fields, Name, Operation, Permissions, Record, RecordType,
+    Author, Document, ErrorCode as Core, Fields, Id, Name, Operation, Part, Record, RecordType,
     Value,
 };
 use rune::{El, TextStyle, Tx};
@@ -51,6 +51,8 @@ struct Plugin {
     caller: Caller,
     script: Script,
     lent: Rc<RefCell<Lent>>,
+    /// By view.
+    seen: RefCell<BTreeMap<String, Seen>>,
     /// The last error in its log.
     logged: Rc<RefCell<Option<String>>>,
     /// Why its views aren't shown, until [`Plugins::retry`].
@@ -81,6 +83,47 @@ struct Look {
     caller: Caller,
     /// None while the view is drawn, which can't ask for anything.
     asked: Option<Vec<Request>>,
+    reads: Reads,
+}
+
+/// What a view has read since its plugin was enabled. It never shrinks: a drawing kept from before,
+/// or a part of one, can rest on something that the last one didn't read.
+#[derive(Default)]
+struct Seen {
+    reads: Reads,
+    /// The state of those when it was last asked for.
+    state: u64,
+    /// Grows when that changes.
+    version: u64,
+}
+
+#[derive(Default)]
+struct Reads {
+    parts: BTreeSet<Part>,
+    /// The ids that gave no record, or an error: only whether there is one, and of which type, can
+    /// change the answer.
+    ids: BTreeSet<Id>,
+}
+
+impl Reads {
+    /// Which records of a type there are, and these fields of theirs.
+    fn add<'a>(&mut self, type_name: &Name, fields: impl IntoIterator<Item = &'a Name>) {
+        let fields = fields.into_iter().cloned().map(Some);
+        let parts = fields.chain([None]).map(|field| (type_name.clone(), field));
+        self.parts.extend(parts);
+    }
+
+    fn state(&self, document: &Document) -> u64 {
+        let mut state = DefaultHasher::new();
+        for part in &self.parts {
+            document.revision(part).hash(&mut state);
+        }
+        for id in &self.ids {
+            let record = document.get(id);
+            record.map(|record| &record.type_name).hash(&mut state);
+        }
+        state.finish()
+    }
 }
 
 /// What an event of a view asks for. It is done after the event, because the script can't run a
@@ -177,6 +220,7 @@ impl Plugins {
             caller,
             script,
             lent,
+            seen: RefCell::default(),
             logged,
             problem: RefCell::default(),
         };
@@ -216,8 +260,8 @@ impl Plugins {
         self.enabled.values().flat_map(|plugin| &plugin.views)
     }
 
-    /// Draws one of [`views`](Self::views), or gives it as it was if nothing that its plugin can
-    /// read has changed. The error says why its plugin has stopped, until [`retry`](Self::retry).
+    /// Draws one of [`views`](Self::views), or gives it as it was if nothing that it read has
+    /// changed. The error says why its plugin has stopped, until [`retry`](Self::retry).
     pub fn view<S: 'static>(
         &self,
         view: &str,
@@ -232,14 +276,13 @@ impl Plugins {
         }
         let selection: Vec<_> = selected.into_iter().collect();
         let context = json!({ "project": project, "selection": selection }).to_string();
-        let mut version = DefaultHasher::new();
-        (plugin.script.version(), &context).hash(&mut version);
-        if let Permissions::Only { read, write } = &plugin.caller.permissions {
-            let revisions = read
-                .union(write)
-                .map(|name| storage.document().revision(name));
-            revisions.for_each(|revision| revision.hash(&mut version));
+        let mut seen = plugin.seen.borrow_mut();
+        let seen = seen.entry(view.into()).or_default();
+        if seen.reads.state(storage.document()) != seen.state {
+            seen.version += 1;
         }
+        let mut version = DefaultHasher::new();
+        (plugin.script.version(), &context, seen.version).hash(&mut version);
         let draw = plugin.script.module().and_then(|module| {
             let draw = plugin.script.with_ctx(|ctx| module.get_fn(ctx, "view"));
             draw.flatten()
@@ -247,13 +290,17 @@ impl Plugins {
         let Some(draw) = draw else {
             return Err(plugin.fail("its code doesn't start".into()));
         };
-        let (el, _) = plugin.look(storage, None, || {
+        let (el, look) = plugin.look(storage, None, || {
             let version = version.finish();
             let script = &plugin.script;
             script.render_fn_with::<S>(view, version, dark, &draw, |ctx| {
                 vec![ctx.new_str(short(view)), ctx.new_str(&context)]
             })
         });
+        // Nothing, if it wasn't drawn.
+        seen.reads.parts.extend(look.reads.parts);
+        seen.reads.ids.extend(look.reads.ids);
+        seen.state = seen.reads.state(storage.document());
         el.map(|el| el.unwrap_or_else(rune::el))
             .map_err(|error| plugin.fail(error.message))
     }
@@ -263,13 +310,13 @@ impl Plugins {
     pub fn event(&self, plugin: &str, storage: &Storage, run: impl FnOnce()) -> Vec<Request> {
         let plugin = &self.enabled[plugin];
         plugin.logged.take();
-        let ((), asked) = plugin.look(storage, Some(Vec::new()), run);
+        let ((), look) = plugin.look(storage, Some(Vec::new()), run);
         // Rune only logs the error of an event, so one written by the plugin counts too.
         if let Some(problem) = plugin.logged.take() {
             plugin.fail(problem);
             return Vec::new();
         }
-        asked.unwrap_or_default()
+        look.asked.unwrap_or_default()
     }
 
     /// Shows again the views of a plugin that stopped.
@@ -285,17 +332,18 @@ impl Plugin {
         storage: &Storage,
         asked: Option<Vec<Request>>,
         run: impl FnOnce() -> T,
-    ) -> (T, Option<Vec<Request>>) {
+    ) -> (T, Look) {
         self.lent.replace(Lent::Look(Look {
             document: storage.share(),
             caller: self.caller.clone(),
             asked,
+            reads: Reads::default(),
         }));
         let answer = run();
         let Lent::Look(look) = self.lent.take() else {
             unreachable!("the script's functions leave it there");
         };
-        (answer, look.asked)
+        (answer, look)
     }
 
     /// Keeps why it stopped, and starts the script again: it may not run otherwise, and its
@@ -395,7 +443,7 @@ fn register(host: &mut Host, lent: Rc<RefCell<Lent>>) -> JsResult<()> {
     Ok(())
 }
 
-/// One of the functions of a plugin, with its two arguments and its answer as JSON. If `entry.js`
+/// One of the functions of a plugin, with its arguments and its answer as JSON. If `entry.js`
 /// found a problem in them, it only fails. While a command runs, so does the command, unless this
 /// was reading.
 fn call(
@@ -417,18 +465,21 @@ fn call(
         (Lent::Change(transaction), _) if !running => transaction.attempt(|_| Err(refuse(late))),
         (_, "measure") => measure(args()?),
         (Lent::Change(transaction), "get" | "list") => {
-            read(transaction.document(), &transaction.caller, name, args()?)
+            let (document, caller) = (transaction.document(), &transaction.caller);
+            read(document, caller, name, args()?, &mut Reads::default())
         }
         (Lent::Change(transaction), _) => {
             transaction.attempt(|transaction| change(transaction, name, args()?))
         }
-        (Lent::Look(look), "get" | "list") => read(&look.document, &look.caller, name, args()?),
+        (Lent::Look(look), "get" | "list") => {
+            read(&look.document, &look.caller, name, args()?, &mut look.reads)
+        }
         (Lent::Look(look), _) => look.ask(name, args()?),
     }
 }
 
 impl Look {
-    fn ask(&mut self, name: &str, [first, second]: [Json; 2]) -> Result<String, Error> {
+    fn ask(&mut self, name: &str, [first, second, _]: [Json; 3]) -> Result<String, Error> {
         let Some(asked) = &mut self.asked else {
             let message = format!("{name} can't be used while a view is drawn; use it in an event");
             return Err(refuse(&message));
@@ -463,7 +514,7 @@ impl Look {
 }
 
 /// The width of a line of text, in points.
-fn measure([text, look]: [Json; 2]) -> Result<String, Error> {
+fn measure([text, look, _]: [Json; 3]) -> Result<String, Error> {
     let text = text
         .as_str()
         .ok_or_else(|| refuse("measure needs a text"))?;
@@ -480,15 +531,21 @@ fn read(
     document: &Document,
     caller: &Caller,
     name: &str,
-    [first, second]: [Json; 2],
+    [first, second, third]: [Json; 3],
+    reads: &mut Reads,
 ) -> Result<String, Error> {
     let text = first.as_str().unwrap_or_default();
     if name == "get" {
+        reads.ids.insert(text.into());
         let Some(record) = document.get(text) else {
             return Ok("null".into());
         };
-        caller.permissions.check_read(&record.type_name)?;
-        return Ok(write(record));
+        let type_name = &record.type_name;
+        caller.permissions.check_read(type_name)?;
+        let wanted = wanted(&second, type_name, document.record_type(type_name)?)?;
+        reads.ids.remove(text);
+        reads.add(type_name, &wanted);
+        return Ok(write(record, &wanted));
     }
     let declared = document.record_type(text)?;
     caller.permissions.check_read(text)?;
@@ -496,15 +553,34 @@ fn read(
         Json::Null => Fields::new(),
         filter => fields(filter, declared)?,
     };
+    let wanted = wanted(&third, text, declared)?;
     let records = document.list(text, &filter)?;
-    let records: Vec<_> = records.iter().map(|record| write(record)).collect();
-    Ok(format!("[{}]", records.join(",")))
+    reads.add(&text.into(), filter.keys().chain(&wanted));
+    let records = records.iter().map(|record| write(record, &wanted));
+    Ok(format!("[{}]", records.collect::<Vec<_>>().join(",")))
+}
+
+/// The fields to give of a record: those asked for, or all.
+fn wanted(json: &Json, type_name: &str, declared: &RecordType) -> Result<BTreeSet<Name>, Error> {
+    if json.is_null() {
+        return Ok(declared.fields.keys().cloned().collect());
+    }
+    let names = json.as_array().and_then(|names| {
+        let names = names.iter().map(|name| name.as_str().map(Name::from));
+        names.collect::<Option<BTreeSet<_>>>()
+    });
+    let names =
+        names.ok_or_else(|| refuse(r#"The fields to read are a list of names, like ["name"]"#))?;
+    for name in &names {
+        declared.field(type_name, name)?;
+    }
+    Ok(names)
 }
 
 fn change(
     transaction: &mut Transaction,
     name: &str,
-    [first, second]: [Json; 2],
+    [first, second, _]: [Json; 3],
 ) -> Result<String, Error> {
     if name == "run" {
         let params = if second.is_null() { json!({}) } else { second };
@@ -523,9 +599,11 @@ fn change(
     Ok("null".into())
 }
 
-fn write(record: &Record) -> String {
+fn write(record: &Record, wanted: &BTreeSet<Name>) -> String {
     let (id, type_name) = (json!(*record.id), json!(*record.type_name));
-    let fields = write_fields(&record.fields);
+    let mut fields = record.fields.clone();
+    fields.retain(|name, _| wanted.contains(name));
+    let fields = write_fields(&fields);
     format!(r#"{{"id":{id},"type":{type_name},"fields":{fields}}}"#)
 }
 

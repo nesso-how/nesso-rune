@@ -303,12 +303,23 @@ proptest! {
             prop_assert_eq!(document.redo.len(), future.len());
             assert_valid(&document);
             for name in types().keys() {
-                let of_type = |records: &Records| -> Vec<Arc<Record>> {
-                    let records = records.values().filter(|record| record.type_name == *name);
-                    records.cloned().collect()
+                let of_type = |records: &Records| -> BTreeMap<Id, Arc<Record>> {
+                    let records = records.iter().filter(|(_, record)| record.type_name == *name);
+                    records.map(|(id, record)| (id.clone(), record.clone())).collect()
                 };
-                let grew = document.revision(name) > revisions.get(name).copied().unwrap_or(0);
-                prop_assert_eq!(grew, of_type(&document.records) != of_type(&before), "{}", name);
+                let (before, after) = (of_type(&before), of_type(&document.records));
+                let grew = |field: Option<&Name>| {
+                    let part = (name.clone(), field.cloned());
+                    document.revision(&part) > revisions.get(&part).copied().unwrap_or(0)
+                };
+                prop_assert_eq!(grew(None), !before.keys().eq(after.keys()), "{}", name);
+                for field in types()[name].fields.keys() {
+                    let changed = after.iter().any(|(id, after)| {
+                        let before = before.get(id);
+                        before.is_some_and(|before| before.fields.get(field) != after.fields.get(field))
+                    });
+                    prop_assert_eq!(grew(Some(field)), changed, "{} {}", name, field);
+                }
             }
         }
     }

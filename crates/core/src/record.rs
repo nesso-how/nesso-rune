@@ -126,7 +126,7 @@ impl RecordType {
         Ok(())
     }
 
-    pub(crate) fn field(&self, type_name: &str, name: &str) -> Result<&Field, Error> {
+    pub fn field(&self, type_name: &str, name: &str) -> Result<&Field, Error> {
         self.fields.get(name).ok_or_else(|| {
             let known: Vec<&str> = self.fields.keys().map(|name| &**name).collect();
             Error::new(

@@ -12,11 +12,11 @@ const finite = (_, value) =>
   typeof value === "number" && !Number.isFinite(value) ? { notFinite: String(value) } : value;
 
 for (const name of ["get", "list", "apply", "run", "select", "measure"]) {
-  nesso[name] = (a, b) => {
+  nesso[name] = (a, b, c) => {
     let args = "";
     let problem = "";
     try {
-      args = JSON.stringify([a, b], finite);
+      args = JSON.stringify([a, b, c], finite);
     } catch {
       problem = `The arguments of ${name} can't be written as JSON`;
     }

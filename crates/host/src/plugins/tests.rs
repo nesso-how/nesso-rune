@@ -193,6 +193,19 @@ fn a_command_reads_and_writes_as_its_plugin() {
 }
 
 #[test]
+fn a_plugin_gets_only_the_fields_it_asks_for() {
+    let mut nesso = Nesso::with(
+        r#"const { id } = nesso.run("project.create", { name: "Biology", pinned: true });
+        const wanted = ["name", "note"];
+        return [nesso.get(id, wanted), nesso.get(id, []), ...nesso.list("project", null, wanted)]
+          .map(({ fields }) => fields);"#,
+    );
+    let name = json!({ "name": "Biology" });
+    let expected = json!([name, {}, name]);
+    assert_eq!(nesso.run("tally.test", json!({})), Ok(expected));
+}
+
+#[test]
 fn everything_a_command_does_is_one_step() {
     let mut nesso = Nesso::with(
         r#"const { id } = nesso.run("project.create", { name: "Biology" });

@@ -234,7 +234,8 @@ fn a_transaction_is_one_step_or_nothing() {
     // Leaves something to redo.
     apply(&mut document, vec![delete(id('e'))]).unwrap();
     document.undo();
-    let revision = document.revision("concept");
+    let part = ("concept".into(), Some("name".into()));
+    let revision = document.revision(&part);
     let rename = |name| vec![update(id('a'), [("name", Some(text(name)))])];
     let mut run = |change: &dyn Fn(&mut Transaction) -> Result<(), Error>| {
         let author = Author::Plugin("maps".into());
@@ -243,7 +244,7 @@ fn a_transaction_is_one_step_or_nothing() {
             (transaction, result)
         });
         let ids = result.map(|((), ids)| ids);
-        let revision = document.revision("concept");
+        let revision = document.revision(&part);
         (ids, document.records.clone(), revision, document.redo.len())
     };
 
