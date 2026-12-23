@@ -52,6 +52,7 @@ impl Format {
 pub struct Marker<'a> {
     /// `-` or `12.`, without the spaces after it.
     pub sign: &'a str,
+    /// Only an empty item can have none.
     pub space: &'a str,
     /// `[ ] ` or `[x] `, or nothing.
     pub task: &'a str,
@@ -69,7 +70,7 @@ impl<'a> Marker<'a> {
         let task = rest.get(..4).unwrap_or_default();
         let is_task = ["[ ] ", "[x] ", "[X] "].contains(&task);
         let task = if is_task { task } else { "" };
-        (!space.is_empty()).then_some(Self { sign, space, task })
+        (!space.is_empty() || rest.is_empty()).then_some(Self { sign, space, task })
     }
 
     pub fn len(&self) -> usize {
@@ -215,38 +216,45 @@ pub fn move_items(edit: &mut TextEdit, deeper: bool) -> bool {
     let Some(at) = items.iter().rposition(|item| item.line == line) else {
         return false;
     };
-    let item = &items[at];
-    let mut before = items[..at].iter();
-    let into = match deeper {
-        true => before.rposition(|other| other.parent == item.parent),
-        false => item.parent,
-    };
-    let Some(into) = into else {
-        return true;
-    };
-    let Item { indent, marker, .. } = items[into];
-    let start = match deeper {
-        true => {
-            let width = " ".repeat(marker.sign.len() + marker.space.len());
-            // Another number can't start a list under a text.
-            let sign = item.marker.number().map_or(item.marker.sign, |_| "1.");
-            format!("{indent}{width}{sign}")
+    let mut changes = Vec::new();
+    let mut moving = Vec::new();
+    for (i, item) in items.iter().enumerate().skip(at) {
+        if i > at && item.line.start >= to {
+            break;
         }
-        false => indent.to_owned() + &marker.next(),
-    };
-    let old = line.start..item.range.start + item.marker.sign.len();
-    let wider = " ".repeat(start.len().saturating_sub(old.len()));
-    let narrower = old.len().saturating_sub(start.len());
-    let mut changes = vec![(old, start)];
-    let selected = items[at..].iter().take_while(|item| item.line.start < to);
-    let ends = selected.map(|item| item.range.end);
-    let end = ends.fold(item.range.end, usize::max);
-    for line in lines_of(&source, from, end).into_iter().skip(1) {
-        let text = start_of(&source, &line).0;
-        let before = &source[line.start..text];
-        let spaces = before.len() - before.trim_end_matches(' ').len();
-        if !line.is_empty() {
-            changes.push((text - narrower.min(spaces)..text, wider.clone()));
+        // An item in another selected one goes with it, or stays with it.
+        if item.parent.is_some_and(|parent| parent >= at) {
+            continue;
+        }
+        let before = |other: &usize| items[*other].parent == item.parent && !moving.contains(other);
+        let into = match deeper {
+            true => (0..i).rfind(before),
+            false => item.parent,
+        };
+        let Some(into) = into else { continue };
+        moving.push(i);
+        let Item { indent, marker, .. } = items[into];
+        let start = match deeper {
+            true => {
+                let width = " ".repeat(marker.sign.len() + marker.space.len().max(1));
+                // Another number can't start a list under a text.
+                let sign = item.marker.number().map_or(item.marker.sign, |_| "1.");
+                format!("{indent}{width}{sign}")
+            }
+            false => indent.to_owned() + &marker.next(),
+        };
+        let old = item.line.start..item.range.start + item.marker.sign.len();
+        let wider = " ".repeat(start.len().saturating_sub(old.len()));
+        let narrower = old.len().saturating_sub(start.len());
+        changes.push((old, start));
+        let whole = trimmed(&source, item.range.clone());
+        for line in lines_of(&source, whole.start, whole.end).iter().skip(1) {
+            let text = start_of(&source, line).0;
+            let before = &source[line.start..text];
+            let spaces = before.len() - before.trim_end_matches(' ').len();
+            if !line.is_empty() {
+                changes.push((text - narrower.min(spaces)..text, wider.clone()));
+            }
         }
     }
     apply(edit, &changes);
@@ -260,7 +268,14 @@ fn toggle_list(edit: &mut TextEdit, format: Format) {
     if lines.len() > 1 {
         lines.retain(|line| !source[line.clone()].trim().is_empty());
     }
-    let starts: Vec<_> = lines.iter().map(|line| start_of(&source, line)).collect();
+    let items = items(&source);
+    let starts = lines.iter().map(|line| {
+        let (start, marker) = start_of(&source, line);
+        // What looks like a marker can be a text.
+        let is_item = items.iter().any(|item| item.range.start == start);
+        (start, marker.filter(|_| is_item))
+    });
+    let starts: Vec<_> = starts.collect();
     let has = |marker: &Option<Marker>| marker.is_some_and(|marker| marker.format() == format);
     let remove = starts.iter().all(|(_, marker)| has(marker));
     // An item that is so already stays, with its number or its tick.
@@ -360,6 +375,8 @@ fn selected(edit: &TextEdit) -> Range<usize> {
 /// The words of a line that are in the range, without what makes it a heading, an item, or a quote.
 fn words_of(source: &str, line: &Range<usize>, range: &Range<usize>) -> Option<Range<usize>> {
     let (start, marker) = start_of(source, line);
+    // Without a space it can be a text, such as a year.
+    let marker = marker.filter(|marker| !marker.space.is_empty());
     let start = start + marker.map_or(0, |marker| marker.len());
     let text = &source[start..line.end];
     let heading = Some(text.trim_start_matches('#')).filter(|text| text.starts_with(' '));
@@ -401,9 +418,13 @@ fn toggle_inline(edit: &mut TextEdit, format: Format, syntax: &str) {
     };
     let mut remove: Vec<_> = parts.iter().filter_map(formatted).collect();
     if remove.len() == parts.len() {
+        remove.sort_unstable();
         remove.dedup();
         let syntax = remove.iter().flat_map(|&at| inlines[at].without_syntax());
-        apply(edit, &syntax.collect::<Vec<_>>());
+        let mut changes: Vec<_> = syntax.collect();
+        // One can be inside another.
+        changes.sort_by_key(|(range, _)| range.start);
+        apply(edit, &changes);
     } else {
         parts.retain(|part| formatted(part).is_none());
         surround(edit, &parts, Some(format), syntax, syntax);
@@ -464,7 +485,7 @@ pub fn paste_link(edit: &mut TextEdit, pasted: &str) -> bool {
     if text.is_empty() || text.contains('\n') || !is_address(address) || is_address(text) {
         return false;
     }
-    let close = match address.contains('(') {
+    let close = match address.contains(['(', ')']) {
         true => format!("](<{address}>)"),
         false => format!("]({address})"),
     };
@@ -527,6 +548,9 @@ mod tests {
             (Bold, "- **a |b**\n- **c**|", "- a |b\n- c|"),
             (Bold, "**a| |b**", "a| |b"),
             (Bold, "|**a\nb**\n\n**c**|", "|a\nb\n\nc|"),
+            (Bold, "|a\n1990.|", "**|a**\n**1990.|**"),
+            (Bold, "|**a\n__b__\nc**|", "|a\nb\nc|"),
+            (Bold, "**a|a\n__b__\nc|c**", "a|a\nb\nc|c"),
         ];
         for (format, source, expected) in cases {
             check(source, expected, |e| _ = format.toggle(e));
@@ -555,6 +579,9 @@ mod tests {
             (Tasks, "> 1. a|", "> - [ ] a|"),
             (Tasks, "- [x] a|\n- b", "a|\n- b"),
             (Bullets, "- [x] a|", "- a|"),
+            // Only 1 starts a list under a text.
+            (Numbers, "a\n2. b|", "a\n1. 2. b|"),
+            (Numbers, "a\n1990.|", "a\n1. 1990.|"),
         ];
         for (format, source, expected) in cases {
             check(source, expected, |e| _ = format.toggle(e));
@@ -570,6 +597,8 @@ mod tests {
             ("> - [x] a|", "> - [x] a\n> - [ ] |"),
             ("- a\n- |", "- a\n|"),
             ("- a\n- [ ] |", "- a\n|"),
+            ("- a\n-|", "- a\n|"),
+            ("1. a\n2.|", "1. a\n|"),
             ("1. a\n   - b\n   - |\n2. c", "1. a\n   - b\n2. |\n2. c"),
         ];
         for (source, expected) in cases {
@@ -595,6 +624,25 @@ mod tests {
             (true, "> - a\n> - b|", "> - a\n>   - b|"),
             (false, "1. a\n   - b|\n     - c", "1. a\n2. b|\n   - c"),
             (false, "- a|", "- a|"),
+            (true, "-\n- a|", "-\n  - a|"),
+            (
+                false,
+                "1. a\n   - |b\n   - c|\n2. d",
+                "1. a\n2. |b\n2. c|\n2. d",
+            ),
+            (
+                false,
+                "- a\n  - b\n    - |c\n      d\n  - e|",
+                "- a\n  - b\n  - |c\n    d\n- e|",
+            ),
+            // What is in an item that can't move stays in it.
+            (false, "- |a\n  - b|", "- |a\n  - b|"),
+            (true, "- |a\n  - b\n  - c|", "- |a\n  - b\n  - c|"),
+            (
+                true,
+                "- a\n  - b\n  - |c\n- d\n  - e|",
+                "- a\n  - b\n    - |c\n  - d\n    - e|",
+            ),
         ];
         for (deeper, source, expected) in cases {
             check(source, expected, |e| assert!(move_items(e, deeper)));
@@ -617,6 +665,7 @@ mod tests {
             ("|a |b", address, "[a](https://nesso.how)| b"),
             ("**|a|**", address, "**[a](https://nesso.how)|**"),
             ("|a|", "http://a.b/c_(d)\n", "[a](<http://a.b/c_(d)>)|"),
+            ("|a|", "http://a.b/c)", "[a](<http://a.b/c)>)|"),
         ] {
             check(source, expected, |e| assert!(paste_link(e, text)));
         }

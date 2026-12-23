@@ -2,15 +2,14 @@
 
 use crate::{
     connections::{self, Connections},
-    explorer::name,
+    explorer::{self, name},
     messages::Question,
     search,
     window::Nesso,
 };
 use nesso_core::{Document, Fields, Id, Record, Value, Visit};
 use nesso_host::{Caller, ordered};
-use nesso_ui::components::context_menu::{MenuItem, context_menu};
-use nesso_ui::components::icon_button::icon_button;
+use nesso_ui::components::context_menu::{MenuItem, context_menu, menu_button};
 use nesso_ui::components::list_row::ListRow;
 use nesso_ui::components::note_editor::{Note, TextArea, note_editor};
 use nesso_ui::components::panel_header::{back, title, window_header};
@@ -260,7 +259,13 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<E
 /// The fields of a concept or a project.
 fn texts(details: &Details, theme: &'static Theme) -> Vec<El> {
     // Not called for another window, which isn't leaving the field.
-    let visit = |nesso: &mut Nesso, _, _: &mut Tx| nesso.details.visit = Visit::default();
+    let visit = |nesso: &mut Nesso, entered, _: &mut Tx| {
+        nesso.details.visit = Visit::default();
+        if entered {
+            // Its field doesn't notice if it is scrolled out of view.
+            explorer::finish_rename(nesso);
+        }
+    };
     let name = TextInput::new(&details.name)
         .placeholder("Untitled")
         .on_edit(|nesso: &mut Nesso| &mut nesso.details.name)
@@ -350,9 +355,5 @@ fn menu(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
     menu.item(item(&icons::TRASH, last, delete))
         .on_close(|nesso: &mut Nesso| nesso.details.menu = None)
         .build_overlay(theme, overlays);
-    let open = |nesso: &mut Nesso, tx: &mut Tx| {
-        nesso.details.menu = tx.press_point().map(|at| at.window());
-    };
-    let button = icon_button(&icons::ELLIPSIS, "More").on_press(open);
-    button.build(theme).key(MENU)
+    menu_button(theme, |nesso: &mut Nesso, at| nesso.details.menu = Some(at)).key(MENU)
 }

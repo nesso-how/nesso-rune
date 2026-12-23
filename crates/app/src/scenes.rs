@@ -4,7 +4,7 @@ use crate::details;
 use crate::messages::Question;
 use crate::search;
 use crate::window::{Nesso, Phase, Start, load};
-use nesso_host::{Error, ErrorCode, storage::Storage};
+use nesso_host::{Error, ErrorCode, ordered, storage::Storage};
 use rune::{PointerPress, TextEdit};
 use serde_json::{Value as Json, json};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -97,8 +97,12 @@ pub const SCENES: &[(&str, Scene)] = &[
     }),
     ("delete-group", |n| {
         sample(n);
-        let (id, name) = (String::new(), "Psychology".into());
-        n.question = Some(Question::DeleteGroup { id, name });
+        let groups = n.document().map(|document| ordered(document, "group"));
+        let id = groups.map(|groups| groups[0].id.to_string());
+        n.question = Some(Question::DeleteGroup {
+            id: id.expect("the sample is open"),
+            name: "Psychology".into(),
+        });
     }),
     ("problems", |n| {
         sample(n);

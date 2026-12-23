@@ -88,7 +88,11 @@ pub fn tree<S: 'static, T: 'static>(
                 })
                 .on_payload_drag_end(move |state, _, tx| on_drag(state, Drag::End, tx))
                 .children([false, true].map(|lower| half(tree_row.id, lower, on_drag)))
-                .children(extras.mark.map(|mark| drop_mark(mark, c.border_focus)));
+                .children(
+                    extras
+                        .mark
+                        .map(|mark| drop_mark(mark, c.border_focus).key("mark")),
+                );
             let Some(action) = extras.action else {
                 return el;
             };
