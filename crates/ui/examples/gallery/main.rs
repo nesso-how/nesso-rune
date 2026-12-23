@@ -187,12 +187,13 @@ fn text_fields(g: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
 fn text_areas(_: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
     let long = "Plants turn light into sugar.\n\nIt happens in the chloroplasts, in two steps: \
                 the first needs light, the second doesn't.";
+    let tall = TextEdit::new([long; 4].join("\n\n"));
     let (empty, long) = (TextEdit::new(""), TextEdit::new(long));
     let input = |edit| TextArea::new(edit).placeholder("Write it in your own words");
     col().w(200.0).gap(16.0).children([
         text_area(theme, "Empty", input(&empty)),
-        text_area(theme, "Note", input(&long)),
         text_area(theme, "Focus", input(&long).state(State::Focus)),
+        text_area(theme, "Tallest", input(&tall)),
     ])
 }
 
