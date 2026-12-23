@@ -292,12 +292,12 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 
 ## App
 
-`crates/app` is the program, `nesso`. Today it is only the window, with the Explorer; the CLI and MCP come later. `NESSO_DATA=/some/folder cargo run -p nesso-app` opens it on another document.
+`crates/app` is the program, `nesso`. Today it is only the window, with the Explorer, the concepts of the open project, and their details; the CLI and MCP come later. `NESSO_DATA=/some/folder cargo run -p nesso-app` opens it on another document.
 
 - **The document** has four phases, `Opening`, `Open`, `NotOpen`, and `Closing`, with one transition function, `step`. Opening and closing run off the UI thread. They need no `Attempt`: each happens once at a time, so no answer can be taken for another.
-- **Changes** all go through one function, which runs a host command, or several as one undo step, as the person and then redraws the Explorer from the document. If the command is refused, a notice says why until it is dismissed.
+- **Changes** all go through one function, which runs a host command, or several as one undo step, as the person and then redraws the window from the document. If the command is refused, a notice says why until it is dismissed.
 - **When saving fails**, a notice stays until everything is saved, with the reason and "Retry". A failed backup has its own.
-- **Closing** first keeps the name being written, then waits for the disk. If something can't be saved, the document stays open and the window asks whether to close anyway. While it is still opening there is nothing to lose, so it quits at once. When the system is logging out or shutting down the window blocks until it is saved, because asking to wait would cancel the logout.
+- **Closing** first saves the text being written, then waits for the disk. If something can't be saved, the document stays open and the window asks whether to close anyway. While it is still opening there is nothing to lose, so it quits at once. When the system is logging out or shutting down the window blocks until it is saved, because asking to wait would cancel the logout.
 - **When the document doesn't open**, for example because another window has it, the window says why and only lets the person quit.
 - **Undo and redo** get only the keys that the focused control didn't take, so a text field keeps its own undo.
 
@@ -305,7 +305,14 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 
 **Explorer.** Two levels, group → project: no nested folders and no files. Pinned projects come first, then the groups, then the projects without one, in the order the person gives them; the pinned ones follow it too, so they can't be moved there. A pinned project also appears in its group; when open, only the row in the group is highlighted. "New group" and "New project" are icons at the right of its header, and create the record at once, with the cursor in its name; until it has one it reads "Untitled". Dragging a row, or "Move up" and "Move down" in its menu, changes the order; a project can also be dragged to another group or out of them, and the title for projects without a group appears for that even when there are none. A project dropped on a title goes last there. The menu of a row can also rename, pin, move to a group, and delete, as in the current Nesso. Deleting a project also deletes the concepts found only there, with a checkbox to keep them: concepts created by mistake would otherwise pile up in the graph.
 
-With no projects and no concepts, the center asks "What are you studying?" and offers "New project".
+**Center.** The concepts of the open project, by name, until the map takes their place. "New concept" creates one without a name, selects it, and puts the cursor in its name in the panel. With no projects and no concepts, the center asks "What are you studying?" and offers "New project".
+
+**Selection.** A project is opened; a concept is selected, one at a time. Both are app state. Opening another project clears the selection, except from the projects listed in the panel, which keep the concept. If the selected concept leaves the project, also through undo, nothing is selected.
+
+**Right panel.** The details of the selected concept, or of the open project if there is none; without a project there is no panel. Esc, or the project's name at the top, goes back to the project. It shows the name and the note, and for a concept the projects it is in. It can shrink to 200 points.
+
+- **Saving.** `finish_edit` is the only place that saves the name and the note: on leaving a field or the window, and before a change of selection, another command, or closing. So undo goes back in the order things were done, and one visit to a field is one step; inside it, the field has its own undo. If saving is refused, the text stays in its field and the selection doesn't change. Esc in the name gives up the change, and an empty name is ignored; Esc in the note saves it, because a note is longer to write again.
+- **Deleting** keeps concepts created by mistake from piling up in the graph. The Delete key takes a concept out of the project, and deletes it if it is in no other. In the "…" menu, "Remove from project" always keeps it, and "Delete concept" deletes it everywhere, asking first if it is in other projects. The Explorer keeps the Delete key for itself, so that it never deletes a concept while a project is highlighted.
 
 | Rule | Checked by |
 |---|---|

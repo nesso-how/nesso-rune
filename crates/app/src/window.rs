@@ -1,6 +1,8 @@
 //! The state of the window, and the document from opening to closing.
 
 use crate::{
+    concepts,
+    details::{self, Details},
     explorer::{self, Explorer},
     messages::{self, Question},
 };
@@ -9,7 +11,7 @@ use nesso_host::{
     Caller, Error,
     storage::{Problems, Storage},
 };
-use nesso_ui::components::panel_header::window_header;
+use nesso_ui::components::panel_header::{title, window_header};
 use nesso_ui::components::split_view::{PaneState, pane, split_view};
 use nesso_ui::{root, theme, tooltips};
 use rune::machine::Effects;
@@ -22,6 +24,7 @@ pub struct Nesso {
     handle: AppHandle<Nesso>,
     pub explorer: Explorer,
     pub sidebar: PaneState,
+    pub details: Details,
     pub question: Option<Question>,
     pub problems: Problems,
     /// Why the last change wasn't made.
@@ -81,6 +84,7 @@ impl Nesso {
             handle,
             explorer: Explorer::new(),
             sidebar: pane(260.0),
+            details: Details::new(),
             question: None,
             problems: Problems::default(),
             refused: None,
@@ -134,6 +138,7 @@ impl Nesso {
     /// Closing the window comes here too. The answer is no until everything is on disk.
     pub fn quit(&mut self, reason: QuitReason, tx: &mut Tx) -> QuitResponse {
         explorer::finish_rename(self);
+        details::finish_edit(self);
         let effects = match step(&mut self.phase, Event::Close) {
             // Saying no to the system would cancel the logout, so this one time the window waits.
             Effects::One(Effect::Save(storage)) if reason.is_session_end() => {
@@ -157,6 +162,15 @@ impl Nesso {
 
     /// The same for a change made of several commands.
     pub fn change(
+        &mut self,
+        change: impl FnOnce(&mut Storage, &Caller) -> Result<Json, Error>,
+    ) -> Option<Json> {
+        // First what is being written, so that undo goes back in the right order.
+        details::finish_edit(self).then(|| self.commit(change))?
+    }
+
+    /// The same without saving first what is being written.
+    pub fn commit(
         &mut self,
         change: impl FnOnce(&mut Storage, &Caller) -> Result<Json, Error>,
     ) -> Option<Json> {
@@ -184,6 +198,14 @@ impl Nesso {
     pub fn show(&mut self) {
         if let Phase::Open(storage) = &self.phase {
             self.explorer.show(storage.document());
+            self.show_details();
+        }
+    }
+
+    pub fn show_details(&mut self) {
+        if let Phase::Open(storage) = &self.phase {
+            let open = self.explorer.open.as_deref();
+            self.details.show(storage.document(), open);
         }
     }
 }
@@ -195,7 +217,10 @@ fn now() -> i64 {
 
 pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, _: &mut Tx) -> bool {
     // A dialog keeps the keys for itself.
-    let ours = key.is_command('z') && nesso.question.is_none();
+    if nesso.question.is_some() {
+        return false;
+    }
+    let ours = key.is_command('z');
     if ours {
         let command = if key.mods.shift {
             "history.redo"
@@ -204,7 +229,7 @@ pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, _: &mut Tx) -> bool {
         };
         nesso.run(command, json!({}));
     }
-    ours
+    ours || details::on_key(nesso, &key.key)
 }
 
 pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
@@ -212,26 +237,47 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
     cx.help_look(tooltips(theme));
     let mut overlays = Vec::new();
     let system = cx.chrome_insets();
-    let main = |start, title, content: Option<El>| {
+    let main = |(start, end), name, action: Option<El>, content: Option<El>| {
         col()
             .w_full()
             .h_full()
-            .child(window_header(theme, (start, system.trailing), title, []))
+            .child(window_header(
+                theme,
+                (start, end),
+                title(theme, name),
+                action,
+            ))
             .children(messages::notices(nesso, theme))
-            .children(content.map(|content| content.grow(1.0).min_h(0.0)))
+            .children(content.map(|content| content.key("content").grow(1.0).min_h(0.0)))
     };
     let window = match &nesso.phase {
-        Phase::Opening => main(system.leading, "", None),
-        Phase::NotOpen(error) => main(system.leading, "", Some(messages::not_open(theme, error))),
+        Phase::Opening => main((system.leading, system.trailing), "", None, None),
+        Phase::NotOpen(error) => {
+            let why = messages::not_open(theme, error);
+            main((system.leading, system.trailing), "", None, Some(why))
+        }
         Phase::Open(_) | Phase::Closing => {
             messages::question(nesso, theme, &mut overlays);
             let side = explorer::view(nesso, theme, system.leading, &mut overlays);
-            let center = explorer::center(nesso, theme);
-            split_view(main(0.0, explorer::title(nesso), center))
+            let panel = details::view(nesso, theme, system.trailing, &mut overlays);
+            let (end, action, content) = if panel.is_some() {
+                let list = concepts::view(nesso, theme);
+                (0.0, Some(concepts::action(theme)), Some(list))
+            } else {
+                let empty = nesso.explorer.empty;
+                let first = empty.then(|| explorer::first_launch(theme));
+                (system.trailing, None, first)
+            };
+            let center = main((0.0, end), explorer::title(nesso), action, content);
+            let mut split = split_view(center)
                 .sidebar(&nesso.sidebar, |nesso: &mut Nesso| &mut nesso.sidebar, side)
-                .region_labels("Explorer", "")
-                .grip_labels("Resize the Explorer", "")
-                .build(theme)
+                .region_labels("Explorer", "Details")
+                .grip_labels("Resize the Explorer", "Resize the details");
+            if let Some(panel) = panel {
+                let pane = &nesso.details.pane;
+                split = split.inspector(pane, |nesso: &mut Nesso| &mut nesso.details.pane, panel);
+            }
+            split.build(theme)
         }
     };
     root(window.fill(theme.c.bg_base), overlays)

@@ -3,7 +3,7 @@
 use nesso_ui::Theme;
 use nesso_ui::components::choice::{Choice, ComboboxState, choice};
 use nesso_ui::components::empty_state::empty_state;
-use nesso_ui::components::panel_header::panel_header;
+use nesso_ui::components::panel_header::{panel_header, title};
 use nesso_ui::components::section::section;
 use nesso_ui::components::split_view::{PaneState, pane, split_view};
 use nesso_ui::components::text_field::{TextInput, text_field};
@@ -65,7 +65,7 @@ pub fn view(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
     let panel = col()
         .w_full()
         .h_full()
-        .child(panel_header(theme, "Relation", []))
+        .child(panel_header(theme, title(theme, "Relation"), []))
         .child(content);
     split_view(map)
         .inspector(&g.right.pane, |g: &mut Gallery| &mut g.right.pane, panel)

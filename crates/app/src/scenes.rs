@@ -1,5 +1,6 @@
 //! The window in states worth a look, on made-up documents in temporary folders.
 
+use crate::details;
 use crate::messages::Question;
 use crate::window::{Nesso, Phase};
 use nesso_host::{Error, ErrorCode, storage::Storage};
@@ -19,6 +20,28 @@ pub const SCENES: &[(&str, Scene)] = &[
         sample(n);
         n.sidebar.set_width(200.0);
     }),
+    ("project-empty", |n| {
+        sample(n);
+        let project = n.run("project.create", json!({ "name": "Biology" }));
+        details::go(n, project.map(|project| id(&project)), None);
+    }),
+    ("concept", concept),
+    ("concept-narrow", |n| {
+        concept(n);
+        n.details.pane.set_width(200.0);
+    }),
+    ("concept-menu", |n| {
+        concept(n);
+        n.details.menu = Some(PointerPress { x: 1080.0, y: 28.0 });
+    }),
+    ("delete-concept", |n| {
+        concept(n);
+        n.question = Some(Question::DeleteConcept {
+            id: n.details.selected.clone().unwrap_or_default(),
+            name: "Forgetting curve".into(),
+            projects: 2,
+        });
+    }),
     ("menu", |n| {
         let project = sample(n);
         n.explorer.menu = Some((project, PointerPress { x: 140.0, y: 250.0 }));
@@ -28,7 +51,7 @@ pub const SCENES: &[(&str, Scene)] = &[
         n.question = Some(Question::DeleteProject {
             id: sample(n),
             name: "Memory".into(),
-            only_here: 3,
+            only_here: 2,
             keep: false,
         });
     }),
@@ -53,6 +76,19 @@ pub const SCENES: &[(&str, Scene)] = &[
         n.phase = Phase::NotOpen(Error { code, message });
     }),
 ];
+
+/// Selects a concept that is also in another project.
+fn concept(nesso: &mut Nesso) {
+    sample(nesso);
+    let mut concepts = nesso.details.concepts.iter();
+    let curve = concepts.find(|concept| concept.text("name") == Some("Forgetting curve"));
+    let curve = curve.map(|concept| concept.id.to_string());
+    details::go(nesso, nesso.explorer.open.clone(), curve);
+}
+
+fn id(answer: &Json) -> String {
+    answer["id"].as_str().expect("it has an id").to_owned()
+}
 
 fn full_disk() -> Error {
     let message = "The disk can't be read or written (database or disk is full); check its free \
@@ -80,20 +116,26 @@ fn sample(nesso: &mut Nesso) -> String {
     empty(nesso);
     let mut create = |what: &str, fields: Json| {
         let answer = nesso.run(&format!("{what}.create"), fields);
-        let answer = answer.expect("the sample is valid");
-        answer["id"].as_str().expect("it has an id").to_owned()
+        id(&answer.expect("the sample is valid"))
     };
     let psychology = create("group", json!({ "name": "Psychology" }));
     create("group", json!({ "name": "History" }));
-    let memory = json!({ "name": "Memory", "group": psychology, "pinned": true });
+    let note = "How we keep what we learn, and why we lose it.";
+    let memory = json!({ "name": "Memory", "note": note, "group": psychology, "pinned": true });
     let memory = create("project", memory);
     let long = "Methods of research in the cognitive sciences";
-    create("project", json!({ "name": long, "group": psychology }));
+    let long = create("project", json!({ "name": long, "group": psychology }));
     create("project", json!({ "name": "Reading list" }));
     create("project", json!({ "name": "" }));
-    for name in ["Working memory", "Forgetting curve", "Spaced repetition"] {
+    for name in ["Working memory", "Spaced repetition"] {
         create("concept", json!({ "name": name, "project": memory }));
     }
-    nesso.explorer.open = Some(memory.clone());
+    let note = "Without review we forget most of what we learn within days.\n\nEach review makes \
+                the curve flatter.";
+    let curve = json!({ "name": "Forgetting curve", "note": note, "project": memory });
+    let curve = create("concept", curve);
+    let shared = json!({ "project": long, "concept": curve });
+    nesso.run("project.add-concept", shared);
+    details::go(nesso, Some(memory.clone()), None);
     memory
 }

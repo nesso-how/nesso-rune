@@ -1,0 +1,252 @@
+//! What is selected, and the panel on the right with its details.
+
+use crate::{explorer::name, messages::Question, window::Nesso};
+use nesso_core::{Document, Fields, Id, Record, Value};
+use nesso_host::ordered;
+use nesso_ui::components::context_menu::{MenuItem, context_menu};
+use nesso_ui::components::icon_button::icon_button;
+use nesso_ui::components::list_row::ListRow;
+use nesso_ui::components::panel_header::{back, title, window_header};
+use nesso_ui::components::split_view::{PaneState, pane};
+use nesso_ui::components::text_area::{TextArea, text_area};
+use nesso_ui::components::text_field::{TextInput, field, text_field};
+use nesso_ui::{Theme, icons};
+use rune::{El, Key, PointerPress, ScrollSpec, TextEdit, Tx, col};
+use serde_json::{Map, json};
+use std::{collections::BTreeSet, sync::Arc};
+
+pub const NAME: &str = "details-name";
+pub const MENU: &str = "details-more";
+
+pub struct Details {
+    pub pane: PaneState,
+    /// The id of a concept of the open project. Without one, the panel is about the project.
+    pub selected: Option<String>,
+    pub menu: Option<PointerPress>,
+    /// What the panel shows, and the fields are about.
+    subject: Option<Arc<Record>>,
+    name: TextEdit,
+    note: TextEdit,
+    /// Those of the open project, by name.
+    pub concepts: Vec<Arc<Record>>,
+    /// Those the selected concept is in.
+    projects: Vec<Arc<Record>>,
+}
+
+impl Details {
+    pub fn new() -> Self {
+        Self {
+            pane: pane(320.0),
+            selected: None,
+            menu: None,
+            subject: None,
+            name: TextEdit::default(),
+            note: TextEdit::default(),
+            concepts: Vec::new(),
+            projects: Vec::new(),
+        }
+    }
+
+    pub fn show(&mut self, document: &Document, open: Option<&str>) {
+        self.concepts = linked(document, "project", open, "concept");
+        let concepts = &self.concepts;
+        self.selected
+            .take_if(|id| concepts.iter().all(|concept| *concept.id != **id));
+        let selected = self.selected.as_deref();
+        self.projects = linked(document, "concept", selected, "project");
+        let subject = selected.or(open).and_then(|id| document.get(id)).cloned();
+        let id = |record: &Option<Arc<Record>>| record.as_ref().map(|record| record.id.clone());
+        let same = id(&self.subject) == id(&subject);
+        self.subject = subject;
+        for (field, edit) in [("name", &mut self.name), ("note", &mut self.note)] {
+            let text = self.subject.as_ref().and_then(|record| record.text(field));
+            let text = text.unwrap_or_default();
+            // While it is the same, a field keeps its cursor and its own undo.
+            if !same || edit.text != text {
+                *edit = TextEdit::new(text);
+            }
+        }
+    }
+}
+
+/// The records at the other end of the memberships of this one.
+fn linked(document: &Document, end: &str, id: Option<&str>, other: &str) -> Vec<Arc<Record>> {
+    let Some(id) = id else { return Vec::new() };
+    let filter = Fields::from([(end.into(), Value::Ref(id.into()))]);
+    let memberships = document.list("membership", &filter);
+    let memberships = memberships.expect("the core declares memberships with these fields");
+    let ids: BTreeSet<&Id> = memberships
+        .iter()
+        .filter_map(|m| m.reference(other))
+        .collect();
+    let mut records = ordered(document, other);
+    records.retain(|record| ids.contains(&record.id));
+    records
+}
+
+/// Saves the name and the note being written, if they changed. False if they couldn't be saved:
+/// they stay in their fields, so nothing else may replace them.
+pub fn finish_edit(nesso: &mut Nesso) -> bool {
+    let details = &nesso.details;
+    let Some(subject) = details.subject.clone() else {
+        return true;
+    };
+    let mut params = Map::new();
+    let name = details.name.text.trim();
+    // An imported name can have spaces around it: they alone aren't a change.
+    if !name.is_empty() && Some(name) != subject.text("name").map(str::trim) {
+        params.insert("name".into(), json!(name));
+    }
+    if details.note.text != subject.text("note").unwrap_or_default() {
+        params.insert("note".into(), json!(details.note.text));
+    }
+    if params.is_empty() {
+        nesso.show_details();
+        return true;
+    }
+    params.insert("id".into(), json!(*subject.id));
+    let command = format!("{}.update", subject.type_name);
+    let saved = nesso.commit(|storage, person| storage.run(&command, params.into(), person));
+    saved.is_some()
+}
+
+/// Opens a project and selects one of its concepts, or none.
+pub fn go(nesso: &mut Nesso, project: Option<String>, concept: Option<String>) {
+    if finish_edit(nesso) {
+        nesso.explorer.open = project;
+        nesso.details.selected = concept;
+        nesso.show_details();
+    }
+}
+
+fn remove(nesso: &mut Nesso, delete_orphans: bool) {
+    let params = json!({
+        "project": nesso.explorer.open,
+        "concept": nesso.details.selected,
+        "delete-orphans": delete_orphans,
+    });
+    nesso.run("project.remove-concept", params);
+}
+
+/// A key that no control took.
+pub fn on_key(nesso: &mut Nesso, key: &Key) -> bool {
+    let ours = nesso.details.selected.is_some();
+    match key {
+        Key::Escape if ours => go(nesso, nesso.explorer.open.clone(), None),
+        Key::Delete | Key::Backspace if ours => remove(nesso, true),
+        _ => return false,
+    }
+    true
+}
+
+fn delete(nesso: &mut Nesso) {
+    let details = &nesso.details;
+    let (Some(id), Some(concept)) = (details.selected.clone(), &details.subject) else {
+        return;
+    };
+    if details.projects.len() > 1 {
+        nesso.question = Some(Question::DeleteConcept {
+            id,
+            name: name(concept).into(),
+            projects: details.projects.len(),
+        });
+    } else {
+        nesso.run("concept.delete", json!({ "id": id }));
+    }
+}
+
+pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<El>) -> Option<El> {
+    let details = &nesso.details;
+    let subject = details.subject.as_ref()?;
+    let (heading, more) = if details.selected.is_some() {
+        let to_project = |nesso: &mut Nesso| go(nesso, nesso.explorer.open.clone(), None);
+        let project = crate::explorer::title(nesso);
+        let more = menu(nesso, theme, overlays);
+        (back(theme, project, to_project), Some(more))
+    } else {
+        (title(theme, "Project"), None)
+    };
+    let save = |nesso: &mut Nesso, _: &mut Tx| {
+        finish_edit(nesso);
+    };
+    let name = TextInput::new(&details.name)
+        .placeholder("Untitled")
+        .on_edit(|nesso: &mut Nesso| &mut nesso.details.name)
+        .on_key(|nesso: &mut Nesso, key, _| {
+            if key.key == Key::Escape {
+                // Leaving the field then finds the name as it was.
+                nesso.details.name.text.clear();
+            }
+            false
+        })
+        .on_submit(|_: &mut Nesso, tx| tx.blur())
+        .on_blur(save);
+    let note = TextArea::new(&details.note)
+        .placeholder(match details.selected {
+            Some(_) => "Write it in your own words",
+            None => "What are you studying, and why?",
+        })
+        .on_edit(|nesso: &mut Nesso| &mut nesso.details.note)
+        .on_blur(save);
+    let content = col()
+        // Another record starts from the top, with fields of its own.
+        .key(&*subject.id)
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .padding(20.0)
+        .gap(24.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(text_field(theme, "Name", name).key(NAME))
+        .child(text_area(theme, "Note", note))
+        .children(details.selected.as_ref().map(|_| projects(nesso, theme)));
+    let panel = col()
+        .w_full()
+        .h_full()
+        .child(window_header(theme, (0.0, end), heading, more))
+        .child(content);
+    Some(panel)
+}
+
+fn projects(nesso: &Nesso, theme: &'static Theme) -> El {
+    let rows = nesso.details.projects.iter().map(|project| {
+        let id = project.id.to_string();
+        ListRow::new(name(project))
+            .key(&*id)
+            .selected(nesso.explorer.open.as_ref() == Some(&id))
+            .on_press(move |nesso: &mut Nesso| {
+                go(nesso, Some(id.clone()), nesso.details.selected.clone());
+            })
+            .build(theme)
+    });
+    let list = col().role("list").label("Projects").w_full().gap(2.0);
+    field(theme, "Projects", list.children(rows))
+}
+
+/// The button of the menu, and the menu when it is open.
+fn menu(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
+    let item = |icon, label: &str, act: fn(&mut Nesso)| {
+        let item = MenuItem::new(label).icon(icon);
+        item.on_select(move |nesso: &mut Nesso| {
+            nesso.details.menu = None;
+            act(nesso);
+        })
+    };
+    let leave = |nesso: &mut Nesso| remove(nesso, false);
+    context_menu("concept-menu", nesso.details.menu, MENU)
+        .item(item(&icons::FOLDER_MINUS, "Remove from project", leave))
+        .separator()
+        .item(item(&icons::TRASH, "Delete concept", delete))
+        .on_close(|nesso: &mut Nesso| nesso.details.menu = None)
+        .build_overlay(theme, overlays);
+    let open = |nesso: &mut Nesso, tx: &mut Tx| {
+        nesso.details.menu = tx.press_point().map(|at| PointerPress {
+            x: at.window_x,
+            y: at.window_y,
+        });
+    };
+    let button = icon_button(&icons::ELLIPSIS, "More").on_press(open);
+    button.build(theme).key(MENU)
+}
