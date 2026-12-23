@@ -68,10 +68,9 @@ fn measure() {
 impl Window {
     /// Until the change is drawn, except for what the graphics card does.
     fn time(&mut self, change: impl FnOnce(&mut Runtime<Nesso>)) -> Duration {
-        self.time += 0.1;
         let start = Instant::now();
         change(&mut self.ui);
-        self.ui.frame(self.time);
+        self.ui.frame(0.1);
         let time = start.elapsed();
         self.frame();
         time

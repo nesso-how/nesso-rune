@@ -253,7 +253,6 @@ Milestone 1 still needs these. "Rune Kit" means the component exists there, not 
 | Where | Component | Starts from |
 |---|---|---|
 | Right panel | color picker, with the map | Rune Kit |
-| | note editor | Ours. Enter in a list starts the next item, and on an empty one ends the list |
 | Map | toolbar | Rune Kit |
 
 ### Agents
@@ -345,6 +344,7 @@ Prefer configuration of existing tools over scripts of our own.
 - **Ready-made vocabularies**, sets of relation types that come as plugins.
 - **Search inside notes.**
 - **A row of formatting buttons above the note**, and **pasting from the web with its formatting**. At first the note editor has only Markdown and shortcuts, and pastes plain text.
+- **Images, tables, formulas, and code blocks in notes.** They show as they are written, as in the current Nesso.
 - **Guided introduction:** only if people get stuck with the hints alone.
 - **Heavy views:** a large view is recomputed on every change. When a real one slows down, use Rune's `view.Memo`, similar to React's `useMemo`. The first to check is writing a note, which refreshes the Explorer and the panel at every letter: about 2 ms with 2,000 concepts on an M4 Pro.
 - **Review plugin:** what gets reviewed, only concepts or also relations and excerpts. Also whether to bring over the review data of the current Nesso, which the import leaves out for now: imported concepts get new ids, so nothing links them to it.
