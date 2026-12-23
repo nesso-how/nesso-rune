@@ -95,19 +95,21 @@ impl<'a> Marker<'a> {
 
 type Change = (Range<usize>, String);
 
+/// Where a place in the text is after the changes. What is added there goes before it if `after`.
+fn moved(changes: &[Change], at: usize, after: bool) -> usize {
+    changes.iter().fold(at, |to, (range, text)| {
+        if range.end < at || range.end == at && (after || !range.is_empty()) {
+            to + text.len() - range.len()
+        } else {
+            to - at.saturating_sub(range.start)
+        }
+    })
+}
+
 /// Makes the changes, in order and apart from each other, keeping the same text selected.
 fn apply(edit: &mut TextEdit, changes: &[Change]) {
-    let moved = |at: usize, after: bool| {
-        changes.iter().fold(at, |to, (range, text)| {
-            if range.end < at || range.end == at && (after || !range.is_empty()) {
-                to + text.len() - range.len()
-            } else {
-                to - at.saturating_sub(range.start)
-            }
-        })
-    };
     let (from, to) = edit.range();
-    let selection = (moved(from, true), moved(to, from == to));
+    let selection = (moved(changes, from, true), moved(changes, to, from == to));
     edit.undo_group(|edit| {
         for (range, text) in changes.iter().rev() {
             edit.set_selection(range.start, range.end);
@@ -340,67 +342,108 @@ fn contains(a: &Range<usize>, b: &Range<usize>) -> bool {
     a.start <= b.start && b.end <= a.end
 }
 
+fn trimmed(source: &str, range: Range<usize>) -> Range<usize> {
+    let text = &source[range.clone()];
+    let start = range.end - text.trim_start().len();
+    start..(range.start + text.trim_end().len()).max(start)
+}
+
 /// The selection without the spaces around it.
 fn selected(edit: &TextEdit) -> Range<usize> {
     let (from, to) = edit.range();
-    let text = edit.selected();
-    let start = to - text.trim_start().len();
-    start..(from + text.trim_end().len()).max(start)
+    trimmed(&edit.text, from..to)
 }
 
-/// On the selection, or on the word the cursor is inside.
+/// The words of a line that are in the range, without what makes it a heading, an item, or a quote.
+fn words_of(source: &str, line: &Range<usize>, range: &Range<usize>) -> Option<Range<usize>> {
+    let (start, marker) = start_of(source, line);
+    let start = start + marker.map_or(0, |marker| marker.len());
+    let text = &source[start..line.end];
+    let heading = Some(text.trim_start_matches('#')).filter(|text| text.starts_with(' '));
+    let text = heading.unwrap_or(text);
+    let end = range.end.min(line.end);
+    let words = trimmed(source, range.start.max(line.end - text.len()).min(end)..end);
+    // Not the fence of a code, or a rule.
+    let has_words = source[words.clone()].contains(char::is_alphanumeric);
+    has_words.then_some(words)
+}
+
+/// On the selected part of each line, or on the word the cursor is inside.
 fn toggle_inline(edit: &mut TextEdit, format: Format, syntax: &str) {
+    let source = &edit.text;
     let mut range = selected(edit);
-    let inlines = inlines(&edit.text);
-    let has = |inline: &&Inline| {
-        inline.format == Some(format) && (inline.outer == range || contains(&inline.inner, &range))
-    };
-    let formatted = inlines.iter().rfind(has);
     if edit.range().0 == edit.range().1 {
         let word = |c: char| c.is_alphanumeric();
-        let (before, after) = edit.text.split_at(range.start);
+        let (before, after) = source.split_at(range.start);
         range.start = before.trim_end_matches(word).len();
         range.end += after.len() - after.trim_start_matches(word).len();
         if range.start == before.len() || range.end == before.len() {
             return;
         }
     }
-    match formatted {
-        Some(inline) => apply(edit, &inline.without_syntax()),
-        None => _ = surround(edit, range, Some(format), syntax, syntax),
+    let lines = lines_of(source, range.start, range.end);
+    let several = lines.len() > 1;
+    let words = |line| words_of(source, line, &range);
+    let mut parts = match several {
+        true => lines.iter().filter_map(words).collect(),
+        false => vec![range.clone()],
+    };
+    let inlines = inlines(source);
+    let formatted = |part: &Range<usize>| {
+        inlines.iter().rposition(|inline| {
+            // The selection of several lines can start or end in the syntax.
+            let within = several && contains(&inline.outer, part) || contains(&inline.inner, part);
+            inline.format == Some(format) && (within || inline.outer == *part)
+        })
+    };
+    let mut remove: Vec<_> = parts.iter().filter_map(formatted).collect();
+    if remove.len() == parts.len() {
+        remove.dedup();
+        let syntax = remove.iter().flat_map(|&at| inlines[at].without_syntax());
+        apply(edit, &syntax.collect::<Vec<_>>());
+    } else {
+        parts.retain(|part| formatted(part).is_none());
+        surround(edit, &parts, Some(format), syntax, syntax);
     }
 }
 
-/// Puts the syntax of a format, or of a link, around a range, and takes away the same format inside
-/// it. False, changing nothing, if that wouldn't give the format or would break another.
+/// Puts the syntax of a format, or of a link, around parts of the text, and takes away the same
+/// format inside them. False, changing nothing, if that wouldn't give the format to all of them or
+/// would break another.
 fn surround(
     edit: &mut TextEdit,
-    range: Range<usize>,
+    parts: &[Range<usize>],
     format: Option<Format>,
     open: &str,
     close: &str,
 ) -> bool {
     let before = inlines(&edit.text);
-    let within = |inline: &&Inline| contains(&range, &inline.outer);
+    let within = |inline: &&Inline| parts.iter().any(|part| contains(part, &inline.outer));
     let inside = before.iter().filter(within);
     let inside = inside.filter(|inline| inline.format == format);
     let mut changes: Vec<Change> = inside.flat_map(Inline::without_syntax).collect();
-    changes.push((range.start..range.start, open.into()));
-    changes.push((range.end..range.end, close.into()));
+    for part in parts {
+        changes.push((part.start..part.start, open.into()));
+        changes.push((part.end..part.end, close.into()));
+    }
     changes.sort_by_key(|(range, _)| (range.start, range.end));
 
-    let mut result = TextEdit::new(edit.text.clone());
-    result.set_selection(range.start, range.end);
-    apply(&mut result, &changes);
-    let (from, to) = result.range();
-    let after = inlines(&result.text);
+    let mut result = edit.text.clone();
+    for (range, text) in changes.iter().rev() {
+        result.replace_range(range.clone(), text);
+    }
+    let after = inlines(&result);
     // Nothing in a code has a format.
     let lost = |inline: &&Inline| {
         within(inline) && (format == Some(Format::Code) || inline.format == format)
     };
     let kept = before.len() - before.iter().filter(lost).count();
-    let around = |inline: &Inline| inline.format == format && contains(&inline.outer, &(from..to));
-    let good = after.len() == kept + 1 && after.iter().any(around);
+    let given = |part: &Range<usize>| {
+        let part = moved(&changes, part.start, true)..moved(&changes, part.end, false);
+        let mut same = after.iter().filter(|inline| inline.format == format);
+        same.any(|inline| contains(&inline.outer, &part))
+    };
+    let good = after.len() == kept + parts.len() && parts.iter().all(given);
     if good {
         apply(edit, &changes);
     }
@@ -414,7 +457,8 @@ pub fn paste_link(edit: &mut TextEdit, pasted: &str) -> bool {
         starts.any(|start| text.starts_with(start)) && !text.contains(char::is_whitespace)
     };
     let (address, label) = (pasted.trim(), selected(edit));
-    if label.is_empty() || !is_address(address) || is_address(&edit.text[label.clone()]) {
+    let text = &edit.text[label.clone()];
+    if text.is_empty() || text.contains('\n') || !is_address(address) || is_address(text) {
         return false;
     }
     let close = match address.contains('(') {
@@ -422,7 +466,7 @@ pub fn paste_link(edit: &mut TextEdit, pasted: &str) -> bool {
         false => format!("]({address})"),
     };
     let end = label.end + 1 + close.len();
-    let done = surround(edit, label, None, "[", &close);
+    let done = surround(edit, &[label], None, "[", &close);
     if done {
         edit.set_selection(end, end);
     }
@@ -470,6 +514,16 @@ mod tests {
             (Bold, "|[a](b)|", "**|[a](b)|**"),
             (Bold, "[|a|](b)", "[**|a|**](b)"),
             (Code, "|a **b**|", "`|a **b**|`"),
+            (Bold, "|- a\n\n> 1. b |\nc", "|- **a**\n\n> 1. **b** |\nc"),
+            (
+                Bold,
+                "- [ ] a |b\n# c\n---\nd| e",
+                "- [ ] a **|b**\n# **c**\n---\n**d|** e",
+            ),
+            (Bold, "|a\n- **b**\nc **d**|", "**|a**\n- **b**\n**c d|**"),
+            (Bold, "- **a |b**\n- **c**|", "- a |b\n- c|"),
+            (Bold, "**a| |b**", "a| |b"),
+            (Bold, "|**a\nb**\n\n**c**|", "|a\nb\n\nc|"),
         ];
         for (format, source, expected) in cases {
             check(source, expected, |e| _ = format.toggle(e));
@@ -479,7 +533,7 @@ mod tests {
             (Italic, "|a **b| c**"),
             (Italic, "a `b|c|`"),
             (Bold, "|[a|](b)"),
-            (Bold, "- |a\n- b|"),
+            (Italic, "|a\nb **c| d**"),
         ] {
             check(source, source, |e| _ = format.toggle(e));
         }
@@ -568,6 +622,7 @@ mod tests {
             ("|a|", "https://a b"),
             ("|http://a.b|", address),
             ("`a |b|`", address),
+            ("|a\nb|", address),
             ("[a |b| c](d)", address),
         ] {
             check(source, source, |e| assert!(!paste_link(e, text)));
