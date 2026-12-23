@@ -226,11 +226,15 @@ impl Nesso {
         details::finish_edit(self).then(|| self.commit(change))?
     }
 
-    /// The same without saving first what is being written.
+    /// The same without saving first what is being written in the panel.
     pub fn commit(
         &mut self,
         change: impl FnOnce(&mut Storage, &Caller) -> Result<Json, Error>,
     ) -> Option<Json> {
+        if matches!(self.phase, Phase::Open(_)) {
+            // Showing the change would lose it.
+            explorer::finish_rename(self);
+        }
         let Phase::Open(storage) = &mut self.phase else {
             self.refused = Some("The document is closing".into());
             return None;

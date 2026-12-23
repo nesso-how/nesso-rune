@@ -242,6 +242,72 @@ fn a_name_being_written_is_kept_when_something_else_is_pressed() {
 }
 
 #[test]
+fn a_name_scrolled_out_of_view_is_kept_too() {
+    type Next = fn(&mut Window);
+    let nexts: [(&str, Next); 3] = [
+        ("a command", |w| w.click("New group")),
+        ("a drag", |w| {
+            w.drag("Reading list", "History", 0.5);
+        }),
+        ("a note", |w| {
+            w.click_on("multiline-text-input", "Note");
+            w.write("Life");
+            w.press(Key::Tab);
+        }),
+    ];
+    for (what, next) in nexts {
+        let mut window = Window::scene("explorer");
+        window.update(|nesso| {
+            for i in 0..40 {
+                nesso.run("project.create", json!({ "name": format!("Project {i}") }));
+            }
+        });
+        window.click("New project");
+        window.write("Biology");
+        window.ui.wheel_xy(100.0, 400.0, 0.0, 5000.0);
+        window.frame();
+        next(&mut window);
+        assert!(
+            window.names("project").contains(&"Biology".into()),
+            "{what}"
+        );
+        if what != "a drag" {
+            undo(&mut window);
+            assert!(
+                window.names("project").contains(&"Biology".into()),
+                "{what}"
+            );
+        }
+        undo(&mut window);
+        assert!(
+            !window.names("project").contains(&"Biology".into()),
+            "{what}"
+        );
+    }
+}
+
+#[test]
+fn a_menu_opens_from_the_keyboard_at_its_button() {
+    let mut window = Window::scene("concept");
+    let tree = window.ui.accessibility_json();
+    let (x, y) = middle(&tree, "More").unwrap();
+    let handle = window.ui.state.handle.clone();
+    handle.update(|_, tx| tx.focus(details::MENU, true));
+    window.frame();
+    window.press(Key::Text(" ".into()));
+    let at = window.ui.state.details.menu.expect("the menu is open");
+    assert!((at.x - x).abs() < 20.0 && (at.y - y).abs() < 20.0, "{at:?}");
+}
+
+#[test]
+fn deleting_a_group_keeps_its_projects() {
+    let mut window = Window::scene("delete-group");
+    window.click("Delete");
+    assert_eq!(window.names("group"), ["History"]);
+    assert_eq!(window.names("project").len(), 4);
+}
+
+#[test]
 fn deleting_a_project_can_keep_its_concepts() {
     for (keep, left) in [(false, 1), (true, 3)] {
         let mut window = Window::scene("delete-project");
@@ -640,6 +706,11 @@ fn delete_in_the_explorer_or_in_a_text_leaves_the_concept() {
     window.click("Pinned");
     window.press(Key::Delete);
     window.press(Key::Backspace);
+    assert_eq!(window.ui.state.details.concepts.len(), 3);
+    // The empty edge.
+    window.click_on("list-item", "Working memory");
+    window.click_at((4.0, 540.0));
+    window.press(Key::Delete);
     assert_eq!(window.ui.state.details.concepts.len(), 3);
 }
 

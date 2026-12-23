@@ -4,7 +4,7 @@ use crate::{details, messages::Question, search, window::Nesso};
 use nesso_core::{Document, Record, Value};
 use nesso_host::{ordered, orphans};
 use nesso_ui::components::button::{Button, ButtonVariant};
-use nesso_ui::components::context_menu::{MenuEntry, MenuItem, context_menu};
+use nesso_ui::components::context_menu::{MenuEntry, MenuItem, context_menu, menu_button};
 use nesso_ui::components::empty_state::empty_state;
 use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::list_row::ListRow;
@@ -272,6 +272,9 @@ fn move_to(nesso: &mut Nesso, row: &str, group: Option<&str>, before: Option<&st
 }
 
 fn on_drag(nesso: &mut Nesso, event: Drag, _: &mut Tx) {
+    if matches!(event, Drag::Start(_)) {
+        finish_rename(nesso);
+    }
     let explorer = &mut nesso.explorer;
     match event {
         Drag::Start(row) => {
@@ -300,8 +303,11 @@ fn on_drag(nesso: &mut Nesso, event: Drag, _: &mut Tx) {
 
 fn set_name(nesso: &mut Nesso, row: &str, name: &str) {
     let name = name.trim();
-    if !name.is_empty() {
-        update(nesso, row, "name", name);
+    let record = nesso.explorer.record(row).cloned();
+    if let Some(record) = record.filter(|_| !name.is_empty()) {
+        let command = format!("{}.update", record.type_name);
+        let params = json!({ "id": &*record.id, "name": name });
+        nesso.commit(|storage, person| storage.run(&command, params, person));
     }
 }
 
@@ -363,6 +369,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, start: f32, overlays: &mut Vec
         .w_full()
         .h_full()
         .fill(theme.c.bg_deep)
+        .on_background_press(|_: &mut Nesso, tx: &mut Tx| tx.focus(KEY, false))
         // They would delete the selected concept, which isn't here.
         .on_key(|_: &mut Nesso, key: &KeyEvent, _: &mut Tx| {
             matches!(key.key, Key::Delete | Key::Backspace)
@@ -409,18 +416,15 @@ fn rows(nesso: &Nesso, theme: &'static Theme) -> El {
     });
     let extras = move |nesso: &Nesso, item: &Row, row: &TreeRow| {
         let id = row.id.to_owned();
-        let button = icon_button(&icons::ELLIPSIS, "More");
-        let button = button.on_press(move |nesso: &mut Nesso, tx: &mut Tx| {
-            if let Some(at) = tx.press_point() {
-                open_menu(nesso, &id, at.window());
-            }
+        let button = menu_button(theme, move |nesso: &mut Nesso, at| {
+            open_menu(nesso, &id, at);
         });
         let menu = nesso.explorer.menu.as_ref();
         let drag = nesso.explorer.drag.as_ref();
         let mark = drag.and_then(|(_, place)| Some(&place.as_ref()?.mark));
         RowExtras {
             current: nesso.explorer.open.as_deref() == Some(row.id),
-            action: item.record.as_ref().map(|_| button.build(theme)),
+            action: item.record.as_ref().map(|_| button),
             action_shown: menu.is_some_and(|(open, _)| open == row.id),
             label: item.label.clone(),
             dragging: drag.is_some(),
