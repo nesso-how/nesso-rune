@@ -35,8 +35,9 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 **Order**, for what is left:
 
 1. The rest of the map, a PR for each:
-   1. Colors and styles, with the section of a plugin in the right panel, also when importing.
-   2. Boxes around nearby concepts, with their button.
+   1. Colors and styles, drawn on the map and brought by the import.
+   2. Choosing them in the right panel, in the section of a plugin.
+   3. Boxes around nearby concepts, with their button.
 2. Copy, cut, and paste.
 3. Filters and outlines on the graph.
 4. Trying by hand what is listed below, then an installed app and the trial week.
@@ -90,7 +91,7 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 **Projects**
 
 - Whether a project is pinned is data, so it syncs.
-- The import will also bring colors and text styles, in the same step, and the dialog then stops listing them as left out. What a color is gets decided with the PR that draws them on the map. Its command, for the CLI and agents, comes with the CLI, on top of the same two functions the window uses.
+- The import will also bring colors and text styles, in the same step, and the dialog then stops listing them as left out. The `color` of a `maps.node` is, as in the current Nesso, the name of one of its eight presets (neutral, sand, peach, rose, sage, mint, sky, lavender), which follows the theme, or a color of the person's own as `#rrggbb`, the same in both themes, on which the name of the concept is light or dark, whichever is easier to read. So the import loses none. Its command, for the CLI and agents, comes with the CLI, on top of the same two functions the window uses.
 
 **Relation types**
 
@@ -244,7 +245,7 @@ Still to build:
 
 | Rule | Checked by |
 |---|---|
-| Plugins take colors only from the theme | `nesso plugin check` |
+| Plugins take colors only from the theme, except those the person chose, which are data | `nesso plugin check` |
 | Plugins don't build their own controls | `nesso plugin check` only warns, since plugins need clicks and drags |
 | One component per purpose; differences are named variants, not free styling | review |
 | What appears in two places moves to `crates/ui` | review |
