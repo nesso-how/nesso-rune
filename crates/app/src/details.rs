@@ -12,9 +12,9 @@ use nesso_host::{Caller, ordered};
 use nesso_ui::components::context_menu::{MenuItem, context_menu};
 use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::list_row::ListRow;
+use nesso_ui::components::note_editor::{TextArea, note_editor};
 use nesso_ui::components::panel_header::{back, title, window_header};
 use nesso_ui::components::split_view::{PaneState, pane};
-use nesso_ui::components::text_area::{TextArea, text_area};
 use nesso_ui::components::text_field::{TextInput, field, text_field};
 use nesso_ui::{ScrollBar, Theme, icons};
 use rune::{El, Key, PointerPress, ScrollSpec, TextEdit, Tx, col, icon};
@@ -295,7 +295,7 @@ fn texts(details: &Details, theme: &'static Theme) -> Vec<El> {
         .on_focus_change(visit);
     vec![
         text_field(theme, "Name", name).key(NAME),
-        text_area(theme, "Note", note),
+        note_editor::<Nesso>(theme, "Note", &details.note, note),
     ]
 }
 

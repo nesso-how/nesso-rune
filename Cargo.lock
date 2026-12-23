@@ -499,6 +499,7 @@ version = "0.1.0"
 dependencies = [
  "rune",
  "rune-kit",
+ "rune-markdown",
 ]
 
 [[package]]

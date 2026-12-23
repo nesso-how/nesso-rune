@@ -12,7 +12,7 @@ use rune_kit::{
 use crate::icons;
 
 pub const FONTS: &[&[u8]] = &[include_bytes!("../assets/Geist.ttf")];
-/// The second is for code, which nothing shows yet: the system's own.
+/// The second is for code: the system's own.
 pub const FAMILIES: (&str, &str) = ("Geist", "ui-monospace");
 
 pub fn theme(dark: bool) -> &'static Kit {

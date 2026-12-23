@@ -10,6 +10,7 @@ workspace = true
 [dependencies]
 rune.workspace = true
 rune-kit = { workspace = true, features = ["menu", "shell-layout"] }
+rune-markdown.workspace = true
 
 [[example]]
 name = "gallery"
