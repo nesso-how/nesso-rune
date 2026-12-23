@@ -166,6 +166,13 @@ Drawing, selecting, and bending them is in `ARCHITECTURE.md`; still to build:
 - **Boxes around nearby concepts,** as today and once several can be selected: concepts at most 28 points apart, related to the same one by the same type in the same direction, get a box around them, with one arrow for all. There is none if it would cover another concept, and a bent relation stays out. A click on the box selects its concepts. It is worked out from positions and relations, so nothing is saved.
 - Dragging stays under 16.7 ms a frame in a release build with 200 concepts and their relations.
 
+**Controls of the map**
+
+- **On the map,** at the bottom left: a button that fits it in the window, also with F, and one that shows or hides the boxes, also with G. At the bottom, the zoom as a percentage. The graph has the same button and percentage.
+- **In the header,** before "New concept": undo and redo, because they act on the whole document. Of a plugin, the header has only the tab of its view, so the two don't compete for room.
+- **Copy, cut, and paste,** once several concepts can be selected. Pasting in another project adds the same concepts there, without a copy of them, because concepts are shared; cutting takes them out of the project they were in. They keep their places relative to each other.
+- No lock for the map, which the current Nesso has.
+
 **Examples of other plugin records**
 
 **Proposal.** Decided when each plugin is designed.
@@ -248,7 +255,7 @@ Milestone 1 still needs these. "Rune Kit" means the component exists there, not 
 | Where | Component | Starts from |
 |---|---|---|
 | Right panel | color picker, with the map | Rune Kit |
-| Map | toolbar | Rune Kit |
+| Map and graph | buttons over the view, and the zoom | Rune Kit |
 
 ### Agents
 
