@@ -10,7 +10,7 @@ pub use writer::Problems;
 
 use crate::{Error, ErrorCode};
 use database::Change;
-use nesso_core::{Author, Document, Name, RecordType, Step, Transaction};
+use nesso_core::{Author, Document, Name, RecordType, Step, Transaction, Visit};
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
@@ -102,10 +102,10 @@ impl Storage {
         &mut self,
         author: Author,
         command: Name,
+        visit: Option<Visit>,
         change: impl FnOnce(Transaction) -> (Transaction, Result<T, E>),
     ) -> Result<T, E> {
-        let (value, step) = self.document.transaction(author, command, change)?;
-        let changes = ids(step);
+        let (value, changes) = self.document.transaction(author, command, visit, change)?;
         self.write(changes);
         Ok(value)
     }

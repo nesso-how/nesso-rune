@@ -91,7 +91,6 @@ Still to build, each with the part that needs it:
 - **When a plugin brings a new version of its type**, the document opens as it is, and the records are converted when the plugin is enabled. If that fails, they stay as they were and only that plugin isn't enabled, which is what happens today whenever there are records.
 - **A lasting history** is designed with agents and sync. Until then the author of a change is only on its undo step, and who made the earlier changes won't be known.
 - **One owner at a time:** if the window is open, the CLI talks to it and changes show immediately; otherwise the CLI opens the storage directly. No always-on service.
-- **Saving a note while it is written**, with the note editor. Today it is saved on leaving it. All that is written from entering to leaving must stay one undo step, so the core must let a change join the last one.
 
 **What is not data**
 
@@ -352,7 +351,7 @@ Prefer configuration of existing tools over scripts of our own.
 - **Search inside notes.**
 - **A row of formatting buttons above the note**, and **pasting from the web with its formatting**. At first the note editor has only Markdown and shortcuts, and pastes plain text.
 - **Guided introduction:** only if people get stuck with the hints alone.
-- **Heavy views:** a large view is recomputed on every change. When a real one slows down, use Rune's `view.Memo`, similar to React's `useMemo`.
+- **Heavy views:** a large view is recomputed on every change. When a real one slows down, use Rune's `view.Memo`, similar to React's `useMemo`. The first to check is writing a note, which refreshes the Explorer and the panel at every letter: about 5 ms with 2,000 concepts.
 - **Review plugin:** what gets reviewed, only concepts or also relations and excerpts. Also whether to bring over the review data of the current Nesso, which the import leaves out for now: imported concepts get new ids, so nothing links them to it.
 - **Replacing the current Nesso:** how its users move to this one, such as whether its own update installs this app, is decided with milestone 5. The import and its dialog are deleted a few months after that; whoever comes later can import with an earlier version and then update.
 - **Reading plugin:** highlighting creates an excerpt, which becomes a concept when you rewrite it in your own words. Agreed direction, to pick up when the plugin is designed. Sources and excerpts open inside the project and don't appear in the Explorer.

@@ -12,6 +12,7 @@ pub(crate) fn person() -> Caller {
     Caller {
         author: Author::Person,
         permissions: Permissions::All,
+        visit: None,
     }
 }
 
@@ -22,6 +23,7 @@ pub(crate) fn agent(name: &str, read: &[&str], write: &[&str]) -> Caller {
             read: read.iter().map(|&name| name.into()).collect(),
             write: write.iter().map(|&name| name.into()).collect(),
         },
+        visit: None,
     }
 }
 
@@ -499,6 +501,39 @@ fn answers_tell_nothing_the_caller_cannot_read() {
     }
     let clear = json!({ "id": unnamed, "source": b, "target": a, "type": "" });
     nesso.storage.run("relation.update", clear, &blind).unwrap();
+}
+
+#[test]
+fn what_is_saved_as_it_is_written_is_one_undo_step() {
+    let mut nesso = Nesso::new();
+    let id = nesso.create("concept.create", json!({ "name": "Cell" }));
+    let writer = Caller {
+        visit: Some(Visit::default()),
+        ..person()
+    };
+    let write = |nesso: &mut Nesso, note: Json| {
+        let params = json!({ "id": id, "note": note });
+        nesso.storage.run("concept.update", params, &writer)
+    };
+    write(&mut nesso, json!("The")).unwrap();
+    // One that is refused changes nothing, and the next still joins.
+    assert!(write(&mut nesso, json!(1)).is_err());
+    write(&mut nesso, json!("The unit")).unwrap();
+    nesso.run("history.undo", json!({}));
+    assert_eq!(nesso.list("concept")[0].text("note"), None);
+    assert_eq!(nesso.last().as_deref(), Some("concept.create"));
+
+    // Written and taken back, it leaves no step, and the disk has to know.
+    write(&mut nesso, json!("The")).unwrap();
+    write(&mut nesso, Json::Null).unwrap();
+    assert_eq!(nesso.last().as_deref(), Some("concept.create"));
+    let Nesso {
+        storage,
+        _folder: folder,
+    } = nesso;
+    let before = content(storage.document());
+    assert!(storage.close().is_ok());
+    assert_eq!(content(folder.open().unwrap().document()), before);
 }
 
 #[test]

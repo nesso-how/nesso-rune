@@ -1,4 +1,4 @@
-//! The thread that writes to disk, in order, what has already changed in memory.
+//! The thread that writes to disk what has already changed in memory.
 
 use super::{
     backup::{Owned, back_up, day},
@@ -7,6 +7,7 @@ use super::{
 use crate::Error;
 use rusqlite::Connection;
 use std::{
+    collections::BTreeMap,
     path::PathBuf,
     sync::mpsc::{Receiver, Sender},
 };
@@ -43,7 +44,7 @@ pub struct Writer {
 impl Writer {
     /// Runs until the sender is dropped.
     pub fn run(mut self, inbox: Receiver<Message>) {
-        let mut waiting = Vec::new();
+        let mut waiting = BTreeMap::new();
         // A backup is tried once a day: with a full disk, trying at every change would slow down
         // everything.
         let mut backup_day = self.back_up();
@@ -60,7 +61,11 @@ impl Writer {
             let mut finish = None;
             for message in std::iter::once(message).chain(inbox.try_iter()) {
                 match message {
-                    Message::Write(changes) => waiting.extend(changes),
+                    // Only the last of each is needed: a note is written again at every letter,
+                    // and with a full disk an earlier one may be too long to ever fit.
+                    Message::Write(changes) => {
+                        waiting.extend(changes.into_iter().map(|change| (change.key(), change)))
+                    }
                     Message::Retry => retry = true,
                     Message::Finish(answer) => finish = Some(answer),
                     #[cfg(test)]
@@ -70,7 +75,7 @@ impl Writer {
             let mut saved = Ok(());
             let changed = !waiting.is_empty();
             if changed {
-                saved = database::write(&mut self.db, &waiting);
+                saved = database::write(&mut self.db, waiting.values());
                 if saved.is_ok() {
                     waiting.clear();
                 }

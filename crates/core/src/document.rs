@@ -35,6 +35,17 @@ pub enum Author {
     Agent(Name),
 }
 
+/// Writing that is one undo step however many times it is saved, such as from entering a field to
+/// leaving it. Each one made is different from all the others.
+#[derive(Clone, Debug, Default)]
+pub struct Visit(Arc<()>);
+
+impl PartialEq for Visit {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// The records a step changed, as they are on its other side; `None` if missing there.
 type Changes = BTreeMap<Id, Option<Arc<Record>>>;
 
@@ -44,6 +55,7 @@ pub struct Step {
     pub author: Author,
     /// The name of the command that made the change.
     pub command: Name,
+    visit: Option<Visit>,
     changes: Changes,
 }
 
@@ -180,7 +192,10 @@ impl Document {
     }
 
     /// The only way to change records: as one undo step, or not at all if `change` fails. Returns
-    /// what `change` returned, and the step, if anything changed.
+    /// what `change` returned, and the ids of every record it created, changed, or deleted, also
+    /// through references.
+    ///
+    /// With a `visit`, it joins the last step if that is of the same visit, author, and command.
     ///
     /// `change` owns the transaction, with the document in it, and gives it back: a script's
     /// functions can't borrow it.
@@ -188,8 +203,9 @@ impl Document {
         &mut self,
         author: Author,
         command: Name,
+        visit: Option<Visit>,
         change: impl FnOnce(Transaction) -> (Transaction, Result<T, E>),
-    ) -> Result<(T, Option<&Step>), E> {
+    ) -> Result<(T, Vec<Id>), E> {
         let (transaction, result) = change(Transaction {
             document: mem::replace(self, Self::empty()),
             changes: Changes::new(),
@@ -203,6 +219,37 @@ impl Document {
                 return Err(error);
             }
         };
+        self.keep_changed(&mut changes);
+        let ids: Vec<Id> = changes.keys().cloned().collect();
+        if ids.is_empty() {
+            return Ok((value, ids));
+        }
+        self.count(&changes);
+        self.redo.clear();
+        let same = |last: &mut Step| {
+            visit.is_some()
+                && last.visit == visit
+                && last.author == author
+                && last.command == command
+        };
+        if let Some(last) = self.undo.pop_if(same) {
+            // Its records win: they are the ones from before the visit.
+            changes.extend(last.changes);
+            self.keep_changed(&mut changes);
+        }
+        if !changes.is_empty() {
+            self.undo.push(Step {
+                author,
+                command,
+                visit,
+                changes,
+            });
+        }
+        Ok((value, ids))
+    }
+
+    /// Leaves out the records that are equal to what they were.
+    fn keep_changed(&mut self, changes: &mut Changes) {
         changes.retain(|id, before| {
             let changed = self.records.get(id) != before.as_ref();
             if !changed {
@@ -211,17 +258,6 @@ impl Document {
             }
             changed
         });
-        if changes.is_empty() {
-            return Ok((value, None));
-        }
-        self.count(&changes);
-        self.redo.clear();
-        self.undo.push(Step {
-            author,
-            command,
-            changes,
-        });
-        Ok((value, self.undo.last()))
     }
 
     /// The step that [`undo`](Self::undo) would take back.

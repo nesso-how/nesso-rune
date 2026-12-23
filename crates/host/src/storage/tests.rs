@@ -183,7 +183,7 @@ pub(crate) fn apply(
     storage: &mut Storage,
     operations: Vec<Operation>,
 ) -> Result<(), nesso_core::Error> {
-    storage.change(Author::Person, "test".into(), |mut transaction| {
+    storage.change(Author::Person, "test".into(), None, |mut transaction| {
         let result = transaction.apply(operations, &Permissions::All);
         (transaction, result)
     })
@@ -356,7 +356,7 @@ fn a_transaction_is_written_only_when_complete() {
         (transaction, first.and(second))
     };
     storage
-        .change(Author::Person, "test".into(), change)
+        .change(Author::Person, "test".into(), None, change)
         .unwrap();
     assert_eq!(on_disk(), ["first", "second"]);
 }
@@ -391,7 +391,7 @@ fn a_failed_write_is_tried_again() {
     };
     assert_eq!(Some(error), problems.save);
 
-    // Room again, and the next change saves everything in order.
+    // Room again, and the next change saves everything.
     storage.limit(1_000);
     apply(&mut storage, vec![Operation::Delete { id: id('a') }]).unwrap();
     assert_eq!(heard.recv_timeout(SOON).unwrap(), Problems::default());
@@ -402,6 +402,13 @@ fn a_failed_write_is_tried_again() {
     assert!(heard.recv_timeout(SOON).unwrap().save.is_some());
     storage.limit(1_000);
     storage.retry();
+    assert_eq!(heard.recv_timeout(SOON).unwrap(), Problems::default());
+
+    // Or what didn't fit is made shorter.
+    storage.limit(0);
+    apply(&mut storage, vec![rename(id('c'), &long.repeat(2))]).unwrap();
+    assert!(heard.recv_timeout(SOON).unwrap().save.is_some());
+    apply(&mut storage, vec![rename(id('c'), "short")]).unwrap();
     assert_eq!(heard.recv_timeout(SOON).unwrap(), Problems::default());
 
     let before = content(storage.document());

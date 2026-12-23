@@ -3,7 +3,7 @@
 use crate::{Error, ErrorCode, order::place, storage::Storage};
 use nesso_core::{
     Author, Document, Field, FieldKind, Fields, Id, Name, Operation, Permissions, Record, Value,
-    nesso_types,
+    Visit, nesso_types,
 };
 use rusqlite::Connection;
 use serde_json::{Value as Json, json};
@@ -38,6 +38,8 @@ pub(crate) enum Action {
 pub struct Caller {
     pub author: Author,
     pub permissions: Permissions,
+    /// If it is writing something that is saved as it is written, all of it is one undo step.
+    pub visit: Option<Visit>,
 }
 
 /// Parameters already checked against their declaration; `None` for `null`.
@@ -183,7 +185,8 @@ impl Storage {
         caller: &Caller,
         change: impl FnOnce(Transaction) -> (Transaction, Result<T, Error>),
     ) -> Result<T, Error> {
-        self.change(caller.author.clone(), name.into(), |changes| {
+        let (author, visit) = (caller.author.clone(), caller.visit.clone());
+        self.change(author, name.into(), visit, |changes| {
             let (transaction, result) = change(Transaction {
                 changes,
                 caller: caller.clone(),

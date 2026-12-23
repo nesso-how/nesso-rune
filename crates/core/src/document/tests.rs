@@ -72,7 +72,7 @@ fn apply_as(
         let result = transaction.apply(operations, permissions);
         (transaction, result)
     };
-    let result = document.transaction(Author::Person, "test".into(), change);
+    let result = document.transaction(Author::Person, "test".into(), None, change);
     result.map(drop)
 }
 
@@ -238,19 +238,13 @@ fn a_transaction_is_one_step_or_nothing() {
     let rename = |name| vec![update(id('a'), [("name", Some(text(name)))])];
     let mut run = |change: &dyn Fn(&mut Transaction) -> Result<(), Error>| {
         let author = Author::Plugin("maps".into());
-        let result = document.transaction(author, "maps.clear".into(), |mut transaction| {
+        let result = document.transaction(author, "maps.clear".into(), None, |mut transaction| {
             let result = change(&mut transaction);
             (transaction, result)
         });
-        let step =
-            result.map(|((), step)| step.map(|step| step.ids().cloned().collect::<Vec<_>>()));
+        let ids = result.map(|((), ids)| ids);
         let revision = document.revision("concept");
-        (
-            step,
-            document.records.clone(),
-            revision,
-            document.redo.len(),
-        )
+        (ids, document.records.clone(), revision, document.redo.len())
     };
 
     // Refused, after a change that was fine and one that was refused.
@@ -276,7 +270,7 @@ fn a_transaction_is_one_step_or_nothing() {
         transaction.apply(rename("New"), &Permissions::All)?;
         transaction.apply(rename("C"), &Permissions::All)
     });
-    assert_eq!(result, (Ok(None), before.clone(), revision, 1));
+    assert_eq!(result, (Ok(vec![]), before.clone(), revision, 1));
 
     // A caller can go on after an error.
     let result = run(&|transaction| {
@@ -284,7 +278,7 @@ fn a_transaction_is_one_step_or_nothing() {
         drop(transaction.apply(vec![delete(id('9'))], &Permissions::All));
         transaction.apply(rename("Newer"), &Permissions::All)
     });
-    assert_eq!(result.0, Ok(Some(vec![id('a')])));
+    assert_eq!(result.0, Ok(vec![id('a')]));
     assert_eq!(result.3, 0);
     for step in [Document::undo, Document::redo, Document::undo] {
         let step = step(&mut document).unwrap();
@@ -292,6 +286,77 @@ fn a_transaction_is_one_step_or_nothing() {
         assert_eq!(&*step.command, "maps.clear");
     }
     assert_eq!(document.records, before);
+}
+
+#[test]
+fn a_visit_is_one_step_until_something_else_changes() {
+    let mut document = document();
+    let start = document.records.clone();
+    let visit = Visit::default();
+    let write = |document: &mut Document, visit: &Visit, author, command: &str, note: &str| {
+        let operations = vec![update(id('a'), [("note", Some(text(note)))])];
+        let change = |mut transaction: Transaction| {
+            let result = transaction.apply(operations, &Permissions::All);
+            (transaction, result)
+        };
+        let result = document.transaction(author, command.into(), Some(visit.clone()), change);
+        (result.unwrap().1, document.undo.len())
+    };
+    let person = || Author::Person;
+    let changed = || vec![id('a')];
+    assert_eq!(
+        write(&mut document, &visit, person(), "write", "O"),
+        (changed(), 2)
+    );
+    assert_eq!(
+        write(&mut document, &visit, person(), "write", "On"),
+        (changed(), 2)
+    );
+
+    // Undone and redone whole, and then it goes on.
+    let written = document.records.clone();
+    document.undo();
+    assert_eq!(document.records, start);
+    document.redo();
+    assert_eq!(document.records, written);
+    assert_eq!(
+        write(&mut document, &visit, person(), "write", "One"),
+        (changed(), 2)
+    );
+
+    // Nothing else is ever taken into it.
+    let agent = Author::Agent("helper".into());
+    assert_eq!(
+        write(&mut document, &visit, agent, "write", "Two"),
+        (changed(), 3)
+    );
+    assert_eq!(
+        write(&mut document, &visit, person(), "write", "Three"),
+        (changed(), 4)
+    );
+    assert_eq!(
+        write(&mut document, &visit, person(), "other", "Four"),
+        (changed(), 5)
+    );
+    assert_eq!(
+        write(&mut document, &Visit::default(), person(), "other", "Five"),
+        (changed(), 6)
+    );
+    apply(&mut document, vec![delete(id('e'))]).unwrap();
+    assert_eq!(
+        write(&mut document, &visit, person(), "write", "Six"),
+        (changed(), 8)
+    );
+
+    // Back to how it was, it leaves no step, but the change is still one to save.
+    assert_eq!(
+        write(&mut document, &visit, person(), "write", "Five"),
+        (changed(), 7)
+    );
+    for _ in 0..6 {
+        document.undo();
+    }
+    assert_eq!(document.records, start);
 }
 
 #[test]

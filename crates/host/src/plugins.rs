@@ -89,6 +89,7 @@ impl Plugins {
         let caller = Caller {
             author: Author::Plugin(id.clone()),
             permissions: manifest.permissions,
+            visit: None,
         };
         let plugin = Plugin {
             commands,

@@ -48,6 +48,7 @@ fn person() -> Caller {
     Caller {
         author: Author::Person,
         permissions: Permissions::All,
+        visit: None,
     }
 }
 
@@ -341,6 +342,7 @@ fn a_plugin_has_only_its_permissions() {
     let agent = Caller {
         author: Author::Agent("helper".into()),
         permissions: Permissions::All,
+        visit: None,
     };
     let result = nesso
         .plugins

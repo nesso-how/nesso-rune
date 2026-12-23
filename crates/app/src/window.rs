@@ -184,6 +184,7 @@ impl Nesso {
         let person = Caller {
             author: Author::Person,
             permissions: Permissions::All,
+            visit: None,
         };
         match change(storage, &person) {
             Ok(answer) => {
