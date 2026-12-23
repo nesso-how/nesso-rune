@@ -1,0 +1,349 @@
+//! Rectangles and texts on a plane without edges, which the person moves and zooms. The wheel and
+//! two fingers zoom around the pointer; dragging the empty space moves the plane.
+
+use crate::Theme;
+use rune::{Align, Color, Drag, El, Live, Phase, Pixels, TextStyle, Tx, el, text};
+use rune_kit::headless::zoom_pan::{
+    CanvasBounds, ZoomPanGeom, magnify_zoom_factor, wheel_zoom_factor,
+};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+
+/// Things of one style, over those of the layers before.
+pub enum Layer {
+    /// `[x, y, width, height]`. Those with an id react to the pointer.
+    Rects {
+        rects: Vec<[f32; 4]>,
+        ids: Vec<String>,
+        radius: f32,
+        color: Color,
+    },
+    /// Each centered on its point, and cut at `width`.
+    Texts {
+        points: Vec<[f32; 2]>,
+        texts: Vec<String>,
+        style: TextStyle,
+        width: f32,
+        color: Color,
+    },
+}
+
+/// What the pointer did, in points of the plane.
+pub struct SceneEvent {
+    /// None on the empty space.
+    pub id: Option<String>,
+    pub at: [f32; 2],
+    pub action: Action,
+}
+
+pub enum Action {
+    Click {
+        double: bool,
+    },
+    /// Only of what has an id.
+    Drag {
+        /// From where it started.
+        by: [f32; 2],
+        phase: DragPhase,
+    },
+}
+
+pub enum DragPhase {
+    Move,
+    End,
+    Cancel,
+}
+
+/// The part of the plane that is shown, kept by the caller. Moving it doesn't draw the scene again.
+pub struct Camera {
+    scale: Live<f32>,
+    offset: Live<[f32; 2]>,
+    /// Of the element.
+    size: Cell<[f32; 2]>,
+    fitted: RefCell<String>,
+    /// What to show as soon as the size is known.
+    fitting: Cell<Option<[f32; 4]>>,
+    revealed: Cell<Option<[f32; 4]>>,
+    gesture: RefCell<Gesture>,
+}
+
+#[derive(Clone, Default)]
+enum Gesture {
+    #[default]
+    None,
+    /// It is a click until the pointer moves enough.
+    Pressed(Option<String>),
+    /// With the offset it started from.
+    Pan([f32; 2]),
+    Drag(String),
+}
+
+const MARGIN: f32 = 40.0;
+/// The offset is that of the plane's origin from the top left of the element.
+const PLANE: ZoomPanGeom = ZoomPanGeom {
+    content: [0.0; 2],
+    viewport: [0.0; 2],
+    padding: MARGIN,
+    min_scale: 0.2,
+    max_scale: 2.0,
+    grows: true,
+    bounds: CanvasBounds::Unbounded,
+};
+/// A few concepts don't fill the window.
+const MAX_FIT: f32 = 1.2;
+/// How far the pointer can move in a click.
+const STILL: f32 = 4.0;
+/// Between the dots of the background, which are drawn at `SHARP` pixels per point.
+const GAP: u32 = 20;
+const SHARP: u32 = 4;
+/// How far the background reaches.
+const FAR: f32 = 20_000.0;
+
+impl Default for Camera {
+    fn default() -> Self {
+        Self {
+            scale: Live::new(1.0),
+            offset: Live::new([0.0; 2]),
+            size: Cell::default(),
+            fitted: RefCell::default(),
+            fitting: Cell::default(),
+            revealed: Cell::default(),
+            gesture: RefCell::default(),
+        }
+    }
+}
+
+impl Camera {
+    fn fit(&self) {
+        let size @ [width, height] = self.size.get();
+        if width * height == 0.0 {
+            return;
+        }
+        let Some(rect) = self.fitting.take() else {
+            return;
+        };
+        let geometry = ZoomPanGeom {
+            viewport: size,
+            min_scale: 0.01,
+            max_scale: MAX_FIT,
+            ..PLANE
+        };
+        let (scale, [x, y]) = geometry.fit_rect(rect);
+        self.scale.set(scale);
+        self.offset.set([width / 2.0 + x, height / 2.0 + y]);
+    }
+
+    /// Moves only as much as needed.
+    fn reveal(&self, [x, y, w, h]: [f32; 4]) {
+        let (scale, size, mut offset) = (self.scale.get(), self.size.get(), self.offset.get());
+        for (i, (start, length)) in [(x, w), (y, h)].into_iter().enumerate() {
+            let least = MARGIN - start * scale;
+            let most = size[i] - MARGIN - (start + length) * scale;
+            offset[i] = offset[i].min(most).max(least);
+        }
+        self.offset.set(offset);
+    }
+
+    fn zoom(&self, at: [f32; 2], by: f32) {
+        // It would change how far a drag has gone.
+        if !matches!(*self.gesture.borrow(), Gesture::None) {
+            return;
+        }
+        let scale = self.scale.get();
+        // To show everything the plane can be smaller than that.
+        let min_scale = PLANE.min_scale.min(scale);
+        let geometry = ZoomPanGeom { min_scale, ..PLANE };
+        let zoomed = geometry.zoom_about(scale, self.offset.get(), scale * by, at);
+        if let Some((scale, offset)) = zoomed {
+            self.scale.set(scale);
+            self.offset.set(offset);
+        }
+    }
+
+    fn drag(&self, drag: &Drag, hit: impl Fn([f32; 2]) -> Option<String>) -> Option<SceneEvent> {
+        let (scale, by) = (self.scale.get(), [drag.dx, drag.dy]);
+        let at = PLANE.screen_to_world(scale, self.offset.get(), [drag.x, drag.y]);
+        let mut gesture = self.gesture.borrow_mut();
+        match &*gesture {
+            _ if drag.phase == Phase::Down => *gesture = Gesture::Pressed(hit(at)),
+            Gesture::Pressed(id) if by[0].hypot(by[1]) > STILL => {
+                let pan = Gesture::Pan(self.offset.get());
+                *gesture = id.clone().map_or(pan, Gesture::Drag);
+            }
+            _ => {}
+        }
+        let up = drag.phase == Phase::Up;
+        let now = if up {
+            std::mem::take(&mut *gesture)
+        } else {
+            gesture.clone()
+        };
+        let (id, action) = match now {
+            Gesture::Pressed(id) if up && !drag.cancelled() => {
+                let double = drag.clicks == 2;
+                (id, Action::Click { double })
+            }
+            Gesture::Drag(id) => {
+                let by = by.map(|by| by / scale);
+                let phase = match up {
+                    false => DragPhase::Move,
+                    true if drag.cancelled() => DragPhase::Cancel,
+                    true => DragPhase::End,
+                };
+                (Some(id), Action::Drag { by, phase })
+            }
+            Gesture::Pan([left, top]) => {
+                self.offset.set([left + by[0], top + by[1]]);
+                return None;
+            }
+            _ => return None,
+        };
+        Some(SceneEvent { id, at, action })
+    }
+}
+
+/// When it appears or `fit` changes, the camera shows everything; when `reveal` does, it moves to
+/// have that rectangle in view.
+pub fn scene<S: 'static>(
+    theme: &Theme,
+    camera: &Rc<Camera>,
+    layers: Vec<Layer>,
+    fit: &str,
+    reveal: Option<[f32; 4]>,
+    on_event: impl Fn(&mut S, SceneEvent, &mut Tx) + 'static,
+) -> El {
+    let mut targets = Vec::new();
+    let mut plane = Vec::new();
+    // The scene is drawn whole at every change, and its rectangles jump: so must its texts, and the
+    // colors, which would fade on whatever takes the place of a shape in the order.
+    for layer in layers {
+        match layer {
+            Layer::Rects {
+                rects,
+                ids,
+                radius,
+                color,
+            } => {
+                plane.extend(rects.iter().map(|[x, y, w, h]| {
+                    let rect = el().absolute(*x, *y).size(*w, *h);
+                    (color, rect.radius(radius).fill(color))
+                }));
+                targets.extend(rects.into_iter().zip(ids));
+            }
+            Layer::Texts {
+                points,
+                texts,
+                style,
+                width,
+                color,
+            } => plane.extend(points.iter().zip(texts).map(|([x, y], content)| {
+                let text = text(content)
+                    .absolute(x - width / 2.0, y - style.line_px() / 2.0)
+                    .w(width)
+                    .align(Align::Center)
+                    .truncate()
+                    .font(style)
+                    .color(color);
+                (color, text)
+            })),
+        }
+    }
+
+    let all = targets.iter().map(|(rect, _)| *rect).reduce(around);
+    let all = Some(all.unwrap_or_default());
+    if *camera.fitted.borrow() != fit {
+        camera.fitted.replace(fit.into());
+        camera.fitting.set(all);
+        camera.fit();
+    } else if let Some(rect) = reveal.filter(|_| camera.revealed.get() != reveal) {
+        camera.reveal(rect);
+    }
+    camera.revealed.set(reveal);
+
+    let hit = move |[x, y]: [f32; 2]| {
+        let inside = |[left, top, w, h]: [f32; 4]| {
+            (left..left + w).contains(&x) && (top..top + h).contains(&y)
+        };
+        let target = targets.iter().rfind(|(rect, _)| inside(*rect));
+        target.map(|(_, id)| id.clone())
+    };
+    let [sized, left, wheeled, pinched, dragged] = [(); 5].map(|()| camera.clone());
+    el().w_full()
+        .h_full()
+        .clip_rounded(0.0)
+        .on_layout_any(move |[_, _, w, h], tx| {
+            sized.size.set([w, h]);
+            sized.fit();
+            tx.live_only();
+        })
+        .on_unmount_any(move |_| {
+            // It can come back as it was, without this function being called.
+            left.fitted.take();
+            left.fitting.set(all);
+            left.size.take();
+        })
+        .on_wheel_any(move |wheel, tx| {
+            wheeled.zoom([wheel.x, wheel.y], wheel_zoom_factor(-wheel.dy));
+            tx.live_only();
+            true
+        })
+        .on_magnify_any(move |pinch, tx| {
+            pinched.zoom([pinch.x, pinch.y], magnify_zoom_factor(pinch.delta));
+            tx.live_only();
+            true
+        })
+        .on_drag(
+            move |state: &mut S, drag: &mut Drag, tx| match dragged.drag(drag, &hit) {
+                Some(event) => on_event(state, event, tx),
+                None => tx.live_only(),
+            },
+        )
+        .child(
+            el().absolute(0.0, 0.0)
+                .origin(0.0, 0.0)
+                .live_scale(&camera.scale)
+                .live_offset(&camera.offset)
+                .instant_changes()
+                .child(dots(theme.c.border_base))
+                .children(
+                    plane
+                        .into_iter()
+                        .enumerate()
+                        .map(|(at, (color, shape))| shape.key(format!("{at} {color:?}"))),
+                ),
+        )
+}
+
+/// The smallest rectangle with both.
+fn around([x, y, w, h]: [f32; 4], [x2, y2, w2, h2]: [f32; 4]) -> [f32; 4] {
+    let (left, top) = (x.min(x2), y.min(y2));
+    [
+        left,
+        top,
+        (x + w).max(x2 + w2) - left,
+        (y + h).max(y2 + h2) - top,
+    ]
+}
+
+fn dots(color: Color) -> El {
+    thread_local! {
+        static DOT: Pixels = {
+            let side = GAP * SHARP;
+            let center = side as f32 / 2.0;
+            let alpha = |i: u32| {
+                let [x, y] = [i % side, i / side].map(|i| i as f32 + 0.5 - center);
+                // Its radius is 0.75 points, with a soft edge.
+                let inside = 0.75 * SHARP as f32 + 0.5 - x.hypot(y);
+                (inside.clamp(0.0, 1.0) * 255.0) as u8
+            };
+            let pixels = (0..side * side).flat_map(|i| [255, 255, 255, alpha(i)]);
+            Pixels::from_rgba(side, side, pixels.collect())
+        };
+    }
+    el().absolute(-FAR, -FAR)
+        .size(2.0 * FAR, 2.0 * FAR)
+        .pixels_tile(&DOT.with(Pixels::clone), [GAP as f32; 2])
+        .pixels_tint(color)
+}

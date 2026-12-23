@@ -10,6 +10,7 @@ use std::{
 };
 
 mod connections;
+mod map;
 mod measure;
 mod note;
 mod recovery;
@@ -628,9 +629,7 @@ fn what_is_being_written_is_saved_whatever_comes_next() {
     let cases: [(&str, Next); 7] = [
         ("Tab", |w| w.press(Key::Tab)),
         ("another window", |w| w.ui.window_focus(false)),
-        ("another concept", |w| {
-            w.click_on("list-item", "Working memory")
-        }),
+        ("another concept", |w| w.click_on("label", "Working memory")),
         ("another project", |w| w.click("Reading list")),
         ("the project", |w| w.click_on("link", "Memory")),
         ("a new concept", |w| w.click("New concept")),
@@ -690,7 +689,7 @@ fn leaving_a_text_as_it_was_is_not_a_change() {
 fn delete_keeps_a_concept_that_is_in_another_project() {
     for (concept, left) in [("Forgetting curve", 3), ("Working memory", 2)] {
         let mut window = Window::scene("explorer");
-        window.click_on("list-item", concept);
+        window.click_on("label", concept);
         window.press(Key::Delete);
         assert_eq!(window.names("concept").len(), left, "{concept}");
         assert_eq!(window.ui.state.details.concepts.len(), 2);
@@ -708,7 +707,7 @@ fn delete_in_the_explorer_or_in_a_text_leaves_the_concept() {
     window.press(Key::Backspace);
     assert_eq!(window.ui.state.details.concepts.len(), 3);
     // The empty edge.
-    window.click_on("list-item", "Working memory");
+    window.click_on("label", "Working memory");
     window.click_at((4.0, 540.0));
     window.press(Key::Delete);
     assert_eq!(window.ui.state.details.concepts.len(), 3);
@@ -718,7 +717,7 @@ fn delete_in_the_explorer_or_in_a_text_leaves_the_concept() {
 fn the_menu_removes_or_deletes_a_concept() {
     for (item, left) in [("Remove from project", 3), ("Delete concept", 2)] {
         let mut window = Window::scene("concept");
-        window.click_on("list-item", "Working memory");
+        window.click_on("label", "Working memory");
         window.click("More");
         window.click_in_menu(item);
         assert_eq!(window.names("concept").len(), left, "{item}");

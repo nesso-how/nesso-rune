@@ -1,5 +1,5 @@
 //! Runs the code of plugins in a sandbox, on the thread of the document, which it reaches only
-//! while one of its commands runs.
+//! while one of its commands runs, or one of its views is drawn or used.
 
 mod manifest;
 
@@ -13,35 +13,102 @@ use crate::{
 };
 use manifest::{Manifest, owner};
 use nesso_core::{
-    Author, Document, ErrorCode as Core, Fields, Name, Operation, Record, RecordType, Value,
+    Author, Document, ErrorCode as Core, Fields, Name, Operation, Permissions, Record, RecordType,
+    Value,
 };
+use rune::{El, TextStyle, Tx};
 pub use rune_psychoscript::Sources;
-use rune_psychoscript::{Data, ErrorKind, Host, JsResult, Script, ScriptError, ScriptOptions};
+use rune_psychoscript::{
+    Data, ErrorKind, Host, JsResult, LogLevel, Script, ScriptError, ScriptOptions,
+};
 use serde_json::{Value as Json, json};
 use std::{
+    any::Any,
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
+    hash::{DefaultHasher, Hash, Hasher},
     rc::Rc,
+    sync::Arc,
 };
 
 const ENTRY: &str = "nesso/entry.js";
 
 /// The plugins that are enabled.
-#[derive(Default)]
-pub struct Plugins(BTreeMap<Name, Plugin>);
+pub struct Plugins {
+    enabled: BTreeMap<Name, Plugin>,
+    options: ScriptOptions,
+    around: Around,
+}
+
+/// What the window does with an event of a plugin's view: from its own state, it calls
+/// [`Plugins::event`] with the name of the plugin and the function that runs the event.
+pub type Around = fn(&str, &mut dyn Any, Option<&mut Tx>, &mut dyn FnMut(Option<&mut Tx>));
 
 struct Plugin {
     commands: Vec<Command>,
+    views: Vec<View>,
     /// The author and the permissions of what it does.
     caller: Caller,
     script: Script,
-    lent: Lent,
+    lent: Rc<RefCell<Lent>>,
+    /// The last error in its log.
+    logged: Rc<RefCell<Option<String>>>,
+    /// Why its views aren't shown, until [`Plugins::retry`].
+    problem: RefCell<Option<String>>,
 }
 
-/// The command that is running, for the script's functions.
-type Lent = Rc<RefCell<Option<Transaction>>>;
+/// A way to see a project, drawn by a plugin.
+#[derive(Clone)]
+pub struct View {
+    /// With its plugin, like `maps.map`.
+    pub id: String,
+    pub label: String,
+}
+
+/// What the script's functions reach now.
+#[derive(Default)]
+enum Lent {
+    #[default]
+    Nothing,
+    /// While a command runs.
+    Change(Transaction),
+    /// While a view is drawn or used.
+    Look(Look),
+}
+
+struct Look {
+    document: Arc<Document>,
+    caller: Caller,
+    /// None while the view is drawn, which can't ask for anything.
+    asked: Option<Vec<Request>>,
+}
+
+/// What an event of a view asks for. It is done after the event, because the script can't run a
+/// command while it is running.
+#[derive(Debug, PartialEq)]
+pub enum Request {
+    Run {
+        command: String,
+        params: Json,
+    },
+    /// Selects a record, or the project.
+    Select {
+        id: Option<String>,
+        /// Puts the cursor in its name.
+        rename: bool,
+    },
+}
 
 impl Plugins {
+    /// `options` say how views look and what they can be made of.
+    pub fn new(options: ScriptOptions, around: Around) -> Self {
+        Self {
+            enabled: BTreeMap::new(),
+            options,
+            around,
+        }
+    }
+
     /// Enables the plugin with these files, `package.json` included; [`Sources::from_dir`] reads
     /// them from a folder. If it can't, the records of the plugin stay as they are.
     pub fn enable(&mut self, files: Sources, storage: &mut Storage) -> Result<(), Error> {
@@ -52,31 +119,44 @@ impl Plugins {
             .map_err(|problem| refuse(format!("The plugin's package.json: {problem}")))?;
         let id = manifest.id;
         let refuse = |problem: String| refuse(format!("Plugin {id}: {problem}"));
-        if self.0.contains_key(&id) {
+        if self.enabled.contains_key(&id) {
             return Err(refuse("another one with this id is already enabled".into()));
         }
         if files.get("init.js").is_none() {
             return Err(refuse("add init.js, the file it starts from".into()));
         }
 
-        let lent = Lent::default();
-        let functions = lent.clone();
-        let options = ScriptOptions::new()
-            .with_ui(false)
-            .setup(move |host| register(host, functions.clone()));
+        let lent = Rc::<RefCell<Lent>>::default();
+        let logged = Rc::<RefCell<Option<String>>>::default();
+        let (functions, log) = (lent.clone(), logged.clone());
+        let (around, name) = (self.around, id.clone());
+        let options = self.options.clone();
+        let options = options
+            .setup(move |host| register(host, functions.clone()))
+            .around(move |state, tx, run| around(&name, state, tx, run))
+            .on_log(move |level, message| {
+                if level == LogLevel::Error {
+                    log.replace(Some(message.into()));
+                }
+            });
         let files = files.with(ENTRY, include_str!("plugins/entry.js"));
         let script = Script::with_options(&id, files.entry(ENTRY), options);
-        let (exported, _) = query(&script, "commands", []);
+        let (exported, _) = query(&script, "exported", []);
         let exported = exported.map_err(|error| refuse(script.error().unwrap_or(error).message))?;
         let Data::List(exported) = exported else {
             return Err(refuse("init.js must not replace Object.keys".into()));
         };
         let exported: BTreeSet<_> = exported.iter().filter_map(Data::as_str).collect();
-        let commands = manifest.commands;
-        let declared = commands.iter().map(|command| short(&command.id)).collect();
+        let (commands, views) = (manifest.commands, manifest.views);
+        let declared = commands.iter().map(|command| ("commands", &command.id));
+        let declared = declared.chain(views.iter().map(|view| ("views", &view.id)));
+        let declared: Vec<_> = declared
+            .map(|(kind, id)| format!("{kind}.{}", short(id)))
+            .collect();
+        let declared = declared.iter().map(String::as_str).collect();
         if let Some(name) = exported.symmetric_difference(&declared).next() {
             return Err(refuse(format!(
-                "commands.{name} must be both in package.json and a function that init.js exports"
+                "{name} must be both in package.json and a function that init.js exports"
             )));
         }
 
@@ -93,17 +173,20 @@ impl Plugins {
         };
         let plugin = Plugin {
             commands,
+            views,
             caller,
             script,
             lent,
+            logged,
+            problem: RefCell::default(),
         };
-        self.0.insert(id, plugin);
+        self.enabled.insert(id, plugin);
         Ok(())
     }
 
     /// Nesso's commands and those of the plugins.
     pub fn commands(&self) -> Vec<Command> {
-        let own = self.0.values().flat_map(|plugin| &plugin.commands);
+        let own = self.enabled.values().flat_map(|plugin| &plugin.commands);
         commands().into_iter().chain(own.cloned()).collect()
     }
 
@@ -126,20 +209,113 @@ impl Plugins {
         }
         let text = params.to_string();
         command.read(params, storage.document())?;
-        self.0[owner(&command.id)].run(&command.id, text, storage)
+        self.enabled[owner(&command.id)].run(&command.id, text, storage)
+    }
+
+    pub fn views(&self) -> impl Iterator<Item = &View> {
+        self.enabled.values().flat_map(|plugin| &plugin.views)
+    }
+
+    /// Draws one of [`views`](Self::views), or gives it as it was if nothing that its plugin can
+    /// read has changed. The error says why its plugin has stopped, until [`retry`](Self::retry).
+    pub fn view<S: 'static>(
+        &self,
+        view: &str,
+        project: &str,
+        selected: Option<&str>,
+        dark: bool,
+        storage: &Storage,
+    ) -> Result<El, String> {
+        let plugin = &self.enabled[owner(view)];
+        if let Some(problem) = &*plugin.problem.borrow() {
+            return Err(problem.clone());
+        }
+        let selection: Vec<_> = selected.into_iter().collect();
+        let context = json!({ "project": project, "selection": selection }).to_string();
+        let mut version = DefaultHasher::new();
+        (plugin.script.version(), &context).hash(&mut version);
+        if let Permissions::Only { read, write } = &plugin.caller.permissions {
+            let revisions = read
+                .union(write)
+                .map(|name| storage.document().revision(name));
+            revisions.for_each(|revision| revision.hash(&mut version));
+        }
+        let draw = plugin.script.module().and_then(|module| {
+            let draw = plugin.script.with_ctx(|ctx| module.get_fn(ctx, "view"));
+            draw.flatten()
+        });
+        let Some(draw) = draw else {
+            return Err(plugin.fail("its code doesn't start".into()));
+        };
+        let (el, _) = plugin.look(storage, None, || {
+            let version = version.finish();
+            let script = &plugin.script;
+            script.render_fn_with::<S>(view, version, dark, &draw, |ctx| {
+                vec![ctx.new_str(short(view)), ctx.new_str(&context)]
+            })
+        });
+        el.map(|el| el.unwrap_or_else(rune::el))
+            .map_err(|error| plugin.fail(error.message))
+    }
+
+    /// Runs an event of a view of this plugin, and returns what it asks for: do it in order, until
+    /// something is refused. An event that fails asks for nothing.
+    pub fn event(&self, plugin: &str, storage: &Storage, run: impl FnOnce()) -> Vec<Request> {
+        let plugin = &self.enabled[plugin];
+        plugin.logged.take();
+        let ((), asked) = plugin.look(storage, Some(Vec::new()), run);
+        // Rune only logs the error of an event, so one written by the plugin counts too.
+        if let Some(problem) = plugin.logged.take() {
+            plugin.fail(problem);
+            return Vec::new();
+        }
+        asked.unwrap_or_default()
+    }
+
+    /// Shows again the views of a plugin that stopped.
+    pub fn retry(&self, view: &str) {
+        self.enabled[owner(view)].problem.take();
     }
 }
 
 impl Plugin {
+    /// Lends the document to the script while this runs.
+    fn look<T>(
+        &self,
+        storage: &Storage,
+        asked: Option<Vec<Request>>,
+        run: impl FnOnce() -> T,
+    ) -> (T, Option<Vec<Request>>) {
+        self.lent.replace(Lent::Look(Look {
+            document: storage.share(),
+            caller: self.caller.clone(),
+            asked,
+        }));
+        let answer = run();
+        let Lent::Look(look) = self.lent.take() else {
+            unreachable!("the script's functions leave it there");
+        };
+        (answer, look.asked)
+    }
+
+    /// Keeps why it stopped, and starts the script again: it may not run otherwise, and its
+    /// variables can be wrong.
+    fn fail(&self, problem: String) -> String {
+        self.script.reload(self.script.sources()).ok();
+        self.problem.replace(Some(problem.clone()));
+        problem
+    }
+
     fn run(&self, command: &str, params: String, storage: &mut Storage) -> Result<Json, Error> {
         let mut stopped = false;
         let result = storage.lend(command, &self.caller, |transaction| {
-            self.lent.replace(Some(transaction));
+            self.lent.replace(Lent::Change(transaction));
             let args = [Data::from(short(command)), Data::from(params)];
             let answer;
             (answer, stopped) = query(&self.script, "run", args);
-            let transaction = self.lent.take();
-            let transaction = transaction.expect("the script's functions leave it there");
+            let Lent::Change(transaction) = self.lent.take() else {
+                unreachable!("the script's functions leave it there");
+            };
 
             let failed = transaction.failed.as_ref();
             let result = match (answer, failed) {
@@ -199,11 +375,12 @@ fn short(command: &str) -> &str {
 }
 
 /// Makes `require("nesso")` work.
-fn register(host: &mut Host, lent: Lent) -> JsResult<()> {
+fn register(host: &mut Host, lent: Rc<RefCell<Lent>>) -> JsResult<()> {
     let ctx = host.ctx();
     let function = ctx.new_local_fn("call", move |ctx, args| {
+        let running = args.get(3).as_bool() == Some(true);
         let [name, args, problem] = [0, 1, 2].map(|i| ctx.as_str(args.get(i)).unwrap_or_default());
-        call(&lent, &name, &args, &problem)
+        call(&mut lent.borrow_mut(), &name, &args, &problem, running)
             .map(|answer| ctx.new_str(&answer))
             .map_err(|error| {
                 let thrown = ctx.error(&error.message);
@@ -218,20 +395,81 @@ fn register(host: &mut Host, lent: Lent) -> JsResult<()> {
     Ok(())
 }
 
-/// One of the four functions of a plugin, with its two arguments and its answer as JSON. If
-/// `entry.js` found a problem, it only fails, and so does the command unless this was reading.
-fn call(lent: &Lent, name: &str, args: &str, problem: &str) -> Result<String, Error> {
-    let mut lent = lent.borrow_mut();
-    let transaction = lent.as_mut().ok_or_else(|| refuse(problem))?;
-    let args = if problem.is_empty() {
-        serde_json::from_str(args).map_err(|error| refuse(&error.to_string()))
-    } else {
-        Err(refuse(problem))
+/// One of the functions of a plugin, with its two arguments and its answer as JSON. If `entry.js`
+/// found a problem in them, it only fails. While a command runs, so does the command, unless this
+/// was reading.
+fn call(
+    lent: &mut Lent,
+    name: &str,
+    args: &str,
+    problem: &str,
+    running: bool,
+) -> Result<String, Error> {
+    let late = "The functions of nesso work only while a command runs or a view is drawn or used, \
+                not after it returns";
+    let args = || match problem {
+        "" => serde_json::from_str(args).map_err(|error| refuse(&error.to_string())),
+        problem => Err(refuse(problem)),
     };
-    match name {
-        "get" | "list" => read(transaction, name, args?),
-        _ => transaction.attempt(|transaction| change(transaction, name, args?)),
+    match (lent, name) {
+        (Lent::Nothing, _) => Err(refuse(late)),
+        // Even reading, when late, fails the command: what follows it would be lost in silence.
+        (Lent::Change(transaction), _) if !running => transaction.attempt(|_| Err(refuse(late))),
+        (_, "measure") => measure(args()?),
+        (Lent::Change(transaction), "get" | "list") => {
+            read(transaction.document(), &transaction.caller, name, args()?)
+        }
+        (Lent::Change(transaction), _) => {
+            transaction.attempt(|transaction| change(transaction, name, args()?))
+        }
+        (Lent::Look(look), "get" | "list") => read(&look.document, &look.caller, name, args()?),
+        (Lent::Look(look), _) => look.ask(name, args()?),
     }
+}
+
+impl Look {
+    fn ask(&mut self, name: &str, [first, second]: [Json; 2]) -> Result<String, Error> {
+        let Some(asked) = &mut self.asked else {
+            let message = format!("{name} can't be used while a view is drawn; use it in an event");
+            return Err(refuse(&message));
+        };
+        asked.push(match name {
+            "run" => {
+                let command = first.as_str().unwrap_or_default();
+                if self.caller.author != Author::Plugin(owner(command).into()) {
+                    return Err(refuse("A view can run only the commands of its plugin"));
+                }
+                Request::Run {
+                    command: command.into(),
+                    params: if second.is_null() { json!({}) } else { second },
+                }
+            }
+            "select" => {
+                let ids: Option<Vec<_>> = first
+                    .as_array()
+                    .and_then(|ids| ids.iter().map(Json::as_str).collect());
+                let Some([] | [_]) = ids.as_deref() else {
+                    return Err(refuse("select needs a list with one id, or none"));
+                };
+                Request::Select {
+                    id: ids.and_then(|ids| ids.first().map(|id| (*id).into())),
+                    rename: second["rename"] == true,
+                }
+            }
+            _ => return Err(refuse("An event changes records by running a command")),
+        });
+        Ok("null".into())
+    }
+}
+
+/// The width of a line of text, in points.
+fn measure([text, look]: [Json; 2]) -> Result<String, Error> {
+    let text = text
+        .as_str()
+        .ok_or_else(|| refuse("measure needs a text"))?;
+    let size = look["size"].as_f64().unwrap_or(13.0);
+    let style = TextStyle::new(size as f32, 400.0);
+    Ok(rune::text::measure(text, &[], style, None).0.to_string())
 }
 
 fn refuse(problem: &str) -> Error {
@@ -239,21 +477,21 @@ fn refuse(problem: &str) -> Error {
 }
 
 fn read(
-    transaction: &Transaction,
+    document: &Document,
+    caller: &Caller,
     name: &str,
     [first, second]: [Json; 2],
 ) -> Result<String, Error> {
     let text = first.as_str().unwrap_or_default();
-    let (document, permissions) = (transaction.document(), &transaction.caller.permissions);
     if name == "get" {
         let Some(record) = document.get(text) else {
             return Ok("null".into());
         };
-        permissions.check_read(&record.type_name)?;
+        caller.permissions.check_read(&record.type_name)?;
         return Ok(write(record));
     }
     let declared = document.record_type(text)?;
-    permissions.check_read(text)?;
+    caller.permissions.check_read(text)?;
     let filter = match &second {
         Json::Null => Fields::new(),
         filter => fields(filter, declared)?,
@@ -272,6 +510,9 @@ fn change(
         let params = if second.is_null() { json!({}) } else { second };
         let command = first.as_str().unwrap_or_default();
         return Ok(transaction.run(command, params)?.to_string());
+    }
+    if name == "select" {
+        return Err(refuse("select works only in an event of a view"));
     }
     let list = first.as_array();
     let list = list.ok_or_else(|| refuse("apply needs a list of operations"))?;

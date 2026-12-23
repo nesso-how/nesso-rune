@@ -2,7 +2,7 @@
 
 What exists today, and why when the choice isn't obvious. What is still to build is in [PLAN.md](PLAN.md).
 
-Each crate has a section below.
+Each crate has a section below, and so does each plugin that comes with the program.
 
 ## Core
 
@@ -101,7 +101,7 @@ Errors are like the core's, with more codes, all in the host's `ErrorCode`.
 
 ### Plugins
 
-`Plugins` holds the plugins that are enabled. `Plugins::enable` takes the files of one, reads its manifest, starts its code, and declares its record types. `Plugins::commands` and `Plugins::run` then cover Nesso's commands and theirs. Nothing in the app uses them yet, and plugins can't draw yet.
+`Plugins` holds the plugins that are enabled. `Plugins::enable` takes the files of one, reads its manifest, starts its code, and declares its record types. `Plugins::commands` and `Plugins::run` then cover Nesso's commands and theirs. `Plugins::views` lists what they can show, and `Plugins::view` draws one.
 
 It is apart from `Storage` because a script stays on the thread that started it, while a document is opened and closed on another.
 
@@ -131,7 +131,8 @@ It is apart from `Storage` because a script stays on the thread that started it,
         "label": "Rate a concept",
         "params": { "concept": { "ref": "concept" }, "at": "date", "rating": "number" }
       }
-    }
+    },
+    "views": { "review": { "label": "Review" } }
   }
 }
 ```
@@ -142,10 +143,11 @@ It is apart from `Storage` because a script stays on the thread that started it,
 - The id can't be the first part of one of Nesso's commands, such as `project`, nor that of a plugin already enabled.
 - `read` and `write` list record types of Nesso; `write` includes reading. A plugin can always read and write its own types, and can't reach those of others.
 
-**The code** starts from `init.js`, and exports a function for each command, with the same name:
+**The code** starts from `init.js`, and exports a function for each command and each view, with the same name:
 
 ```js
 const nesso = require("nesso");
+const ui = require("@rune/ui");
 
 module.exports = {
   commands: {
@@ -156,6 +158,9 @@ module.exports = {
       return { id };
     },
   },
+  views: {
+    review: (view, ctx) => ui.text(nesso.get(ctx.project).fields.name),
+  },
 };
 ```
 
@@ -164,17 +169,31 @@ module.exports = {
 | `get(id)` | gives a record as `{ id, type, fields }`, or `null` |
 | `list(type, filter)` | gives those of a type, by id; the filter, optional, is the fields they must have |
 | `apply(operations)` | makes a batch of `{ create: type, id, fields }`, `{ update: id, fields }`, and `{ delete: id }` |
-| `run(command, params)` | runs a command of Nesso and gives its result; undo and redo are refused, because they can't be part of another change |
+| `run(command, params)` | runs a command of Nesso and gives its result; undo and redo are refused, because they can't be part of another change. In an event of a view it is different, see "Views" |
+| `select(ids, options)` | in an event of a view, selects a record; `[]` goes back to the project, and `{ rename: true }` puts the cursor in the record's name |
+| `measure(text, style)` | gives the width of a line of text in points; the style, optional, has `size` |
 
 - Values are written as in the document on disk (see "Files"): a date is a number, a reference is `{ "@id": id }`. In an update, `null` clears a field. In the parameters of a command a reference is a plain id, as in Nesso's commands. `NaN` and infinity are refused.
 - A type with a key needs no `id` in `create`; any other does.
 - An `update` needs a record that was there before its `apply`: one created in the same batch gets all its fields in `create`.
-- The functions work only while one of the plugin's commands runs, so every change belongs to a command. A command can't be async, and fails if code it left for later calls them after it returned.
+- The functions work only while one of the plugin's commands runs or one of its views is drawn or used, and only a command can `apply`, so every change belongs to a command. A command can't be async, and fails if code it left for later calls them after it returned.
 - A command is one undo step, and sees its own changes. **If one of its `apply` or `run` fails, the whole command fails and changes nothing, even if the code catches the error**: otherwise it could go on believing that something was done. `get` and `list` change nothing, so catching their errors is fine.
 - An error thrown by these functions has a `code` and a `message`. A command that throws an error of its own fails with `plugin-failed`.
 - The author of the changes is the plugin, also when a person starts the command, and only the plugin's permissions count. That is why, for now, only a person can run these commands: an agent could otherwise do what only the plugin may.
 
-**The sandbox** is PsychoScript, through `rune-psychoscript`, which will also draw the views. A plugin reaches no files, network, or processes. It can use 64 MB, and 250 ms at a time; past either limit its command fails and it starts again, losing its variables. Otherwise it starts once and keeps them. The crate brings about 130 others, most of Rune, though the host opens no window.
+**Views.** A view describes what to show, and Rune draws it. It receives `view`, Rune's own argument, which also says whether the theme is dark, and `ctx`, with the id of the open project and the `selection`, always a list, even for one record.
+
+- It is called again when a record type its plugin may read changes, when `ctx` or the theme does, or after one of its events. Knowing which types it really read would take more code, and save Maps nothing today.
+- **While it is drawn it can only read.** An event, such as a click, can also `run` the commands of its plugin and `select`. Those start once the event is over, because the script can't run a command while it is running: so `run` gives no answer there, and what needs the id of a new record chooses it beforehand. They are done in order until one is refused, so a selection never follows a change that wasn't made. Each command is an undo step.
+- **A `console.error` during an event counts as that event failing**, also when the plugin wrote it itself: Rune only logs the error of an event, so Nesso can't tell the two apart. Use `console.warn` for anything else.
+- **If a view or an event fails**, Nesso does nothing of what the event asked for, starts the script again, and gives the reason in place of every view of that plugin until `Plugins::retry`. It never tries again by itself, or a slow view would block the window at every change. The plugin's commands still work.
+- The rows of a `ui.virtualList` are drawn after the view has returned, when the document is no longer lent: read what they need before.
+- The storage lends the document to the script only for that call. If something held it longer, the next change would have to copy it all; it panics instead, so that a test finds it.
+- The caller of `Plugins::new` gives the colors and the elements a view can use besides Rune's.
+
+**The sandbox** is PsychoScript, through `rune-psychoscript`. A plugin reaches no files, network, or processes. It can use 64 MB, and 250 ms at a time; past either limit its command fails and it starts again, losing its variables. Otherwise it starts once and keeps them. The crate brings about 130 others, most of Rune, though the host opens no window.
+
+Scripts run on the window's thread, because Rune builds the interface there and a view gives it elements directly. So a slow plugin delays the window, by 250 ms at most, except in the cases listed in the risks of `PLAN.md`.
 
 **When a plugin can't be enabled**, the error says what to fix, and the document stays open with the plugin's records as they were. This also happens when a declaration changes and there are records of the old one: converting them isn't built yet.
 
@@ -192,7 +211,7 @@ module.exports = {
 | concept and its notes | concept, shared between projects as it was between maps; one on no map stays in the graph only |
 | relation type | the type with the same name, already there or new, found as `relation.create` does |
 | hidden default type | no type |
-| position, color, text style, curve, plugin data | not read |
+| position, color, text style, curve, plugin data | not read yet |
 
 - **Groups and projects** keep their order, after those already there. Pinned maps had an order of their own, which is lost: here pinned projects follow the Explorer.
 - **It always adds**, with new ids, so importing twice makes two copies. Updating would mean choosing who wins when both apps changed a concept, too much for something done once or twice. Changes made in one app don't reach the other.
@@ -290,6 +309,7 @@ A declaration is written as in a plugin's manifest, always in the shortest form:
 - **Font and icons.** Geist and the Lucide icons in use, each with its license in `assets/`. Geist is the whole font, 169 KB, because the subset in Rune has no `ł`, `ż`, or Cyrillic.
 
 - **Components.** Each has a file in `src/components`, which says how it differs from Rune Kit's, and scenes in the gallery.
+- **Scene.** A plane without edges, with layers of rectangles and texts, which Rune Kit lacks; the geometry of its zoom is Rune Kit's. The wheel and two fingers zoom, a drag on the empty space moves the plane, and a click or a drag on a rectangle with an id is reported to the caller. Zooming and moving don't draw it again, so they stay smooth however much it holds.
 
 **Gallery.** `cargo run -p nesso-ui --example gallery` opens a window with a scene per component in its states, and the right panel on sample data. It is an example, so it is never part of the app. To save a scene as an image, `--settle` is needed: a tree draws its rows only after it knows its height.
 
@@ -299,10 +319,10 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 
 ## App
 
-`crates/app` is the program, `nesso`. Today it is only the window, with the Explorer, the concepts of the open project, and their details; the CLI and MCP come later. `NESSO_DATA=/some/folder cargo run -p nesso-app` opens it on another document.
+`crates/app` is the program, `nesso`. Today it is only the window, with the Explorer, the map of the open project, and the details of its concepts; the CLI and MCP come later. `NESSO_DATA=/some/folder cargo run -p nesso-app` opens it on another document.
 
 - **The document** has four phases, `Opening`, `Open`, `NotOpen`, and `Closing`, with one transition function, `step`. Opening, also after replacing the document, and closing run off the UI thread. They need no `Attempt`: each happens once at a time, so no answer can be taken for another.
-- **Changes** all go through one function, which runs a host command, or several as one undo step, as the person and then redraws the window from the document. If the command is refused, a notice says why until it is dismissed.
+- **Changes** all go through one function, which runs a command of the host or of a plugin, or several of the host as one undo step, as the person and then redraws the window from the document. If the command is refused, a notice says why until it is dismissed.
 - **When saving fails**, a notice stays until everything is saved, with the reason and "Retry". A failed backup has its own.
 - **Closing** first saves the text being written, then waits for the disk. If something can't be saved, the document stays open and the window asks whether to close anyway. While it is still opening there is nothing to lose, so it quits at once. When the system is logging out or shutting down the window blocks until it is saved, because asking to wait would cancel the logout.
 - **When the document doesn't open**, the window says why. If it is damaged or missing, "Restore" puts back the latest backup that can be read, whose date is shown on the person's clock. It is never automatic, because it loses what changed after that backup. "Start from empty" is for who has no backup, or doesn't want it; it asks first if there is a backup that can be read. If either fails, the document is opened again as it is now, so the window offers what can still be done. In the other cases, such as a document open elsewhere or from a newer Nesso, the person can only quit.
@@ -313,9 +333,29 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 
 **Explorer.** Two levels, group → project: no nested folders and no files. Pinned projects come first, then the groups, then the projects without one, in the order the person gives them; the pinned ones follow it too, so they can't be moved there. A pinned project also appears in its group; when open, only the row in the group is highlighted. "New group" and "New project" are icons at the right of its header, and create the record at once, with the cursor in its name; until it has one it reads "Untitled". Dragging a row, or "Move up" and "Move down" in its menu, changes the order; a project can also be dragged to another group or out of them, and the title for projects without a group appears for that even when there are none. A project dropped on a title goes last there. The menu of a row can also rename, pin, move to a group, and delete, as in the current Nesso. Deleting a project also deletes the concepts found only there, with a checkbox to keep them: concepts created by mistake would otherwise pile up in the graph.
 
-**Center.** The concepts of the open project, by name, until the map takes their place. "New concept" creates one without a name, selects it, and puts the cursor in its name in the panel. With no projects and no concepts, the center asks "What are you studying?" and offers "New project".
+**Plugins.** Maps, the one that comes with the program, is inside it, and is enabled each time a document opens, through the same function as any other. If it can't be, a notice says why. The app gives views two things:
 
-**Selection.** A project is opened; a concept, or a relation between two of its concepts, is selected, one at a time. Both are app state. Opening another project clears the selection, except from the projects listed in the panel, which keep it. If the selected concept, or one of the relation's, leaves the open project, also through undo, nothing is selected. A concept can also be selected without an open project, because search finds those that are in none, and because deleting the open project keeps the selected concept if it still exists: until the graph is there, the center then stays empty.
+- **Colors** by name, `background`, `surface`, `text`, `muted`, `border`, and `primary`, so that they follow the theme.
+- **`ui.scene`**, the scene of `crates/ui`. One camera serves the window, because only one scene is shown at a time.
+
+```js
+ui.scene({
+  layers: [
+    { type: "rects", points: [x, y, width, height, …], color, radius, ids },
+    { type: "texts", points: [x, y, …], texts, width, color, size },
+  ],
+  fit,    // a text: when it changes, everything with an id is brought into view
+  reveal, // [x, y, width, height], brought into view when it changes
+  onClick({ id, x, y, double }) {},
+  onDrag({ phase, id, x, y, dx, dy }) {}, // phase is "move", "end", or "cancel"
+});
+```
+
+Each layer is over those before it. `id` is `null` on the empty space, where dragging moves the plane.
+
+**Center.** The open project, in the first view a plugin has, today the map. If the view fails, its space says why and offers "Try again", and the rest of the window works. "New concept" creates one without a name, selects it, and puts the cursor in its name in the panel. With no projects and no concepts, the center asks "What are you studying?" and offers "New project".
+
+**Selection.** A project is opened; a concept, or a relation between two of its concepts, is selected, one at a time. Both are app state. Opening another project clears the selection, except from the projects listed in the panel, which keep it. A view reads the selection and changes it, and there is only one for the whole window, so plugins work together without knowing each other. If the selected concept, or one of the relation's, leaves the open project, also through undo, nothing is selected. A concept can also be selected without an open project, because search finds those that are in none, and because deleting the open project keeps the selected concept if it still exists: until the graph is there, the center then stays empty.
 
 **Search.** Cmd+K, or "Search" at the top of the Explorer, finds projects and concepts by name, up to eight of each. Until something is typed it lists the first eight projects as the Explorer does, so it also serves to change project. The whole name comes first, then its start, any part of it, and every word in any order; among equals, the usual order stays. A concept opens in the open project if it is there, otherwise in the first of its projects. "Add to project" is the same dialog with only the projects the concept isn't in, and leaves the open project as it is. Results show no colors: a color belongs to a concept on one project's map. While it is open, no key reaches the document.
 
@@ -325,7 +365,7 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 - **Writing in the note.** Return in a list starts the next item, and in an empty one ends the list. Tab and Shift+Tab move the selected items, with those in them; elsewhere Tab leaves the note. Items added or moved don't change the numbers written after them, so numbered lists show their numbers in order, whatever is written. A click ticks a checkbox. The shortcuts, also in the context menu, act on the selection, line by line if it is on several, or on the word the cursor is in. They do nothing if the result wouldn't be that format, as when the selection ends in the middle of a link. An address pasted over a text makes it a link; anything else is pasted as plain text. A pause of a second starts a new undo step in the field.
 - **Saving.** The note is saved at every change, and the name on leaving its field or the window. `finish_edit` saves what is left, such as a letter still being composed, before a change of selection, another command, or closing. So undo goes back in the order things were done. If saving is refused, the text stays in its field and the selection doesn't change. Esc in the name gives up the change, and an empty name is ignored; Esc in the note only leaves it.
 - **Undo** has two levels. In a field it is the field's own, and never goes past it. Outside, all that was written in one visit is one step; looking at another window doesn't end the visit.
-- **Connections** are for moving around: clicking one opens the other concept. The arrow gives the direction, and the type, in bold, reads along it: "→ causes Sleep", "← Sleep causes". Those to concepts outside the project come last, in gray, and can't be opened. A relation has a panel, but nothing in the window selects one until the map is there.
+- **Connections** are for moving around: clicking one opens the other concept. The arrow gives the direction, and the type, in bold, reads along it: "→ causes Sleep", "← Sleep causes". Those to concepts outside the project come last, in gray, and can't be opened. A relation has a panel, but nothing in the window selects one until the map draws them.
 - **Relation types.** A type no relation uses is hidden from the list, not deleted: with sync, another device could be creating a relation with it, which would then be lost. Typing its name again brings it back.
 - **Deleting** keeps concepts created by mistake from piling up in the graph. The Delete key takes a concept out of the open project, and deletes it if it is in no other; without an open project it does nothing. A relation is deleted without asking, because undo brings it back. In the "…" menu, "Remove from project" always keeps it, and "Delete concept" deletes it everywhere, asking first if it is in other projects. The Explorer keeps the Delete key for itself, so that it never deletes a concept while a project is highlighted.
 
@@ -336,8 +376,27 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 
 **Scenes and tests.** Each scene brings its own made-up document in a temporary folder, deleted when it ends, so `--scene` never opens the real one, nor touches `window.json`: `cargo run -p nesso-app -- --scene explorer`. The tests press keys and click in the same scenes, without a window.
 
-**Measuring.** For agents, before and after touching these parts: how long it takes to open a made-up document of 2,000 concepts, write a letter in a note and in the search, and import a backup. Letters are timed until the window has drawn them, except for the work of the graphics card. It isn't a check, because times change from one computer to another. It is a test that runs only when asked, so it uses the window of the tests and is never part of the app:
+**Measuring.** For agents, before and after touching these parts: how long it takes to open a made-up document of 2,000 concepts, write a letter in a note and in the search with a map of 200 concepts open, drag one of those, and import a backup. Letters are timed until the window has drawn them, except for the work of the graphics card. It isn't a check, because times change from one computer to another. It is a test that runs only when asked, so it uses the window of the tests and is never part of the app:
 
 ```sh
 cargo test --release -p nesso-app measure -- --ignored --nocapture
 ```
+
+## Maps
+
+`plugins/maps` draws the map of a project. It uses only what every plugin can.
+
+The project says **which** concepts are there, Maps **where** they are and how they look. Each project has one map.
+
+| Record type | Fields | Key |
+|---|---|---|
+| `maps.node`: how a concept appears on a project's map | `membership`, `x`, `y`; optional `color`, `bold`, `italic`, `strikethrough` | `membership` |
+| `maps.curve`: how far a relation is bent by hand | `project`, `relation`, `source` and `target` (the memberships of its two concepts), `bend` | `project`, `relation` |
+
+Only the position is used today. Both types are declared in full from the start, because changing a declaration that has records needs a conversion.
+
+- **A map opens showing everything.** Where it was left isn't remembered.
+- **A concept without a position** gets the first free spot of a grid under the others, and keeps it while the program is open. It isn't saved, because a view can't write: on a map where nothing was ever dragged, a new concept can take another's spot after a restart.
+- **A drag** stays in the plugin until the release, which runs `maps.move`. It also saves the positions still missing on that map, in the same step, so those no longer move after a restart. Esc gives it up.
+- **A double click** on an empty spot creates a concept there with `maps.create-concept`, one undo step, and puts the cursor in its name.
+- **Speed.** On an M4 Pro a frame takes about 5 ms while dragging one of 200 concepts, and a letter in a note about 6 with that map open. With 1,000 it is 22 and 24, over the 16.7 of a smooth drag. Keeping what was read between one call and the next isn't worth its code until real maps are that large.

@@ -206,6 +206,7 @@ fn close(nesso: &mut Nesso) {
 fn reload(nesso: &mut Nesso, folder: &Path) {
     let loaded = load(folder, Start::Document, |_| {});
     nesso.phase = loaded.map_or_else(Phase::NotOpen, Phase::Open);
+    nesso.start();
 }
 
 /// Deletes the folder of the scene, if this is one.
@@ -237,7 +238,7 @@ fn empty(nesso: &mut Nesso) -> PathBuf {
     nesso.scene = Some(folder.clone());
     let storage = Storage::open(&folder, || 0, |_| {}).expect("a new folder opens");
     nesso.phase = Phase::Open(Box::new(storage));
-    nesso.show();
+    nesso.start();
     folder
 }
 

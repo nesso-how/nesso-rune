@@ -7,6 +7,7 @@
 
 mod explorer;
 mod messages;
+mod plane;
 mod right_panel;
 
 use nesso_ui::components::button::{Button, ButtonVariant};
@@ -40,6 +41,7 @@ struct Gallery {
     message: bool,
     checked: bool,
     note: Note,
+    plane: plane::Plane,
 }
 
 impl Gallery {
@@ -56,6 +58,7 @@ impl Gallery {
             message: false,
             checked: false,
             note: Note::default(),
+            plane: plane::Plane::new(),
         }
     }
 
@@ -111,6 +114,7 @@ const SCENES: &[(&str, Open)] = &[
         g.show(|g, theme, _| col().w(320.0).child(right_panel::projects(g, theme)));
     }),
     ("checkbox", |g| g.show(messages::checkboxes)),
+    ("scene", |g| g.show(plane::view)),
     ("search", |g| {
         g.show(messages::search_dialog);
         messages::open_search(g, "mem");
@@ -343,7 +347,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use rune::{Env, Key, KeyEvent, Mods, Runtime};
+    use rune::{Env, Key, KeyEvent, Mods, Runtime, WheelEvent};
 
     use super::*;
 
@@ -363,6 +367,65 @@ mod tests {
                 "add a scene named {name:?} to SCENES in the gallery"
             );
         }
+    }
+
+    #[test]
+    fn a_scene_moves_what_is_under_the_pointer_or_itself() {
+        let env = Env::new(false, 1.0);
+        let mut ui = Runtime::new(Gallery::new(), view, (900.0, 640.0), env);
+        ui.state.show(plane::view);
+        let frames = |ui: &mut Runtime<Gallery>| {
+            for _ in 0..3 {
+                ui.frame(0.1);
+            }
+        };
+        frames(&mut ui);
+        // Everything is in the middle, at the largest scale it opens with.
+        fn find(node: &rune::rune_json::Value, name: &str) -> Option<[f32; 2]> {
+            if node["name"] == name {
+                let side = |i: usize| node["bounds"][i].as_f64().expect("a number") as f32;
+                return Some([side(0) + side(2) / 2.0, side(1) + side(3) / 2.0]);
+            }
+            let children = node.as_array().or_else(|| node["children"].as_array());
+            children?.iter().find_map(|child| find(child, name))
+        }
+        let place =
+            |ui: &Runtime<Gallery>, name| find(&ui.accessibility_json(), name).expect("shown");
+        let drag = |ui: &mut Runtime<Gallery>, [x, y]: [f32; 2], [dx, dy]: [f32; 2]| {
+            ui.pointer_move(x, y);
+            ui.pointer_down(x, y);
+            ui.pointer_move(x + dx / 2.0, y + dy / 2.0);
+            ui.pointer_move(x + dx, y + dy);
+            ui.pointer_up(x + dx, y + dy);
+            frames(ui);
+        };
+        let memory = place(&ui, "Memory");
+        drag(&mut ui, memory, [12.0, 24.0]);
+        let moved = ui.state.plane.boxes[0].1;
+        assert!(
+            (moved[0] - 10.0).abs() < 0.01 && (moved[1] - 20.0).abs() < 0.01,
+            "{moved:?}"
+        );
+        assert_eq!(ui.state.plane.selected.as_deref(), Some("Sleep"));
+
+        // A click takes what is on top, and the empty space nothing.
+        let over = place(&ui, "Under and over");
+        drag(&mut ui, over, [0.0, 0.0]);
+        assert_eq!(ui.state.plane.selected.as_deref(), Some("Under and over"));
+        let sleep = place(&ui, "Sleep");
+        drag(&mut ui, [60.0, 60.0], [-30.0, 5.0]);
+        assert_eq!(place(&ui, "Sleep"), [sleep[0] - 30.0, sleep[1] + 5.0]);
+        assert!(ui.state.plane.selected.is_some());
+        drag(&mut ui, [60.0, 60.0], [0.0, 0.0]);
+        assert_eq!(ui.state.plane.selected, None);
+
+        // The wheel keeps still what is under the pointer.
+        let ([x, y], other) = (place(&ui, "Sleep"), place(&ui, "Memory"));
+        ui.wheel_event(WheelEvent::new(0.0, -30.0).at(x, y));
+        frames(&mut ui);
+        let [after, farther] = [place(&ui, "Sleep"), place(&ui, "Memory")];
+        assert!((after[0] - x).abs() < 0.5 && (after[1] - y).abs() < 0.5);
+        assert!((farther[0] - x).abs() < (other[0] - x).abs() - 10.0);
     }
 
     #[test]

@@ -1,0 +1,52 @@
+{
+  "name": "nesso-plugin-maps",
+  "version": "0.1.0",
+  "private": true,
+  "nesso": {
+    "api": "0.1",
+    "id": "maps",
+    "types": {
+      "node": {
+        "version": 1,
+        "key": ["membership"],
+        "fields": {
+          "membership": { "ref": "membership" },
+          "x": "number",
+          "y": "number",
+          "color": { "type": "text", "optional": true },
+          "bold": { "type": "boolean", "optional": true },
+          "italic": { "type": "boolean", "optional": true },
+          "strikethrough": { "type": "boolean", "optional": true }
+        }
+      },
+      "curve": {
+        "version": 1,
+        "key": ["project", "relation"],
+        "fields": {
+          "project": { "ref": "project" },
+          "relation": { "ref": "relation" },
+          "source": { "ref": "membership" },
+          "target": { "ref": "membership" },
+          "bend": "number"
+        }
+      }
+    },
+    "write": ["concept", "membership"],
+    "commands": {
+      "move": {
+        "label": "Move concept on the map",
+        "params": { "membership": { "ref": "membership" }, "x": "number", "y": "number" }
+      },
+      "create-concept": {
+        "label": "Create concept on the map",
+        "params": {
+          "project": { "ref": "project" },
+          "id": { "type": "text", "optional": true },
+          "x": "number",
+          "y": "number"
+        }
+      }
+    },
+    "views": { "map": { "label": "Map" } }
+  }
+}

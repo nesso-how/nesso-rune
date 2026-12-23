@@ -1,0 +1,147 @@
+//! What a plugin draws, in a window that shows only that.
+
+use super::*;
+use rune::{App, AppHandle, AppSpec, Cx, Env, Runtime};
+
+const CONCEPT: &str = "a0000000-0000-4000-8000-000000000000";
+
+fn draw(nesso: &Nesso, _: &mut Cx<Nesso>) -> El {
+    let view = nesso
+        .plugins
+        .view::<Nesso>("tally.test", CONCEPT, None, false, &nesso.storage);
+    view.unwrap_or_else(rune::text)
+}
+
+struct Window(Runtime<Nesso>, AppHandle<Nesso>);
+
+impl Window {
+    /// With a view that runs the first code when it is drawn, and the second when it is pressed.
+    fn new(draw_code: &str, press: &str) -> Self {
+        let mut nesso = Nesso::new();
+        let mut manifest = manifest();
+        manifest["commands"] = json!({ "test": { "label": "Test" } });
+        manifest["views"] = json!({ "test": { "label": "Test" } });
+        let code = format!(
+            r#"{COUNT} const ui = require("@rune/ui");
+            const test = (view, ctx) => {{
+              {draw_code};
+              return ui.row({{ w: 100, h: 100, onPress() {{ {press} }} }});
+            }};
+            module.exports = {{ views: {{ test }}, commands: {{ test: () => 1 }} }};"#
+        );
+        nesso.add(&manifest, &code).unwrap();
+        let app = App::new(AppSpec::without_init("Test", (100.0, 100.0), draw));
+        let handle = app.handle();
+        let app = app.init(move || nesso);
+        let ui = app.headless_runtime((100.0, 100.0), Env::new(false, 1.0));
+        let mut window = Self(ui, handle);
+        window.0.frame(0.1);
+        window
+    }
+
+    /// How many times it has been drawn, now that this has happened.
+    fn drawn(&mut self, command: &str, params: Json) -> u64 {
+        self.0.state.run(command, params).unwrap();
+        self.frame()
+    }
+
+    fn frame(&mut self) -> u64 {
+        // Changing the state directly wouldn't draw it.
+        self.1.update(|_, _| {});
+        self.0.frame(0.1);
+        self.0.state.plugins.enabled["tally"]
+            .script
+            .metrics()
+            .renders
+    }
+
+    fn press(&mut self) -> Vec<Request> {
+        self.0.pointer_move(50.0, 50.0);
+        self.0.pointer_down(50.0, 50.0);
+        self.0.pointer_up(50.0, 50.0);
+        self.frame();
+        std::mem::take(&mut self.0.state.asked)
+    }
+
+    fn problem(&self) -> Option<String> {
+        let plugin = &self.0.state.plugins.enabled["tally"];
+        plugin.problem.borrow().clone()
+    }
+}
+
+#[test]
+fn a_view_is_drawn_again_only_when_what_it_can_read_changes() {
+    let mut window = Window::new(r#"nesso.list("concept")"#, "");
+    assert_eq!(window.problem(), None);
+    assert_eq!(window.frame(), 1);
+    assert_eq!(window.drawn("group.create", json!({ "name": "" })), 1);
+    // Each change also finds the document released.
+    let renamed = json!({ "id": CONCEPT, "name": "Sleep" });
+    assert_eq!(window.drawn("concept.update", renamed), 2);
+    assert_eq!(window.drawn("history.undo", json!({})), 3);
+    // An event can change the variables of the plugin.
+    window.press();
+    assert_eq!(window.frame(), 4);
+}
+
+#[test]
+fn an_event_reads_at_once_and_asks_for_the_rest() {
+    let mut window = Window::new(
+        "",
+        r#"const [concept] = nesso.list("concept");
+        nesso.run("tally.test", { name: concept.fields.name });
+        nesso.select([ctx.project], { rename: true });
+        nesso.select([]);"#,
+    );
+    let select = |id: Option<&str>, rename| Request::Select {
+        id: id.map(Into::into),
+        rename,
+    };
+    let run = Request::Run {
+        command: "tally.test".into(),
+        params: json!({ "name": "Memory" }),
+    };
+    let asked = window.press();
+    assert_eq!(
+        asked,
+        [run, select(Some(CONCEPT), true), select(None, false)]
+    );
+}
+
+#[test]
+fn a_view_that_fails_says_why_until_it_is_tried_again() {
+    for (draw, press, problem) in [
+        (r#"nesso.run("tally.test")"#, "", "run can't be used while"),
+        ("nesso.apply([])", "", "apply can't be used while"),
+        ("nesso.select([])", "", "select can't be used while"),
+        (r#"nesso.list("relation")"#, "", "relation"),
+        ("while (true) {}", "", "ran longer than"),
+        ("", r#"nesso.run("concept.create")"#, "only the commands of"),
+        ("", "nesso.apply([])", "by running a command"),
+        ("", "nesso.select([1])", "a list with one id"),
+        ("", "null.x", "init.js"),
+        ("", "while (true) {}", "ran longer than"),
+    ] {
+        // What it asked for before failing is lost too.
+        let press = format!("nesso.select([]); {press}");
+        let mut window = Window::new(draw, &press);
+        assert_eq!(window.problem().is_some(), !draw.is_empty(), "{draw}");
+        assert_eq!(window.press(), []);
+        let found = window.problem().unwrap();
+        assert!(found.contains(problem), "{draw}{press}: {found}");
+
+        // The rest of the plugin works, and nothing tries again alone.
+        let before = window.frame();
+        assert_eq!(window.drawn("tally.test", json!({})), before);
+        window.0.state.plugins.retry("tally.test");
+        assert_eq!(window.frame(), before + 1, "{draw}{press}");
+        assert_eq!(window.problem().is_some(), !draw.is_empty());
+    }
+}
+
+#[test]
+fn a_text_is_as_wide_as_it_is_drawn() {
+    let code = r#"const [small, large] = [14, 28].map((size) => nesso.measure("Memory", { size }));
+        if (!(small > 30 && large > 1.8 * small && large < 160)) throw new Error(`${small} ${large}`)"#;
+    assert_eq!(Window::new(code, "").problem(), None);
+}

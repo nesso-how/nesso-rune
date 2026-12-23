@@ -3,6 +3,8 @@ use crate::commands::tests::person;
 use crate::storage::tests::{Folder, content, id};
 use std::sync::Arc;
 
+mod views;
+
 /// Counts how many times a concept was studied. It can read concepts and write projects.
 fn manifest() -> Json {
     json!({
@@ -42,6 +44,16 @@ struct Nesso {
     storage: Storage,
     plugins: Plugins,
     folder: Folder,
+    /// What the last event of a view asked for.
+    asked: Vec<Request>,
+}
+
+fn plugins() -> Plugins {
+    Plugins::new(ScriptOptions::new(), |plugin, nesso, _, run| {
+        let nesso = nesso.downcast_mut::<Nesso>().unwrap();
+        let plugins = &nesso.plugins;
+        nesso.asked = plugins.event(plugin, &nesso.storage, || run(None));
+    })
 }
 
 fn package(nesso: &Json) -> String {
@@ -53,8 +65,9 @@ impl Nesso {
         let folder = Folder::new();
         let mut nesso = Self {
             storage: folder.open().unwrap(),
-            plugins: Plugins::default(),
+            plugins: plugins(),
             folder,
+            asked: Vec::new(),
         };
         let params = json!({ "id": *id('a'), "name": "Memory" });
         nesso
@@ -395,8 +408,8 @@ fn a_wrong_manifest_says_what_to_fix() {
         (json!([]), "nesso must be an object"),
         (changed("/api", json!("2.0")), "nesso.api must be \"0.1\""),
         (
-            changed("/views", json!({})),
-            "remove nesso.views; nesso can have api, commands, id",
+            changed("/sections", json!({})),
+            "remove nesso.sections; nesso can have api, commands, id",
         ),
         (
             changed("/id", json!("Tally")),
@@ -438,6 +451,10 @@ fn a_wrong_manifest_says_what_to_fix() {
             changed("/commands", json!({ "do": {} })),
             "nesso.commands.do.label must be",
         ),
+        (
+            changed("/views", json!({ "map": { "label": 1 } })),
+            "nesso.views.map.label must be",
+        ),
         // The core checks these.
         (
             changed(&format!("{count}/key"), json!(["times"])),
@@ -466,6 +483,10 @@ fn code_that_does_not_match_the_manifest_is_refused() {
         (
             "module.exports = { commands: { test() {}, other() {} } }",
             "commands.other must be both",
+        ),
+        (
+            "module.exports = { commands: { test() {} }, views: { test() {} } }",
+            "views.test must be both",
         ),
         (
             r#"require("nesso").list("concept")"#,
@@ -509,8 +530,9 @@ fn records_outlive_their_plugin() {
     // Without the plugin, the document opens with its records.
     let mut nesso = Nesso {
         storage: folder.open().unwrap(),
-        plugins: Plugins::default(),
+        plugins: plugins(),
         folder,
+        asked: Vec::new(),
     };
     assert_eq!(nesso.records(), before);
 
@@ -546,7 +568,7 @@ fn a_refused_plugin_changes_no_declaration() {
     nesso.run("tally.test", json!({})).unwrap();
 
     // Only `count` has records, but undo can bring back one of `another`.
-    nesso.plugins = Plugins::default();
+    nesso.plugins = plugins();
     for name in ["another", "count"] {
         manifest["types"][name]["version"] = json!(2);
     }

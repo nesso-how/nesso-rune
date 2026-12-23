@@ -416,6 +416,7 @@ dependencies = [
  "nesso-host",
  "nesso-ui",
  "rune",
+ "rune-psychoscript",
  "serde_json",
 ]
 
@@ -432,6 +433,7 @@ version = "0.1.0"
 dependencies = [
  "nesso-core",
  "proptest",
+ "rune",
  "rune-psychoscript",
  "rusqlite",
  "serde_json",

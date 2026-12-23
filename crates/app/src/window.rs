@@ -1,16 +1,16 @@
 //! The state of the window, and the document from opening to closing.
 
 use crate::{
-    concepts,
+    center,
     details::{self, Details},
     explorer::{self, Explorer},
     messages::{self, Question},
-    remembered,
+    plugins, remembered,
     search::{self, Search},
 };
 use nesso_core::{Author, Document, Permissions};
 use nesso_host::{
-    Caller, Error, ErrorCode,
+    Caller, Error, ErrorCode, Plugins,
     storage::{Problems, Recovery, Storage, recovery, restore, start_from_empty},
 };
 use nesso_ui::components::panel_header::{title, window_header};
@@ -22,6 +22,7 @@ use serde_json::{Value as Json, json};
 use std::{
     mem,
     path::{Path, PathBuf},
+    rc::Rc,
     time::SystemTime,
 };
 
@@ -34,6 +35,8 @@ pub struct Nesso {
     pub question: Option<Question>,
     pub search: Search,
     pub problems: Problems,
+    /// Those of the open document. Shared, because a command of theirs changes the rest of this.
+    pub plugins: Rc<Plugins>,
     /// Why the last change wasn't made.
     pub refused: Option<String>,
     /// Where to remember the window. None in a scene, which leaves no trace.
@@ -117,6 +120,7 @@ impl Nesso {
             question: None,
             search: Search::default(),
             problems: Problems::default(),
+            plugins: Rc::new(plugins::none()),
             refused: None,
             folder: None,
             scene: None,
@@ -169,7 +173,7 @@ impl Nesso {
     fn apply(&mut self, effect: Effect, tx: &mut Tx) {
         match effect {
             Effect::Open(folder, start) => self.load(Ok(folder), start),
-            Effect::Show => self.show(),
+            Effect::Show => self.start(),
             Effect::Save(storage) => {
                 self.work("close document", self.closing(storage));
             }
@@ -214,7 +218,8 @@ impl Nesso {
 
     /// Runs a command for the person, and shows its result, or why it was refused.
     pub fn run(&mut self, command: &str, params: Json) -> Option<Json> {
-        self.change(|storage, person| storage.run(command, params, person))
+        let plugins = self.plugins.clone();
+        self.change(|storage, person| plugins.run(command, params, person, storage))
     }
 
     /// The same for a change made of several commands.
@@ -261,6 +266,18 @@ impl Nesso {
                 None
             }
         }
+    }
+
+    /// Enables the plugins in the document just opened, and shows it.
+    pub fn start(&mut self) {
+        if let Phase::Open(storage) = &mut self.phase {
+            let mut plugins = plugins::none();
+            if let Err(error) = plugins.enable(plugins::bundled(), storage) {
+                self.refused = Some(error.message);
+            }
+            self.plugins = Rc::new(plugins);
+        }
+        self.show();
     }
 
     pub fn show(&mut self) {
@@ -355,8 +372,8 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
             let side = explorer::view(nesso, theme, system.leading, &mut overlays);
             let panel = details::view(nesso, theme, system.trailing, &mut overlays);
             let (action, content) = if nesso.explorer.open.is_some() {
-                let list = concepts::view(nesso, theme);
-                (Some(concepts::action(theme)), Some(list))
+                let view = center::view(nesso, cx.system_dark());
+                (Some(center::action(theme)), view)
             } else {
                 let empty = nesso.explorer.empty;
                 (None, empty.then(|| explorer::first_launch(theme)))
