@@ -1,27 +1,34 @@
-use rune::{El, el, row, text};
+use rune::{El, IntoPressHandler, el, row, text};
+use rune_kit::{Link, LinkVariant};
 
-use crate::Theme;
+use crate::{Theme, icons};
 
 /// The window's title bar is as tall as the headers, which take its place.
 pub const HEIGHT: f32 = 40.0;
 
-/// The top of a panel. Its height never changes, so what is below never shifts. The title can be
-/// empty.
-pub fn panel_header(
-    theme: &Theme,
-    title: impl Into<String>,
-    actions: impl IntoIterator<Item = El>,
-) -> El {
-    let title = title.into();
-    let title = if title.is_empty() {
-        el()
-    } else {
-        text(title)
-            .role("heading")
-            .font(theme.ty.ui)
-            .color(theme.c.text_base)
-            .truncate()
-    };
+/// A header's title that goes back to what it names.
+pub fn back<M>(theme: &Theme, label: &str, on_press: impl IntoPressHandler<M>) -> El {
+    let link = Link::new(label)
+        .variant(LinkVariant::Neutral)
+        .leading_icon(&icons::CHEVRON_LEFT)
+        .truncate();
+    row().child(link.on_press(on_press).build(theme))
+}
+
+/// A header's title as text. It can be empty.
+pub fn title(theme: &Theme, title: &str) -> El {
+    if title.is_empty() {
+        return el();
+    }
+    text(title.to_owned())
+        .role("heading")
+        .font(theme.ty.ui)
+        .color(theme.c.text_base)
+        .truncate()
+}
+
+/// The top of a panel. Its height never changes, so what is below never shifts.
+pub fn panel_header(theme: &Theme, title: El, actions: impl IntoIterator<Item = El>) -> El {
     row()
         .w_full()
         .h(HEIGHT)
@@ -39,7 +46,7 @@ pub fn panel_header(
 pub fn window_header(
     theme: &Theme,
     (start, end): (f32, f32),
-    title: impl Into<String>,
+    title: El,
     actions: impl IntoIterator<Item = El>,
 ) -> El {
     row()

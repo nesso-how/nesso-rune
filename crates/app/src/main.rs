@@ -1,5 +1,7 @@
 //! The `nesso` program. Today it is only the window; the CLI and MCP come later.
 
+mod concepts;
+mod details;
 mod explorer;
 mod messages;
 mod scenes;

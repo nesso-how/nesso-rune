@@ -83,13 +83,6 @@ Always write "record type" in full: **relation types**, such as "causes", are co
 
 A new arrow has no label until it gets a name. The current Nesso does this with a hidden default type.
 
-**Deleting**
-
-The interface combines the core's deletions so that concepts created by mistake don't pile up in the graph:
-
-- **Delete key in a project**, as today: a concept that is also in another project only leaves this one; a concept that is nowhere else is deleted. The window passes `delete-orphans`.
-- **"…" menu of a concept**: "Remove from project" always keeps it in the graph. "Delete concept" deletes it everywhere, and asks first if it is in other projects.
-
 **Saving**
 
 Still to build, each with the part that needs it:
@@ -98,7 +91,7 @@ Still to build, each with the part that needs it:
 - **When a plugin brings a new version of its type**, the document opens as it is, and the records are converted when the plugin is enabled. If that fails, they stay as they were and only that plugin isn't enabled, which is what happens today whenever there are records.
 - **A lasting history** is designed with agents and sync. Until then the author of a change is only on its undo step, and who made the earlier changes won't be known.
 - **One owner at a time:** if the window is open, the CLI talks to it and changes show immediately; otherwise the CLI opens the storage directly. No always-on service.
-- **Writing a note** has two levels of undo, as today. While the cursor is in it, undo takes back a bit of text at a time and is the editor's own. Outside, everything written from entering the note to leaving it is one step. The text is still saved as it is written, so the core must let a change join the last undo step.
+- **Saving a note while it is written**, with the note editor. Today it is saved on leaving it. All that is written from entering to leaving must stay one undo step, so the core must let a change join the last one.
 
 **What is not data**
 
@@ -201,36 +194,38 @@ The navbar stays as in the current Nesso. Neither it nor the Explorer is extensi
 - **View:** fills the central content, with a tab in the navbar. The map is a view too. A view's controls live in the view.
 - **Section:** a block in the right panel. The app's sections come first. Plugin sections can be collapsed from the start; reordering and hiding them arrive when there are at least two.
 
-The right panel shows the details of what is selected, whichever view is open. No plugin takes over the whole panel. With no selection, the subject is the open project.
+The right panel shows the details of what is selected, whichever view is open. No plugin takes over the whole panel.
 
-A section declares which record type it appears for (`for`) and, if needed, only in which view (`view`). If a section breaks, it shows the error in its own space and the rest keeps working. For example:
+The app sections in this table are those still to build. A section declares which record type it appears for (`for`) and, if needed, only in which view (`view`). If a section breaks, it shows the error in its own space and the rest keeps working. For example:
 
 | Selection | App sections | Plugin sections |
 |---|---|---|
-| Concept | name, note, connections, projects | Maps: color and style, only in the map view. Review: next date. Reading: linked excerpts |
+| Concept | connections | Maps: color and style, only in the map view. Review: next date. Reading: linked excerpts |
 | Relation | type, concepts it connects, direction, and the other projects it appears in, since changes apply there too | |
 | Excerpt | | Reading: text, source, create concept |
-| Nothing | project name and note | Reading: project sources |
+| Nothing | | Reading: project sources |
 
 Each "…" menu acts on what it sits next to:
 
 | Menu | Acts on | Contains |
 |---|---|---|
 | Navbar | the open project | plugin commands only, as today |
-| Top of the right panel | the selected concept or relation | remove from project, delete concept; delete relation |
+| Top of the right panel | the selected relation | delete relation |
 
-- **Add connection**, among a concept's connections, asks for the other concept and then the type. It works from the keyboard and in any view, so it stays once the map can draw arrows.
+- **Add connection**, among a concept's connections, asks for the other concept and then the type. The concept can also come from another project, or be new: it joins the open project in the same undo step. It works from the keyboard and in any view, so it stays once the map can draw arrows.
+- **Clicking a connection** opens the other concept, the most frequent step while studying. A "…" on its row edits or deletes the relation.
+- **Add to project**, among a concept's projects, comes with search, which finds the project.
 - The right panel can shrink to 200 px, as today, and every section has to fit. So Maps shows the color as one swatch that opens the presets and a custom color, not as a row of presets.
 - Search results and the connections list show no colors: a color belongs to a concept on one project's map, and to the Maps plugin.
 
 **Selection**
 
-A **project is opened**; everything else **is selected**. There is one selection for the whole window: views read and change it, so plugins work together without knowing each other.
+There is one selection for the whole window: views read and change it, so plugins work together without knowing each other. Today it is one concept; still to build:
 
-- **What:** concepts, relations, and the records a plugin makes selectable, such as an excerpt or a source. Not groups, nor internal records such as nodes and answers.
-- **How:** a click in a view, a search result, a link in the right panel, or a command.
-- **Back to the project:** Esc, a click on empty space, or a click on the project name at the top of the panel, which is needed in views with no empty space, such as the PDF.
-- **Switching view** keeps it; **switching project** clears it, except from the projects listed in the panel, which keep the selected concepts.
+- **What:** relations, and the records a plugin makes selectable, such as an excerpt or a source. Not groups, nor internal records such as nodes and answers.
+- **How:** also a click in a view, a search result, or a command.
+- **Back to the project:** also a click on the empty space of a view.
+- **Switching view** keeps it.
 - **Several records at once:** the panel shows the count and only the sections that declare they handle more than one, such as color.
   - Concepts: their names, where clicking one selects only that one, and their projects, with how many of them each contains. Opening one of those projects keeps selected the concepts it contains. Color and style apply to all of them.
   - Relations of the same type: renamed and inverted together.
@@ -240,8 +235,8 @@ A **project is opened**; everything else **is selected**. There is one selection
 
 **First launch**
 
-- With no data, the window offers import from the current Nesso next to "New project". The navbar and the right panel appear once there is something to show.
-- A new project opens on its empty map.
+- With no data, the window offers import from the current Nesso next to "New project". The navbar appears once there is something to show.
+- A new project opens on its empty map. The map replaces the list of concepts in the center, which is there only until then.
 - **Import:** Nesso finds the latest backup by itself and shows its date and contents before importing; another file can be chosen. The dialog says that the current Nesso stays as it is, that later changes there won't arrive, that importing again adds a second copy, and what is left out. Then the graph opens, with a notification to undo the whole import. Once there is data, the import is still found by typing "import" in the search, the only command listed there for now.
 - **No guided introduction:** one short hint appears on the map when it helps, such as how to add the first concept, or how to connect two once they exist. The current Nesso has a four-step introduction with an example graph; hints are less to build and leave no example to delete.
 

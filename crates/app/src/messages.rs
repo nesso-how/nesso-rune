@@ -23,6 +23,12 @@ pub enum Question {
         id: String,
         name: String,
     },
+    /// Only for a concept in several projects.
+    DeleteConcept {
+        id: String,
+        name: String,
+        projects: usize,
+    },
     /// Closing failed, for this reason.
     Unsaved(String),
 }
@@ -33,7 +39,7 @@ pub fn question(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
     };
     let close = |nesso: &mut Nesso| nesso.question = None;
     let mut keep_them = None;
-    let unsaved;
+    let detail;
     let (title, text, no, yes) = match question {
         Question::DeleteProject {
             name,
@@ -68,11 +74,23 @@ pub fn question(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
             "Cancel",
             "Delete",
         ),
+        Question::DeleteConcept { name, projects, .. } => {
+            detail = format!(
+                "It is in {projects} projects, and is deleted from all of them, with its \
+                 relations. You can undo this."
+            );
+            (
+                format!("Delete “{name}”?"),
+                detail.as_str(),
+                "Cancel",
+                "Delete",
+            )
+        }
         Question::Unsaved(reason) => {
-            unsaved = format!("The last changes aren't saved and would be lost. {reason}.");
+            detail = format!("The last changes aren't saved and would be lost. {reason}.");
             (
                 "Close without saving?".into(),
-                unsaved.as_str(),
+                detail.as_str(),
                 "Keep open",
                 "Close without saving",
             )
@@ -90,7 +108,10 @@ pub fn question(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
     ];
     confirmation("question", &title, text, keep_them, buttons)
         .open(true)
-        .focus_return(crate::explorer::KEY)
+        .focus_return(match question {
+            Question::DeleteConcept { .. } => crate::details::MENU,
+            _ => crate::explorer::KEY,
+        })
         .on_close(close)
         .build(theme, overlays);
 }
@@ -105,6 +126,9 @@ fn confirm(nesso: &mut Nesso, tx: &mut Tx) {
         }
         Some(Question::DeleteGroup { id, .. }) => {
             nesso.run("group.delete", json!({ "id": id }));
+        }
+        Some(Question::DeleteConcept { id, .. }) => {
+            nesso.run("concept.delete", json!({ "id": id }));
         }
         Some(Question::Unsaved(_)) => tx.quit(),
         None => {}

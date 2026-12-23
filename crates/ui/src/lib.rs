@@ -6,5 +6,5 @@ pub mod icons;
 mod options;
 mod theme;
 
-pub use rune_kit::{Kit as Theme, root};
+pub use rune_kit::{Kit as Theme, ScrollBar, root};
 pub use theme::{FAMILIES, FONTS, theme, tooltips};

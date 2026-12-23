@@ -13,7 +13,9 @@ use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::choice::ComboboxState;
 use nesso_ui::components::context_menu::{MenuItem, context_menu};
 use nesso_ui::components::icon_button::icon_button;
-use nesso_ui::components::panel_header::panel_header;
+use nesso_ui::components::list_row::ListRow;
+use nesso_ui::components::panel_header::{back, panel_header, title};
+use nesso_ui::components::text_area::{TextArea, text_area};
 use nesso_ui::components::text_field::{TextInput, text_field};
 use nesso_ui::components::tree::DropMark;
 use nesso_ui::{FAMILIES, FONTS, Theme, icons, root, theme, tooltips};
@@ -88,6 +90,8 @@ const SCENES: &[(&str, Open)] = &[
         g.explorer.mark = Some(("no-projects", DropMark::Into));
     }),
     ("text-field", |g| g.show(text_fields)),
+    ("text-area", |g| g.show(text_areas)),
+    ("list-row", |g| g.show(list_rows)),
     ("choice", |g| g.show(choice)),
     ("choice-open", |g| {
         g.show(choice);
@@ -180,6 +184,29 @@ fn text_fields(g: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
     ])
 }
 
+fn text_areas(_: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
+    let long = "Plants turn light into sugar.\n\nIt happens in the chloroplasts, in two steps: \
+                the first needs light, the second doesn't.";
+    let (empty, long) = (TextEdit::new(""), TextEdit::new(long));
+    let input = |edit| TextArea::new(edit).placeholder("Write it in your own words");
+    col().w(200.0).gap(16.0).children([
+        text_area(theme, "Empty", input(&empty)),
+        text_area(theme, "Note", input(&long)),
+        text_area(theme, "Focus", input(&long).state(State::Focus)),
+    ])
+}
+
+fn list_rows(_: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
+    let row = |name| ListRow::new(name).on_press(|_: &mut Gallery| {});
+    col().w(200.0).gap(2.0).children([
+        row("Rest").build(theme),
+        row("Hover").state(State::Hover).build(theme),
+        row("Focus").state(State::Focus).build(theme),
+        row("Selected").selected(true).build(theme),
+        row("A name too long to fit in its row").build(theme),
+    ])
+}
+
 fn choice(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
     col().w(320.0).child(right_panel::kind(g, theme, overlays))
 }
@@ -201,9 +228,10 @@ fn panel_headers(_: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
     let action = || icon_button(&icons::PLUS, "New project").build(theme);
     let long = "A title too long for the panel it is in";
     col().w(240.0).gap(24.0).children([
-        panel_header(theme, "Projects", []),
-        panel_header(theme, "Projects", [action()]),
-        panel_header(theme, long, [action()]),
+        panel_header(theme, title(theme, "Projects"), []),
+        panel_header(theme, title(theme, "Projects"), [action()]),
+        panel_header(theme, title(theme, long), [action()]),
+        panel_header(theme, back(theme, long, |_: &mut Gallery| {}), [action()]),
     ])
 }
 

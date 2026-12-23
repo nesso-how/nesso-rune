@@ -1,6 +1,7 @@
 //! The groups and projects on the left, and what a person can do to them.
 
 use crate::{
+    details,
     messages::Question,
     window::{Nesso, Phase},
 };
@@ -10,12 +11,12 @@ use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::context_menu::{MenuEntry, MenuItem, context_menu};
 use nesso_ui::components::empty_state::empty_state;
 use nesso_ui::components::icon_button::icon_button;
-use nesso_ui::components::panel_header::window_header;
+use nesso_ui::components::panel_header::{title as header_title, window_header};
 use nesso_ui::components::tree::{
     self, Drag, DropMark, RowExtras, Tree, TreeItem, TreeModel, TreeRow,
 };
 use nesso_ui::{Theme, icons};
-use rune::{El, Icon, PointerPress, Tx, col};
+use rune::{El, Icon, Key, KeyEvent, PointerPress, Tx, col};
 use serde_json::json;
 use std::sync::Arc;
 
@@ -34,7 +35,7 @@ pub struct Explorer {
     /// The row being dragged, and where it would go.
     drag: Option<(String, Option<Place>)>,
     /// No projects and no concepts, as at the first launch.
-    empty: bool,
+    pub empty: bool,
 }
 
 /// Where a group or a project can move, and the row that shows it.
@@ -65,10 +66,7 @@ impl Row {
     fn of(record: &Arc<Record>) -> Self {
         Self {
             record: Some(record.clone()),
-            ..Self::text(match name(record) {
-                "" => "Untitled",
-                name => name,
-            })
+            ..Self::text(name(record))
         }
     }
 
@@ -158,7 +156,8 @@ impl Explorer {
     pub fn rename(&mut self, row: &str, tx: &mut Tx) {
         self.rows.reveal(row, tx);
         if let Some(record) = self.record(row).cloned() {
-            self.rows.begin_edit(row, name(&record));
+            self.rows
+                .begin_edit(row, record.text("name").unwrap_or_default());
         }
     }
 
@@ -218,8 +217,12 @@ impl Explorer {
     }
 }
 
-fn name(record: &Record) -> &str {
-    record.text("name").unwrap_or_default()
+/// The name to show.
+pub fn name(record: &Record) -> &str {
+    match record.text("name") {
+        None | Some("") => "Untitled",
+        Some(name) => name,
+    }
 }
 
 fn pinned(record: &Record) -> bool {
@@ -236,7 +239,7 @@ fn create(nesso: &mut Nesso, what: &str, tx: &mut Tx) -> Option<String> {
 
 fn new_project(nesso: &mut Nesso, tx: &mut Tx) {
     if let Some(id) = create(nesso, "project", tx) {
-        nesso.explorer.open = Some(id);
+        details::go(nesso, Some(id), None);
     }
 }
 
@@ -334,7 +337,16 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, start: f32, overlays: &mut Vec
         .w_full()
         .h_full()
         .fill(theme.c.bg_deep)
-        .child(window_header(theme, (start, 0.0), "", actions))
+        // They would delete the selected concept, which isn't here.
+        .on_key(|_: &mut Nesso, key: &KeyEvent, _: &mut Tx| {
+            matches!(key.key, Key::Delete | Key::Backspace)
+        })
+        .child(window_header(
+            theme,
+            (start, 0.0),
+            header_title(theme, ""),
+            actions,
+        ))
         .child(rows.child(self::rows(nesso, theme)))
 }
 
@@ -359,7 +371,8 @@ fn rows(nesso: &Nesso, theme: &'static Theme) -> El {
     })
     .open_on_click(true)
     .on_open(|nesso: &mut Nesso, row, _| {
-        nesso.explorer.open = Some(row.strip_prefix(PINNED_ROW).unwrap_or(row).into())
+        let project = row.strip_prefix(PINNED_ROW).unwrap_or(row);
+        details::go(nesso, Some(project.into()), None);
     })
     .on_rename(|nesso: &mut Nesso, row, name, _| set_name(nesso, row, name))
     .on_menu(|nesso: &mut Nesso, row, at, _| open_menu(nesso, row, at))
@@ -519,18 +532,16 @@ pub fn title(nesso: &Nesso) -> &str {
     open.map_or("", |project| &project.label)
 }
 
-/// What to do when there is nothing yet. The concepts of a project come with the right panel.
-pub fn center(nesso: &Nesso, theme: &'static Theme) -> Option<El> {
+/// What to do when there is nothing yet.
+pub fn first_launch(theme: &'static Theme) -> El {
     let new = Button::new("New project")
         .variant(ButtonVariant::Submit)
         .icon(&icons::PLUS)
         .on_press(new_project);
-    nesso.explorer.empty.then(|| {
-        empty_state(
-            theme,
-            "What are you studying?",
-            "A project holds the concepts of one subject and how they connect.",
-            Some(new.build(theme)),
-        )
-    })
+    empty_state(
+        theme,
+        "What are you studying?",
+        "A project holds the concepts of one subject and how they connect.",
+        Some(new.build(theme)),
+    )
 }
