@@ -1,7 +1,7 @@
 use super::*;
 
 /// The relations, as "source > type > target".
-fn relations(window: &Window) -> Vec<String> {
+pub fn relations(window: &Window) -> Vec<String> {
     let document = window.document();
     let relations = document.list("relation", &Fields::new()).unwrap();
     let mut relations: Vec<_> = relations

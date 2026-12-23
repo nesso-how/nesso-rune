@@ -37,8 +37,12 @@ impl Window {
     fn relation(&self) -> [String; 3] {
         let get = |id: &str| self.document().get(id).unwrap();
         let relation = get(self.ui.state.details.selected.as_ref().unwrap());
-        let ends = ["source", "type", "target"].map(|end| relation.reference(end).unwrap());
-        ends.map(|id| get(id).text("name").unwrap().to_owned())
+        ["source", "type", "target"].map(|end| {
+            let name = relation
+                .reference(end)
+                .map(|id| get(id).text("name").unwrap());
+            name.unwrap_or("-").to_owned()
+        })
     }
 
     pub fn selected(&self) -> Option<&str> {
@@ -361,8 +365,7 @@ fn a_concept_is_connected_by_dragging_its_dot_to_another() {
     window.click_on("label", "Exercise");
     connect(&mut window);
     assert_eq!(window.ui.state.details.selected, created);
-    let relation = window.document().get(&created.unwrap()).unwrap();
-    assert_eq!(relation.reference("type"), None);
+    assert_eq!(window.relation(), ["Exercise", "-", "Memory"]);
     undo(&mut window);
     assert_eq!(window.count("relation"), before);
 
@@ -392,6 +395,8 @@ fn a_dot_dragged_to_an_empty_spot_creates_a_connected_concept_in_one_step() {
     window.press(Key::Enter);
     assert!(near(window.place("Running"), spot));
     assert_eq!(window.count("relation"), relations + 1);
+    let created = "Exercise > - > Running".to_owned();
+    assert!(connections::relations(&window).contains(&created));
     undo(&mut window);
     undo(&mut window);
     assert_eq!(window.names("concept").len(), concepts);

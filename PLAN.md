@@ -97,7 +97,6 @@ The open project, selection, open note, zoom, and panels are **app state**: they
 
 Still to build:
 
-- **Creating a concept already related to another one** comes with the connections of the map, which has to save its position in the same step.
 - **A command that needs the window**, such as selecting a concept or opening a note, declares it and returns a clear error without one. All others work without a window.
 
 The interface shows "Rename" and "Pin", though both run `project.update`. Which permissions agents get is decided in milestone 2, and with them whether an agent can run the commands of plugins: until then only a person can.
