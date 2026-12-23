@@ -135,9 +135,18 @@ fn backup() -> Json {
     });
     let maps = (0..PROJECTS).map(|project| {
         let ours = (0..CONCEPTS).filter(|i| i * PROJECTS / CONCEPTS == project);
-        let members = ours.map(|i| json!({ "id": format!("urn:c:{i}") }));
+        let members = ours.clone().map(|i| {
+            let position = json!({ "x": i % 15 * 200, "y": i / 15 * 88 });
+            json!({ "id": format!("urn:c:{i}"), "position": position })
+        });
+        let bends = ours.step_by(10).map(|i| {
+            let (source, target) = (format!("urn:c:{i}"), format!("urn:c:{}", i + 1));
+            let predicate = ["urn:t", "urn:u"][i % 3 / 2];
+            json!({ "source": source, "predicate": predicate, "target": target, "bend": 0.2 })
+        });
         let name = format!("Project {project}");
-        json!({ "id": name, "name": name, "members": members.collect::<Vec<_>>() })
+        json!({ "id": name, "name": name, "members": members.collect::<Vec<_>>(),
+            "relationBends": bends.collect::<Vec<_>>() })
     });
     let graph = kinds.into_iter().chain(concepts).collect::<Vec<_>>();
     let maps = maps.collect::<Vec<_>>();

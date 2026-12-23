@@ -211,12 +211,17 @@ Scripts run on the window's thread, because Rune builds the interface there and 
 | concept and its notes | concept, shared between projects as it was between maps; one on no map stays in the graph only |
 | relation type | the type with the same name, already there or new, found as `relation.create` does |
 | hidden default type | no type |
-| position, color, text style, curve, plugin data | not read yet |
+| position of a concept on a map, bend of a relation | `maps.node`, `maps.curve`, with the same numbers |
+| color, text style | not read yet |
+| plugin data | not read |
 
 - **Groups and projects** keep their order, after those already there. Pinned maps had an order of their own, which is lost: here pinned projects follow the Explorer.
 - **It always adds**, with new ids, so importing twice makes two copies. Updating would mean choosing who wins when both apps changed a concept, too much for something done once or twice. Changes made in one app don't reach the other.
 - **Built-in relation types** are saved with a code, such as `partOf`, so they get the name that was shown, in the language of the backup, or English if it has none. A name the person changed stays. The hidden default is recognized only if it is the built-in one: which other type is hidden depends on a plugin, and the backup doesn't say.
 - **Left out and counted:** relations from a concept to itself, which the core refuses, and those that become identical because their types have the same name.
+- **Positions and bends need no conversion:** in both apps a position is the top left corner of a box, which on a computer has the same size, and a bend is measured from the source to the target with the same formula and sign. The previous Nesso measured it from where the ends were after spreading them along their side, so a bent relation that shares a side can move by some points.
+- **What isn't valid on a map is left out**, such as a place that isn't a number or a bend of a relation that isn't there; that concept gets an automatic place. Numbers must also be finite in 32 bits, which is what a scene has. When two bent relations become one, the first bend stays.
+- **The host names the record types of Maps here and nowhere else**, not as an example to follow, but because this code is deleted a few months after this app replaces the previous Nesso, and a way for plugins to take part in an import would outlive its only use. If the document doesn't have those types, because Maps never started there, a backup with positions is refused whole: importing it again later would make a second copy.
 - **Only the last format is read.** For an older one, `older-format` says to make a new backup with the previous Nesso updated, which already knows how to convert it. A newer one is `newer-format`, and a file that isn't a valid backup is `damaged`.
 
 ### Saving

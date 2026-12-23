@@ -133,3 +133,24 @@ fn a_late_answer_changes_nothing() {
     step(&mut phase, &mut seq, Event::Read(chosen, Ok(None)));
     assert!(matches!(phase, Import::Closed));
 }
+
+#[test]
+fn a_map_looks_as_in_the_previous_nesso() {
+    let (mut window, _) = first_launch();
+    window.click(NAME);
+    wait_ready(&mut window);
+    window.click("Import");
+    // Seen from the source, a positive bend goes to the right: down, for a target on the right.
+    for (project, [source, target], bend) in [
+        ("Photosynthesis", ["Light", "Sugar"], 0.4),
+        ("Plants", ["Sugar", "Growth"], -0.4),
+    ] {
+        window.click(project);
+        let [source, target, middle] = [source, target, "causes"].map(|name| window.place(name));
+        // The boxes are 100 wide, so of the 300 between their centers the relation takes 200.
+        let scale = (target.0 - source.0) / 300.0;
+        assert!((target.1 - source.1).abs() < 1.0);
+        let down = (middle.1 - source.1) / scale;
+        assert!((down - 200.0 * bend).abs() < 1.0, "{project}: {down}");
+    }
+}

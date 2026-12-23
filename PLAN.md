@@ -73,7 +73,7 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 **Projects**
 
 - Whether a project is pinned is data, so it syncs.
-- The import will also bring positions, colors, and curves, in the same step. Its command, for the CLI and agents, comes with the CLI, on top of the same two functions the window uses. The dialog then stops listing them as left out.
+- The import will also bring colors and text styles, in the same step, and the dialog then stops listing them as left out. What a color is gets decided with the PR that draws them on the map. Its command, for the CLI and agents, comes with the CLI, on top of the same two functions the window uses.
 
 **Relation types**
 

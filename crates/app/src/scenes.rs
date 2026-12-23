@@ -305,9 +305,17 @@ impl Drop for Nesso {
 pub fn backup(folder: &Path) -> PathBuf {
     let id = |name: &str| json!({ "@id": name });
     let concept = |name: &str, relations: Json| json!({ "@id": name, "rdfs:label": name, "causes": relations });
-    let map = |name: &str, concepts: &[&str]| {
-        let members = concepts.iter().map(|name| json!({ "id": name }));
-        json!({ "id": name, "name": name, "members": members.collect::<Vec<_>>() })
+    // The source is on the left.
+    let map = |name: &str, [source, target]: [&str; 2], bend: f64| {
+        json!({ "id": name, "name": name,
+            "members": [
+                { "id": source, "position": { "x": 0, "y": 0 } },
+                { "id": target, "position": { "x": 300, "y": 0 } },
+            ],
+            "relationBends": [
+                { "source": source, "predicate": "causes", "target": target, "bend": bend },
+            ],
+        })
     };
     let backup = json!({
         "format": "nesso-backup", "version": 2, "createdAt": "2026-12-22T09:15:00Z",
@@ -320,8 +328,8 @@ pub fn backup(folder: &Path) -> PathBuf {
                 concept("Growth", json!([])),
             ] },
             "workspace": { "mapGroups": [], "pinnedMapIds": [], "maps": [
-                map("Photosynthesis", &["Light", "Sugar"]),
-                map("Plants", &["Sugar", "Growth"]),
+                map("Photosynthesis", ["Light", "Sugar"], 0.4),
+                map("Plants", ["Sugar", "Growth"], -0.4),
             ] },
         } },
     });

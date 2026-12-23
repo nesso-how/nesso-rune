@@ -470,7 +470,7 @@ fn add_concept(project: Id, concept: Id) -> Operation {
 }
 
 /// The id the core derives from the key.
-fn membership(project: &str, concept: &str) -> Id {
+pub(crate) fn membership(project: &str, concept: &str) -> Id {
     format!("membership:{project}:{concept}").into()
 }
 
