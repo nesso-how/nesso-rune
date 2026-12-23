@@ -370,7 +370,7 @@ Each layer is over those before it. `id` is `null` on the empty space, where dra
 - **Rectangles without a `color`** aren't drawn but still react, to make something small easier to grab.
 - **`color: { on: color }`**, only for texts, is light or dark, whichever is easier to read on that color, so a plugin doesn't compute contrast. With a preset it is the same as `text`.
 - **`border`** is optional, and drawn inside the rectangle. It is never thinner than a pixel, so it shows on all sides at any zoom, while a larger rectangle under another can lose some.
-- **Wrong values.** An unknown type or color, a point that isn't a finite number, an id that is neither a text nor a list of at least one text, or a missing color stop the view with an error that says what a layer can be. Points left over after the last whole shape are ignored, and so are valid ids without a shape.
+- **Wrong values.** An unknown type or color, a point that isn't a finite number, an id that is neither a text nor a list of at least one text, or a missing color stop the view with an error that says what a layer can be. Points left over after the last whole shape are ignored, and so are valid ids without a shape. A size, a width, or a text style of the wrong kind counts as not given.
 - **Size.** Rune passes at most 65,536 values to a scene, counting every number, text, list, and object. All the points of a layer count as one, because the host's `entry.js` turns them into bytes, which a plugin doesn't see. A scene that is too large stops the view with an error that says so, instead of losing what is over.
 
 **Center.** The open project, in the first view a plugin has, today the map. If the view fails, its space says why and offers "Try again", and the rest of the window works. "New concept" creates one without a name, selects it, and puts the cursor in its name in the panel. With no concepts, the center asks "What are you studying?" and offers "New project" and "Import from Nesso".
@@ -430,7 +430,7 @@ The project says **which** concepts are there, Maps **where** they are and how t
 
 Both types are declared in full from the start, because changing a declaration that has records needs a conversion.
 
-- **`color`** is the name of a preset or `#rrggbb`, as in the current Nesso, so the import loses none. For now a color and a style come only from there. The core knows only that it is a text, so one that is neither, as in a file edited by hand, is drawn as no color.
+- **`color`** is the name of a preset or `#rrggbb`, as in the current Nesso. For now a color and a style come only from there. The core knows only that it is a text, so one that is neither, as in a file edited by hand, is drawn as no color.
 - **A selected concept with a color** keeps it inside the border, with the background in between, so the border shows even on a color equal to its own. The same goes for the one an arrow is dragged to.
 - **A map opens showing everything.** Where it was left isn't remembered.
 - **A concept without a position** goes near one it is related to that has a position, however it joined the project. If the selected relation is one of its own, it goes near that one: it joined by being connected. Otherwise it gets the first free spot of a grid under the others. It keeps its place while the program is open. It isn't saved, because a view can't write: on a map where nothing was ever dragged, a new concept can take another's spot after a restart.
