@@ -34,17 +34,17 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 
 **Order**, for what is left:
 
-1. The right panel, which runs off the edge of a window 480 points wide: to decide is what gives way, the Explorer, the map, or the panel.
-2. The rest of the map: colors and styles, also when importing, selecting several, sections, and boxes around nearby concepts, with their button.
-3. Copy, cut, and paste.
-4. Filters and outlines on the graph.
-5. Trying by hand what is listed below, then an installed app and the trial week.
+1. The rest of the map: colors and styles, also when importing, selecting several, sections, and boxes around nearby concepts, with their button.
+2. Copy, cut, and paste.
+3. Filters and outlines on the graph.
+4. Trying by hand what is listed below, then an installed app and the trial week.
 
 **To try by hand on a Mac.** The maintainer isn't always at a computer, so what needs gestures or a real window is merged after its tests and listed here. Remove each once tried.
 
 - After "Connect to…", the cursor goes in the type of the relation, with the list of types open.
 - The dot at the end of a relation passes under the concepts while it is dragged.
 - The zoom at the bottom right follows two fingers on the map and on the graph, without a delay.
+- The window can't be made narrower than 780 points, or lower than 480.
 
 **Done when** the maintainer has used it for a week on real projects. If the old Nesso is still the one they go back to, we find out why before going on.
 
