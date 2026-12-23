@@ -231,13 +231,15 @@ pub fn select(nesso: &mut Nesso, records: impl IntoIterator<Item = String>) {
     go(nesso, nesso.explorer.open.clone(), records);
 }
 
-/// Selects it with the others, or no longer.
-pub fn toggle(nesso: &mut Nesso, id: Option<String>) {
+/// Selects them with the others, or no longer if they all are already.
+pub fn toggle(nesso: &mut Nesso, ids: impl IntoIterator<Item = String>) {
     let mut selected = nesso.details.selected.clone();
-    let before = selected.len();
-    selected.retain(|other| Some(other) != id.as_ref());
-    if selected.len() == before {
-        selected.extend(id);
+    let mut ids: BTreeSet<_> = ids.into_iter().collect();
+    if ids.iter().all(|id| selected.contains(id)) {
+        selected.retain(|id| !ids.contains(id));
+    } else {
+        ids.retain(|id| !selected.contains(id));
+        selected.extend(ids);
     }
     select(nesso, selected);
 }

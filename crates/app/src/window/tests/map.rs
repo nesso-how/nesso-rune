@@ -248,7 +248,7 @@ fn scale(window: &Window) -> f32 {
 }
 
 #[test]
-fn a_click_selects_a_relation_but_not_what_several_share() {
+fn a_click_selects_a_relation_or_all_those_of_a_shared_segment() {
     let mut window = Window::scene("map");
     // On the lines, because the type of the selected one can cover the other's.
     for relation in [
@@ -260,7 +260,10 @@ fn a_click_selects_a_relation_but_not_what_several_share() {
         assert_eq!(window.relation(), relation);
     }
     window.click_on("label", "includes");
-    assert_eq!(window.relation()[1], "limits");
+    assert_eq!(window.ui.state.details.count(), "3 relations");
+    // On the line, before its label.
+    window.click_at(window.beside("Attention", -56.0, 0.0));
+    assert_eq!(window.ui.state.details.count(), "2 relations");
     // Its branch, just after the box.
     let (x, y) = window.place("Exercise");
     window.click_at((x + 54.0 * scale(&window), y));
@@ -348,7 +351,7 @@ impl Window {
     }
 
     /// So far from the middle of a concept, in points of the plane.
-    fn beside(&self, name: &str, right: f32, down: f32) -> (f32, f32) {
+    pub fn beside(&self, name: &str, right: f32, down: f32) -> (f32, f32) {
         let ((x, y), scale) = (self.place(name), scale(self));
         (x + right * scale, y + down * scale)
     }
@@ -462,6 +465,53 @@ fn in_a_shared_arrow_only_the_end_of_the_branch_is_moved() {
 }
 
 #[test]
+fn a_shared_end_is_moved_for_all_in_one_step_or_for_none() {
+    let mut window = Window::scene("map-relations");
+    let before = connections::relations(&window);
+    let end = window.beside("Memory", 50.0, 0.0);
+    // To the other end of one of them, an empty spot, and where it is already.
+    for to in ["Episodic memory", "", "Memory"] {
+        let to = if to.is_empty() {
+            EMPTY
+        } else {
+            window.place(to)
+        };
+        window.pull(end, to);
+        assert_eq!(connections::relations(&window), before);
+        assert_eq!(window.ui.state.refused, None);
+    }
+    let load = window.place("Cognitive load");
+    window.hold_at(end, (load.0 - end.0, load.1 - end.1));
+    window.press(Key::Escape);
+    window.release(load);
+    assert_eq!(connections::relations(&window), before);
+
+    // One of the three is already there.
+    let ends = ["Attention", "Episodic memory"].map(|name| window.concept(name));
+    let twin = json!({ "source": ends[0], "target": ends[1], "type": "includes" });
+    window.run("relation.create", twin);
+    window.pull(end, window.place("Attention"));
+    assert_eq!(window.ui.state.refused, None);
+    undo(&mut window);
+    assert_eq!(connections::relations(&window), before);
+
+    window.pull(end, load);
+    let moved = |it: &String| it.replace("Memory > includes", "Cognitive load > includes");
+    let mut after: Vec<_> = before.iter().map(moved).collect();
+    after.sort();
+    assert_eq!(connections::relations(&window), after);
+    undo(&mut window);
+    assert_eq!(connections::relations(&window), before);
+
+    // Those that reach a concept.
+    window.click_on("label", "improves");
+    window.pull(window.beside("Attention", -50.0, 0.0), load);
+    let moved = |it: &String| it.replace("improves > Attention", "improves > Cognitive load");
+    let after: Vec<_> = before.iter().map(moved).collect();
+    assert_eq!(connections::relations(&window), after);
+}
+
+#[test]
 fn on_a_short_relation_the_ends_can_be_grabbed_and_the_middle_cant() {
     let mut window = Window::scene("map");
     let middle = window.place("limits");
@@ -569,6 +619,10 @@ fn a_view_that_fails_leaves_the_rest_working() {
         r#"type: "rects", points: [0, 0, null, 1]"#,
         r#"type: "rects", points: {}"#,
         r#"type: "rects", points: [], color: "text", border: { color: "none" }"#,
+        r#"type: "rects", points: [], ids: [1]"#,
+        r#"type: "rects", points: [], ids: [[]]"#,
+        r#"type: "rects", points: [], ids: ["a", ["b", 1]]"#,
+        r#"type: "rects", points: [], ids: "a""#,
         // More than Rune passes, which cuts the rest.
         r#"type: "texts", points: [], color: "text", texts: Array(70_000).fill("a")"#,
     ] {
@@ -584,6 +638,26 @@ fn a_view_that_fails_leaves_the_rest_working() {
     assert!(shown(&window));
     window.click("New concept");
     assert_eq!(window.names("concept").len(), 4);
+}
+
+#[test]
+fn an_event_gets_the_id_as_the_view_gave_it() {
+    for id in [r#""a""#, r#"["a"]"#, r#"["a","b"]"#, r#""[\"a\"]""#] {
+        for event in ["onClick({ id })", "onDrag({ id })"] {
+            let mut window = with_view(&format!(
+                r#"const layer = {{ type: "rects", points: [0, 0, 900, 900], ids: [{id}] }};
+                return ui.scene({{ layers: [layer], {event} {{
+                    if (JSON.stringify(id) === JSON.stringify({id})) nesso.run("test.fail");
+                }} }});"#
+            ));
+            if event.starts_with("onClick") {
+                window.click_at(EMPTY);
+            } else {
+                window.pull(EMPTY, (EMPTY.0 + 50.0, EMPTY.1));
+            }
+            assert!(window.ui.state.refused.is_some(), "{event} {id}");
+        }
+    }
 }
 
 #[test]
