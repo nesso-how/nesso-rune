@@ -8,7 +8,7 @@ use crate::{
     remembered,
     search::{self, Search},
 };
-use nesso_core::{Author, Permissions};
+use nesso_core::{Author, Document, Permissions};
 use nesso_host::{
     Caller, Error, ErrorCode,
     storage::{Problems, Recovery, Storage, recovery, restore, start_from_empty},
@@ -38,6 +38,8 @@ pub struct Nesso {
     pub refused: Option<String>,
     /// Where to remember the window. None in a scene, which leaves no trace.
     folder: Option<PathBuf>,
+    /// The folder of a scene.
+    pub scene: Option<PathBuf>,
     /// Where the window is, or was before full screen.
     pub place: Option<WindowPlacement>,
 }
@@ -117,7 +119,15 @@ impl Nesso {
             problems: Problems::default(),
             refused: None,
             folder: None,
+            scene: None,
             place: None,
+        }
+    }
+
+    pub fn document(&self) -> Option<&Document> {
+        match &self.phase {
+            Phase::Open(storage) => Some(storage.document()),
+            _ => None,
         }
     }
 
@@ -299,16 +309,16 @@ pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, _: &mut Tx) -> bool {
         search::open(nesso);
         return true;
     }
-    let ours = key.is_command('z');
-    if ours {
+    if key.is_command('z') {
         let command = if key.mods.shift {
             "history.redo"
         } else {
             "history.undo"
         };
         nesso.run(command, json!({}));
+        return true;
     }
-    ours || details::on_key(nesso, &key.key)
+    details::on_key(nesso, &key.key)
 }
 
 pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {

@@ -1,6 +1,6 @@
 use super::*;
+use crate::commands::tests::person;
 use crate::storage::tests::{Folder, content, id};
-use nesso_core::Permissions;
 use std::sync::Arc;
 
 /// Counts how many times a concept was studied. It can read concepts and write projects.
@@ -42,14 +42,6 @@ struct Nesso {
     storage: Storage,
     plugins: Plugins,
     folder: Folder,
-}
-
-fn person() -> Caller {
-    Caller {
-        author: Author::Person,
-        permissions: Permissions::All,
-        visit: None,
-    }
 }
 
 fn package(nesso: &Json) -> String {
@@ -342,8 +334,7 @@ fn a_plugin_has_only_its_permissions() {
     let mut nesso = Nesso::with("return 1");
     let agent = Caller {
         author: Author::Agent("helper".into()),
-        permissions: Permissions::All,
-        visit: None,
+        ..person()
     };
     let result = nesso
         .plugins

@@ -56,9 +56,7 @@ pub fn view(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
         .min_h(0.0)
         .padding(20.0)
         .gap(24.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
+        .scroll(ScrollSpec::default())
         .child(name(g, theme))
         .child(kind(g, theme, overlays))
         .child(projects(g, theme));

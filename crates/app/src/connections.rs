@@ -1,7 +1,7 @@
 //! The connections of the selected concept, and the details of a relation.
 
 use crate::{
-    details::{go, list},
+    details::{list, select},
     explorer::name,
     window::Nesso,
 };
@@ -125,7 +125,7 @@ fn connection_row(theme: &'static Theme, connection: &Connection) -> El {
     }
     let id = connection.other.id.to_string();
     row.on_press(move |nesso: &mut Nesso| {
-        go(nesso, nesso.explorer.open.clone(), Some(id.clone()));
+        select(nesso, Some(id.clone()));
     })
     .build(theme)
 }
@@ -179,7 +179,7 @@ pub fn relation(
                 .leading(end_name)
                 .title_with(move |_, ink| text(shown).font(theme.ty.ui_medium).color(ink).wrap())
                 .on_press(move |nesso: &mut Nesso| {
-                    go(nesso, nesso.explorer.open.clone(), id.clone());
+                    select(nesso, id.clone());
                 });
             Some(row.build(theme).key(end).px(10.0))
         });

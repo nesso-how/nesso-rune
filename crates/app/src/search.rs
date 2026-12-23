@@ -2,8 +2,8 @@
 
 use crate::{
     details::{self, linked},
-    explorer::name,
-    window::{Nesso, Phase},
+    explorer::{group_name, name},
+    window::Nesso,
 };
 use nesso_core::Record;
 use nesso_host::ordered;
@@ -38,19 +38,15 @@ pub fn add_to_project(nesso: &mut Nesso) {
 
 pub fn view(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
     let Search { list, adding } = &nesso.search;
-    let (true, Phase::Open(storage)) = (list.is_open(), &nesso.phase) else {
+    let (true, Some(document)) = (list.is_open(), nesso.document()) else {
         return;
     };
-    let document = storage.document();
     let query = list.search().text.trim();
     let mut projects: Vec<_> = nesso.explorer.projects().cloned().collect();
     if *adding {
         projects.retain(|project| !nesso.details.projects.contains(project));
     }
-    let group = |project: &Record| {
-        let group = project.reference("group").and_then(|id| document.get(id));
-        group.map_or(String::new(), |group| name(group).into())
-    };
+    let group = |project: &Record| group_name(document, project).into();
     let mut groups = vec![found("Projects", &icons::WORKFLOW, query, projects, group)];
     if !adding && !query.is_empty() {
         let places = |concept: &Record| {
@@ -126,14 +122,14 @@ fn choose(nesso: &mut Nesso, id: &str, _: &mut Tx) {
         nesso.run("project.add-concept", params);
         return;
     }
-    let Phase::Open(storage) = &nesso.phase else {
+    let Some(document) = nesso.document() else {
         return;
     };
     if nesso.explorer.projects().any(|project| *project.id == *id) {
         details::go(nesso, Some(id.into()), None);
         return;
     }
-    let projects = linked(storage.document(), "concept", Some(id), "project");
+    let projects = linked(document, "concept", Some(id), "project");
     let open = nesso.explorer.open.as_deref();
     let here = projects.iter().find(|project| Some(&*project.id) == open);
     let project = here.or(projects.first());

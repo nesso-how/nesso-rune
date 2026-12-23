@@ -9,7 +9,7 @@ use rune::{PointerPress, TextEdit};
 use serde_json::{Value as Json, json};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::{
-    env, fs,
+    env, fs, mem,
     path::{Path, PathBuf},
     process,
 };
@@ -132,7 +132,7 @@ fn concept(nesso: &mut Nesso) {
     let mut concepts = nesso.details.concepts.iter();
     let curve = concepts.find(|concept| concept.text("name") == Some("Forgetting curve"));
     let curve = curve.map(|concept| concept.id.to_string());
-    details::go(nesso, nesso.explorer.open.clone(), curve);
+    details::select(nesso, curve);
 }
 
 /// Connects that concept to others, one of them outside the project. Returns the first relation,
@@ -156,7 +156,7 @@ fn connected(nesso: &mut Nesso) -> String {
 
 fn relation(nesso: &mut Nesso) {
     let relation = connected(nesso);
-    details::go(nesso, nesso.explorer.open.clone(), Some(relation));
+    details::select(nesso, Some(relation));
 }
 
 fn create(nesso: &mut Nesso, what: &str, fields: Json) -> String {
@@ -191,7 +191,7 @@ fn damaged(nesso: &mut Nesso) -> PathBuf {
 }
 
 fn close(nesso: &mut Nesso) {
-    if let Phase::Open(storage) = std::mem::replace(&mut nesso.phase, Phase::Opening) {
+    if let Phase::Open(storage) = mem::replace(&mut nesso.phase, Phase::Opening) {
         storage
             .close()
             .map_err(|(_, error)| error)
@@ -204,14 +204,33 @@ fn reload(nesso: &mut Nesso, folder: &Path) {
     nesso.phase = loaded.map_or_else(Phase::NotOpen, Phase::Open);
 }
 
+/// Deletes the folder of the scene, if this is one.
+pub fn clean_up(nesso: &mut Nesso) {
+    let Some(folder) = nesso.scene.take() else {
+        return;
+    };
+    // Closed first, or it could still be writing there.
+    if let Phase::Open(storage) = mem::replace(&mut nesso.phase, Phase::Closing) {
+        storage.close().ok();
+    }
+    fs::remove_dir_all(folder).ok();
+}
+
+/// For tests and images. A window ends without it, so it cleans up on quitting.
+impl Drop for Nesso {
+    fn drop(&mut self) {
+        clean_up(self);
+    }
+}
+
 /// Returns its folder.
 fn empty(nesso: &mut Nesso) -> PathBuf {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let next = NEXT.fetch_add(1, Ordering::Relaxed);
     let folder = env::temp_dir().join(format!("nesso-scene-{}-{next}", process::id()));
-    if folder.exists() {
-        fs::remove_dir_all(&folder).expect("the last scene's folder can be deleted");
-    }
+    // One that was killed with the same process id left its folder.
+    fs::remove_dir_all(&folder).ok();
+    nesso.scene = Some(folder.clone());
     let storage = Storage::open(&folder, || 0, |_| {}).expect("a new folder opens");
     nesso.phase = Phase::Open(Box::new(storage));
     nesso.show();

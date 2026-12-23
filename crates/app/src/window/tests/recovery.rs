@@ -1,10 +1,5 @@
 use super::*;
 
-fn open(window: &mut Window) {
-    window.wait(|nesso| matches!(nesso.phase, Phase::Open(_)));
-    window.frame();
-}
-
 fn recovery(nesso: &Nesso) -> Option<&Recovery> {
     match &nesso.phase {
         Phase::NotOpen((_, recovery)) => recovery.as_ref(),
@@ -27,13 +22,13 @@ fn a_backup_is_restored_even_after_another_one_failed() {
     let older = recovery(&window.ui.state).unwrap().backup.clone().unwrap();
     assert!(older.date < offered.date);
     window.click("Restore");
-    open(&mut window);
+    window.wait_open();
     assert!(window.names("project").is_empty());
     assert!(older.path.exists(), "the backups weren't set aside");
 
     let mut window = Window::scene("damaged");
     window.click("Restore");
-    open(&mut window);
+    window.wait_open();
     assert_eq!(window.names("project"), ["Memory"]);
 }
 
@@ -48,14 +43,14 @@ fn starting_from_empty_asks_only_if_there_is_a_backup() {
     // Now it is the button of the question.
     window.click("Start from empty");
     assert!(window.ui.state.question.is_none());
-    open(&mut window);
+    window.wait_open();
     assert!(window.names("project").is_empty());
     assert!(window.ui.state.explorer.empty);
 
     let mut window = Window::scene("damaged-without-backups");
     assert!(!shown(&window, "Restore"));
     window.click("Start from empty");
-    open(&mut window);
+    window.wait_open();
 }
 
 #[test]
