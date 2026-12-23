@@ -5,6 +5,7 @@ use crate::import::Phase as ImportPhase;
 use crate::messages::Question;
 use crate::search;
 use crate::window::{Nesso, Phase, Start, load};
+use nesso_core::Fields;
 use nesso_host::{Error, ErrorCode, import::read, ordered, storage::Storage};
 use rune::{PointerPress, TextEdit};
 use serde_json::{Value as Json, json};
@@ -30,8 +31,8 @@ pub const SCENES: &[(&str, Scene)] = &[
     }),
     ("project-empty", |n| {
         sample(n);
-        let project = n.run("project.create", json!({ "name": "Biology" }));
-        details::go(n, project.map(|project| id(&project)), None);
+        let project = create(n, "project", json!({ "name": "Biology" }));
+        details::go(n, Some(project), None);
     }),
     ("concept", concept),
     ("concept-narrow", |n| {
@@ -85,7 +86,7 @@ pub const SCENES: &[(&str, Scene)] = &[
     }),
     ("search-results", |n| {
         sample(n);
-        n.run("concept.create", json!({ "name": "Mémoire" }));
+        create(n, "concept", json!({ "name": "Mémoire" }));
         search::open(n);
         *n.search.list.search_mut() = TextEdit::new("mem");
     }),
@@ -126,8 +127,8 @@ pub const SCENES: &[(&str, Scene)] = &[
     }),
     ("concept-alone", |n| {
         sample(n);
-        let concept = n.run("concept.create", json!({ "name": "Attention" }));
-        details::go(n, None, concept.map(|concept| id(&concept)));
+        let concept = create(n, "concept", json!({ "name": "Attention" }));
+        details::go(n, None, Some(concept));
     }),
     ("menu", |n| {
         let project = sample(n);
@@ -217,8 +218,7 @@ fn map(nesso: &mut Nesso) {
     let project = create(nesso, "project", json!({ "name": "Memory" }));
     let mut concept = |name: &str, x: i32, y: i32| {
         let at = json!({ "project": project, "x": x, "y": y });
-        let concept = nesso.run("maps.create-concept", at);
-        let concept = id(&concept.expect("the sample is valid"));
+        let concept = create_with(nesso, "maps.create-concept", "concept", at);
         nesso.run("concept.update", json!({ "id": concept, "name": name }));
         concept
     };
@@ -278,7 +278,18 @@ fn graph(nesso: &mut Nesso, count: usize) {
 }
 
 fn create(nesso: &mut Nesso, what: &str, fields: Json) -> String {
-    let answer = nesso.run(&format!("{what}.create"), fields);
+    create_with(nesso, &format!("{what}.create"), what, fields)
+}
+
+/// Counts the records of that type to choose the id, so a scene looks the same every time.
+fn create_with(nesso: &mut Nesso, command: &str, what: &str, mut fields: Json) -> String {
+    let document = nesso.document().expect("the sample is open");
+    let records = document.list(what, &Fields::new());
+    let count = records.expect("the type is declared").len();
+    // The first letter keeps apart the types, which can't share an id.
+    let kind = what.as_bytes()[0];
+    fields["id"] = format!("{kind:08x}-0000-4000-8000-{count:012}").into();
+    let answer = nesso.run(command, fields);
     id(&answer.expect("the sample is valid"))
 }
 
