@@ -1,23 +1,41 @@
-//! Rectangles and texts on a plane without edges, which the person moves and zooms. The wheel and
-//! two fingers zoom around the pointer; dragging the empty space moves the plane.
+//! Rectangles, curves, and texts on a plane without edges, which the person moves and zooms. The
+//! wheel and two fingers zoom around the pointer; dragging the empty space moves the plane.
 
 use crate::Theme;
-use rune::{Align, Color, Drag, El, Live, Phase, Pixels, TextStyle, Tx, el, text};
-use rune_kit::headless::zoom_pan::{
-    CanvasBounds, ZoomPanGeom, magnify_zoom_factor, wheel_zoom_factor,
+use rune::{
+    Align, Color, Drag, El, LineCap, Live, Path, Phase, Pixels, Shape, TextStyle, Tx, canvas, el,
+    text,
+};
+use rune_kit::headless::{
+    node_graph::distance_to_path,
+    zoom_pan::{CanvasBounds, ZoomPanGeom, magnify_zoom_factor, wheel_zoom_factor},
 };
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
 };
 
-/// Things of one style, over those of the layers before.
+/// Things of one style, over those of the layers before. Those with an id react to the pointer.
 pub enum Layer {
-    /// `[x, y, width, height]`. Those with an id react to the pointer.
+    /// `[x, y, width, height]`. Without a color they aren't drawn, but still react.
     Rects {
         rects: Vec<[f32; 4]>,
-        ids: Vec<String>,
+        targets: Targets,
         radius: f32,
+        color: Option<Color>,
+        /// Its width and color, inside the rectangle.
+        border: Option<(f32, Color)>,
+    },
+    /// `[x, y]` of the start, of its control point, of that of the end, and of the end.
+    Curves {
+        curves: Vec<[f32; 8]>,
+        targets: Targets,
+        width: f32,
+        color: Color,
+    },
+    /// `[x, y]` of each corner.
+    Triangles {
+        triangles: Vec<[f32; 6]>,
         color: Color,
     },
     /// Each centered on its point, and cut at `width`.
@@ -28,6 +46,12 @@ pub enum Layer {
         width: f32,
         color: Color,
     },
+}
+
+pub struct Targets {
+    pub ids: Vec<String>,
+    /// Otherwise a drag that starts there moves the plane.
+    pub drag: bool,
 }
 
 /// What the pointer did, in points of the plane.
@@ -42,7 +66,7 @@ pub enum Action {
     Click {
         double: bool,
     },
-    /// Only of what has an id.
+    /// Only of what can be dragged.
     Drag {
         /// From where it started.
         by: [f32; 2],
@@ -67,6 +91,8 @@ pub struct Camera {
     fitting: Cell<Option<[f32; 4]>>,
     revealed: Cell<Option<[f32; 4]>>,
     gesture: RefCell<Gesture>,
+    /// What the last click was on.
+    clicked: RefCell<Option<String>>,
 }
 
 #[derive(Clone, Default)]
@@ -74,10 +100,16 @@ enum Gesture {
     #[default]
     None,
     /// It is a click until the pointer moves enough.
-    Pressed(Option<String>),
+    Pressed(Option<Target>),
     /// With the offset it started from.
     Pan([f32; 2]),
     Drag(String),
+}
+
+#[derive(Clone)]
+struct Target {
+    id: String,
+    drag: bool,
 }
 
 const MARGIN: f32 = 40.0;
@@ -95,6 +127,8 @@ const PLANE: ZoomPanGeom = ZoomPanGeom {
 const MAX_FIT: f32 = 1.2;
 /// How far the pointer can move in a click.
 const STILL: f32 = 4.0;
+/// How far from a curve a click still takes it, in points of the screen.
+const REACH: f32 = 9.0;
 /// Between the dots of the background, which are drawn at `SHARP` pixels per point.
 const GAP: u32 = 20;
 const SHARP: u32 = 4;
@@ -111,6 +145,7 @@ impl Default for Camera {
             fitting: Cell::default(),
             revealed: Cell::default(),
             gesture: RefCell::default(),
+            clicked: RefCell::default(),
         }
     }
 }
@@ -162,15 +197,21 @@ impl Camera {
         }
     }
 
-    fn drag(&self, drag: &Drag, hit: impl Fn([f32; 2]) -> Option<String>) -> Option<SceneEvent> {
+    fn drag(
+        &self,
+        drag: &Drag,
+        hit: impl Fn([f32; 2], f32) -> Option<Target>,
+    ) -> Option<SceneEvent> {
         let (scale, by) = (self.scale.get(), [drag.dx, drag.dy]);
         let at = PLANE.screen_to_world(scale, self.offset.get(), [drag.x, drag.y]);
         let mut gesture = self.gesture.borrow_mut();
         match &*gesture {
-            _ if drag.phase == Phase::Down => *gesture = Gesture::Pressed(hit(at)),
-            Gesture::Pressed(id) if by[0].hypot(by[1]) > STILL => {
-                let pan = Gesture::Pan(self.offset.get());
-                *gesture = id.clone().map_or(pan, Gesture::Drag);
+            _ if drag.phase == Phase::Down => *gesture = Gesture::Pressed(hit(at, REACH / scale)),
+            Gesture::Pressed(target) if by[0].hypot(by[1]) > STILL => {
+                *gesture = match target {
+                    Some(target) if target.drag => Gesture::Drag(target.id.clone()),
+                    _ => Gesture::Pan(self.offset.get()),
+                }
             }
             _ => {}
         }
@@ -181,8 +222,11 @@ impl Camera {
             gesture.clone()
         };
         let (id, action) = match now {
-            Gesture::Pressed(id) if up && !drag.cancelled() => {
-                let double = drag.clicks == 2;
+            Gesture::Pressed(target) if up && !drag.cancelled() => {
+                let id = target.map(|target| target.id);
+                // The first click can change what is under the pointer.
+                let same = self.clicked.replace(id.clone()) == id;
+                let double = same && drag.clicks == 2;
                 (id, Action::Click { double })
             }
             Gesture::Drag(id) => {
@@ -204,8 +248,8 @@ impl Camera {
     }
 }
 
-/// When it appears or `fit` changes, the camera shows everything; when `reveal` does, it moves to
-/// have that rectangle in view.
+/// When it appears or `fit` changes, the camera shows every rectangle with an id; when `reveal`
+/// does, it moves to have that rectangle in view.
 pub fn scene<S: 'static>(
     theme: &Theme,
     camera: &Rc<Camera>,
@@ -214,7 +258,8 @@ pub fn scene<S: 'static>(
     reveal: Option<[f32; 4]>,
     on_event: impl Fn(&mut S, SceneEvent, &mut Tx) + 'static,
 ) -> El {
-    let mut targets = Vec::new();
+    let mut boxes = Vec::new();
+    let mut lines = Vec::new();
     let mut plane = Vec::new();
     // The scene is drawn whole at every change, and its rectangles jump: so must its texts, and the
     // colors, which would fade on whatever takes the place of a shape in the order.
@@ -222,15 +267,44 @@ pub fn scene<S: 'static>(
         match layer {
             Layer::Rects {
                 rects,
-                ids,
+                targets,
                 radius,
                 color,
+                border,
             } => {
-                plane.extend(rects.iter().map(|[x, y, w, h]| {
-                    let rect = el().absolute(*x, *y).size(*w, *h);
-                    (color, rect.radius(radius).fill(color))
-                }));
-                targets.extend(rects.into_iter().zip(ids));
+                if let Some(color) = color {
+                    let (width, edge) = border.unwrap_or((0.0, color));
+                    plane.extend(rects.iter().map(|[x, y, w, h]| {
+                        let rect = el().absolute(*x, *y).size(*w, *h).radius(radius);
+                        ([color, edge], rect.fill(color).border(width, edge))
+                    }));
+                }
+                boxes.extend(rects.into_iter().zip(targets.each()));
+            }
+            Layer::Curves {
+                curves,
+                targets,
+                width,
+                color,
+            } => {
+                let drawn = |shape: Shape, by| {
+                    curves.iter().fold(shape, |shape, points| {
+                        shape.stroke_path(&curve(*points, by), width, LineCap::Round, color)
+                    })
+                };
+                plane.extend(
+                    together(curves.as_flattened(), drawn).map(|shape| ([color; 2], shape)),
+                );
+                lines.extend(curves.into_iter().zip(targets.each()));
+            }
+            Layer::Triangles { triangles, color } => {
+                let drawn = |shape: Shape, [left, top]: [f32; 2]| {
+                    let corners = triangles.as_flattened().as_chunks().0.iter();
+                    let corners = corners.map(|[x, y]| [x - left, y - top]);
+                    shape.triangles(corners.collect::<Vec<_>>(), vec![color; triangles.len()])
+                };
+                let shape = together(triangles.as_flattened(), drawn);
+                plane.extend(shape.map(|shape| ([color; 2], shape)));
             }
             Layer::Texts {
                 points,
@@ -246,12 +320,12 @@ pub fn scene<S: 'static>(
                     .truncate()
                     .font(style)
                     .color(color);
-                (color, text)
+                ([color; 2], text)
             })),
         }
     }
 
-    let all = targets.iter().map(|(rect, _)| *rect).reduce(around);
+    let all = boxes.iter().map(|(rect, _)| *rect).reduce(around);
     let all = Some(all.unwrap_or_default());
     if *camera.fitted.borrow() != fit {
         camera.fitted.replace(fit.into());
@@ -262,12 +336,20 @@ pub fn scene<S: 'static>(
     }
     camera.revealed.set(reveal);
 
-    let hit = move |[x, y]: [f32; 2]| {
+    let hit = move |[x, y]: [f32; 2], reach: f32| {
         let inside = |[left, top, w, h]: [f32; 4]| {
             (left..left + w).contains(&x) && (top..top + h).contains(&y)
         };
-        let target = targets.iter().rfind(|(rect, _)| inside(*rect));
-        target.map(|(_, id)| id.clone())
+        if let Some((_, target)) = boxes.iter().rfind(|(rect, _)| inside(*rect)) {
+            return Some(target.clone());
+        }
+        let near = lines.iter().map(|(points, target)| {
+            let away = distance_to_path([x, y], &curve(*points, [0.0; 2]));
+            (away, target)
+        });
+        let near = near.filter(|(away, _)| *away <= reach);
+        let nearest = near.min_by(|(a, _), (b, _)| a.total_cmp(b));
+        nearest.map(|(_, target)| target.clone())
     };
     let [sized, left, wheeled, pinched, dragged] = [(); 5].map(|()| camera.clone());
     el().w_full()
@@ -311,9 +393,34 @@ pub fn scene<S: 'static>(
                     plane
                         .into_iter()
                         .enumerate()
-                        .map(|(at, (color, shape))| shape.key(format!("{at} {color:?}"))),
+                        .map(|(at, (colors, shape))| shape.key(format!("{at} {colors:?}"))),
                 ),
         )
+}
+
+impl Targets {
+    fn each(self) -> impl Iterator<Item = Target> {
+        let drag = self.drag;
+        self.ids.into_iter().map(move |id| Target { id, drag })
+    }
+}
+
+/// Shapes of one style as a single element, which costs much less than one each. They are drawn
+/// from its top left corner; none if there are no points.
+fn together(points: &[f32], draw: impl FnOnce(Shape, [f32; 2]) -> Shape) -> Option<El> {
+    let points = points.as_chunks().0.iter().map(|[x, y]| [*x, *y, 0.0, 0.0]);
+    let [x, y, w, h] = points.reduce(around)?;
+    let shape = draw(Shape::new(), [x, y]);
+    // A straight line also has a size, or it would not be drawn.
+    Some(canvas(shape).absolute(x, y).size(w.max(1.0), h.max(1.0)))
+}
+
+fn curve(points: [f32; 8], [left, top]: [f32; 2]) -> Path {
+    let [x1, y1, x2, y2, x3, y3, x4, y4] = points;
+    let at = |x, y| [x - left, y - top];
+    Path::new()
+        .move_to(at(x1, y1))
+        .cubic_to(at(x2, y2), at(x3, y3), at(x4, y4))
 }
 
 /// The smallest rectangle with both.

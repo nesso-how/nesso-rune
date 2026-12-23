@@ -444,6 +444,22 @@ mod tests {
         let [after, farther] = [place(&ui, "Sleep"), place(&ui, "Memory")];
         assert!((after[0] - x).abs() < 0.5 && (after[1] - y).abs() < 0.5);
         assert!((farther[0] - x).abs() < (other[0] - x).abs() - 10.0);
+
+        // A click takes a curve from as far on the screen at any scale; a drag moves the plane.
+        for _ in 0..2 {
+            let [sleep, memory] = [place(&ui, "Sleep"), place(&ui, "Memory")];
+            let scale = (sleep[0] - memory[0]) / (290.0 - 70.0 - moved[0]);
+            let [x, y] = [243.0 - 290.0, 30.5 - 112.0].map(|by| by * scale);
+            let above = |by| [sleep[0] + x, sleep[1] + y - by];
+            drag(&mut ui, above(8.0), [0.0, 0.0]);
+            assert_eq!(ui.state.plane.selected.as_deref(), Some("Arrow"), "{scale}");
+            drag(&mut ui, above(14.0), [0.0, 0.0]);
+            assert_eq!(ui.state.plane.selected, None, "{scale}");
+            drag(&mut ui, above(0.0), [20.0, 10.0]);
+            assert_eq!(place(&ui, "Sleep"), [sleep[0] + 20.0, sleep[1] + 10.0]);
+            ui.wheel_event(WheelEvent::new(0.0, -90.0).at(sleep[0], sleep[1]));
+            frames(&mut ui);
+        }
     }
 
     #[test]
