@@ -334,3 +334,9 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 | Colors come only from the theme, and the app doesn't build its own controls | `clippy.toml` in `crates/app` forbids building colors, making a box clickable, and styling its hover and press |
 
 **Scenes and tests.** Each scene brings its own made-up document in a temporary folder, so `--scene` never opens the real one, nor touches `window.json`: `cargo run -p nesso-app -- --scene explorer`. The tests press keys and click in the same scenes, without a window.
+
+**Measuring.** For agents, before and after touching these parts: how long it takes to open a made-up document of 2,000 concepts, write a letter in a note and in the search, and import a backup. Letters are timed until the window has drawn them, except for the work of the graphics card. It isn't a check, because times change from one computer to another. It is a test that runs only when asked, so it uses the window of the tests and is never part of the app:
+
+```sh
+cargo test --release -p nesso-app measure -- --ignored --nocapture
+```
