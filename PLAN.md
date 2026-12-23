@@ -35,9 +35,8 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 **Order**, for what is left:
 
 1. The rest of the map, a PR for each:
-   1. Clicking the shared segment of an arrow, and moving its shared end.
-   2. Colors and styles, with the section of a plugin in the right panel, also when importing.
-   3. Boxes around nearby concepts, with their button.
+   1. Colors and styles, with the section of a plugin in the right panel, also when importing.
+   2. Boxes around nearby concepts, with their button.
 2. Copy, cut, and paste.
 3. Filters and outlines on the graph.
 4. Trying by hand what is listed below, then an installed app and the trial week.
@@ -50,6 +49,7 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 - The window can't be made narrower than 780 points, or lower than 480.
 - On the map and on the graph, a click with Cmd, Ctrl, or Shift adds to the selection, and dragging with Shift draws a rectangle that follows the pointer. Ctrl+click must not open a menu instead.
 - Dragging one of several selected concepts moves them together, and Cmd+Z brings them all back.
+- A click on the shared segment of an arrow, or on its type, selects all its relations, and dragging the dot at its end moves them together. Near the other concepts the arrow can split while it is dragged, and the dot then disappears; after the release it is there only if they still share one arrow.
 
 **Done when** the maintainer has used it for a week on real projects. If the old Nesso is still the one they go back to, we find out why before going on.
 
@@ -169,8 +169,6 @@ Still to add to the one in `ARCHITECTURE.md`; until they work, declaring them is
 
 Drawing, selecting, connecting, and bending them is in `ARCHITECTURE.md`; still to build:
 
-- **A click on a shared segment** selects all its relations.
-- **The shared end of an arrow** can be dragged to another concept, which moves it for all its relations.
 - **Boxes around nearby concepts,** as today: concepts at most 28 points apart, related to the same one by the same type in the same direction, get a box around them, with one arrow for all. There is none if it would cover another concept, and a bent relation stays out. A click on the box selects its concepts. It is worked out from positions and relations, so nothing is saved.
 - Dragging stays under 16.7 ms a frame in a release build with 200 concepts and their relations.
 

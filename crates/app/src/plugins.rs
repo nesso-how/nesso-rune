@@ -9,6 +9,7 @@ use nesso_ui::components::scene::{
 use nesso_ui::theme;
 use rune::{Color, TextStyle, Tx};
 use rune_psychoscript::{Data, HostNode, NodeArgs, ScriptOptions};
+use serde_json::json;
 use std::{any::Any, rc::Rc};
 
 /// None enabled yet. All their scenes share one camera, because only one is shown at a time.
@@ -69,20 +70,24 @@ fn scene_node(camera: Rc<Camera>) -> HostNode {
              points: [x1, y1, x2, y2, x3, y3, …], color }, or { type: \"texts\", points: [x, \
              y, …], texts, width, color, size }; its points are finite numbers, and its color is \
              background, surface, text, muted, border, line, or primary, which only rects can \
-             leave out",
+             leave out; each of its ids is a text, or a list of texts for a shape that stands \
+             for several records",
         )?;
         let reveal = args.data("reveal");
         let reveal = reveal.and_then(|reveal| numbers(&reveal)?.try_into().ok());
         let (click, drag) = (args.press_later("onClick"), args.press_later("onDrag"));
         let on_event = move |nesso: &mut Nesso, event: SceneEvent, tx: &mut Tx| {
             let number = |n: f32| Data::Number(n.into());
-            let id = event.id.clone().map_or(Data::Nil, Data::String);
+            let id = event.id.as_deref().map_or(Data::Nil, given_id);
             let [x, y] = event.at.map(number);
-            let mut fields = vec![("id", id), ("x", x), ("y", y)];
+            let mut fields = vec![("id", id.clone()), ("x", x), ("y", y)];
             let handler = match event.action {
                 // Every scene selects several in the same way.
-                Action::Toggle => return details::toggle(nesso, event.id),
-                Action::Enclose(ids) => return details::select_with_relations(nesso, ids),
+                Action::Toggle => return details::toggle(nesso, texts(&id)),
+                Action::Enclose(ids) => {
+                    let ids = ids.iter().flat_map(|id| texts(&given_id(id)));
+                    return details::select_with_relations(nesso, ids.collect());
+                }
                 Action::Click { double } => {
                     fields.push(("double", Data::Bool(double)));
                     &click
@@ -111,7 +116,6 @@ fn scene_node(camera: Rc<Camera>) -> HostNode {
 
 fn layer(args: &NodeArgs, layer: &Data) -> Option<Layer> {
     let number = |name, or| layer.get(name).as_f64().unwrap_or(or) as f32;
-    let text = |data: &Data| data.as_str().map(str::to_owned);
     // The host's `entry.js` makes them bytes.
     let Data::Bytes(points) = layer.get("points") else {
         return None;
@@ -125,7 +129,10 @@ fn layer(args: &NodeArgs, layer: &Data) -> Option<Layer> {
         name => Some(args.palette(name.as_str()?)?),
     };
     let targets = Targets {
-        ids: list(layer.get("ids"), text).unwrap_or_default(),
+        ids: match layer.get("ids") {
+            Data::Nil => Vec::new(),
+            ids => list(ids, scene_id)?,
+        },
         drag: layer.get("drag").as_bool() != Some(false),
     };
     Some(match kind {
@@ -163,6 +170,32 @@ fn layer(args: &NodeArgs, layer: &Data) -> Option<Layer> {
         },
         _ => return None,
     })
+}
+
+/// An id as a plugin gives it, a text or a list of texts, for the scene, which knows only texts: it
+/// becomes JSON, so that [`given_id`] can tell them apart.
+fn scene_id(id: &Data) -> Option<String> {
+    let id = match id {
+        Data::List(ids) if !ids.is_empty() => json!(list(id, text)?),
+        id => json!(text(id)?),
+    };
+    Some(id.to_string())
+}
+
+fn given_id(id: &str) -> Data {
+    match serde_json::from_str::<Vec<String>>(id) {
+        Ok(ids) => Data::List(ids.into_iter().map(Data::String).collect()),
+        Err(_) => Data::String(serde_json::from_str(id).expect("the JSON of a text")),
+    }
+}
+
+/// Those of an id, or none.
+fn texts(id: &Data) -> Vec<String> {
+    list(id, text).unwrap_or_else(|| text(id).into_iter().collect())
+}
+
+fn text(data: &Data) -> Option<String> {
+    data.as_str().map(str::to_owned)
 }
 
 fn numbers(data: &Data) -> Option<Vec<f32>> {

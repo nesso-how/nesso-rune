@@ -13,7 +13,7 @@ impl Window {
         self.ui.physical_input(PhysicalInput::Modifiers(mods));
     }
 
-    fn shift_click(&mut self, name: &str) {
+    pub fn shift_click(&mut self, name: &str) {
         self.shift(true);
         self.click_on("label", name);
         self.shift(false);
@@ -44,7 +44,8 @@ fn a_click_with_a_modifier_adds_or_takes_away() {
         ("Attention", "2 concepts"),
         ("strengthens", "2 concepts and 1 relation"),
         ("Memory", "1 concept and 1 relation"),
-        // It is of several relations.
+        // It is of three relations: all are added, until all are there.
+        ("includes", "1 concept and 4 relations"),
         ("includes", "1 concept and 1 relation"),
         ("Attention", "1 relation"),
         ("strengthens", ""),
@@ -71,6 +72,17 @@ fn a_click_with_a_modifier_adds_or_takes_away() {
     window.shift_click("Attention");
     window.press(Key::Escape);
     assert!(window.ui.state.details.selected.is_empty());
+}
+
+#[test]
+fn a_shared_segment_adds_the_relations_that_are_missing() {
+    let mut window = Window::scene("map");
+    window.click_at(window.beside("Working memory", -72.0, 0.0));
+    assert_eq!(window.counted(), "1 relation");
+    window.shift_click("includes");
+    assert_eq!(window.counted(), "3 relations");
+    window.shift_click("includes");
+    assert_eq!(window.counted(), "");
 }
 
 #[test]

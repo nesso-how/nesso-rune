@@ -9,12 +9,11 @@ const FONT = { size: 14 };
 const LABEL = { size: 11 };
 const LABEL_WIDTH = 160;
 // What isn't a record but reacts to the pointer: the dots of the only record selected, which bend a
-// relation, move its ends, or connect a concept, and a segment that several relations share.
+// relation, move its ends, or connect a concept.
 const BEND = "bend";
 const SOURCE = "source";
 const TARGET = "target";
 const CONNECT = "connect";
-const SHARED = "shared";
 // How far from its center a dot can be grabbed.
 const REACH = 12;
 
@@ -154,12 +153,12 @@ function draw({ id, name, x, y, w }, selected) {
   ];
 }
 
-function drawLines(lines, selected) {
+function drawLines(lines, selected, only) {
   const color = selected ? "primary" : "line";
-  const targets = (lines) => ({ ids: lines.map((line) => line.id ?? SHARED), drag: false });
+  const targets = (lines) => ({ ids: lines.map((line) => line.ids), drag: false });
   const labeled = lines.filter((line) => line.label);
-  // Over the dot that bends it.
-  const up = selected ? 18 : 0;
+  // Over the dot that bends it, which is there only with one selected.
+  const up = only ? 18 : 0;
   return [
     {
       type: "curves",
@@ -232,24 +231,28 @@ function connectHint(nodes, relations) {
   return [hint("Select a concept and drag its dot to another", (left + right) / 2, bottom + 24)];
 }
 
-// What the drag of a dot does to a relation, new or selected: the end it moves, the concept it is
-// over, the one that end can go to, and the relation that is already there.
+// What the drag of a dot does to the relations it holds, a new one or those selected: the end it
+// moves, the concept it is over, the one they can all go to, and one that is already there.
 function pull({ nodes, relations }, selected, { id, x, y }) {
-  const from = id === CONNECT && nodes.find((n) => n.id === selected);
-  const moves = (id === SOURCE || id === TARGET) && relations.find((r) => r.id === selected);
-  const relation = from ? { id, a: from } : moves;
-  if (!relation) return;
+  const isSelected = ({ id }) => selected.has(id);
+  let held = [];
+  if (id === CONNECT) held = nodes.filter(isSelected).map((a) => ({ id, a }));
+  if (id === SOURCE || id === TARGET) held = relations.filter(isSelected);
+  // The selection can change in the meantime.
+  if (!held.length || held.length !== selected.size) return;
   const [end, other] = id === SOURCE ? ["a", "b"] : ["b", "a"];
-  const fixed = relation[other];
+  const fixed = held.map((r) => r[other]);
   const isOver = (n, by = 0) =>
     x > n.x - by && x < n.x + n.w + by && y > n.y - by && y < n.y + HEIGHT + by;
-  let over = isOver(fixed) ? fixed : nodes.findLast((n) => isOver(n));
-  // A drag that barely leaves the dot does nothing.
-  if (!over && isOver(fixed, REACH)) over = fixed;
-  const same = (r) => r[end] === over && r[other] === fixed && r.type === relation.type;
-  const there = relations.find(same);
-  const to = over === fixed || (moves && there) ? undefined : over;
-  return { relation, end, over, to, there };
+  const over =
+    fixed.find((n) => isOver(n)) ??
+    nodes.findLast((n) => isOver(n)) ??
+    // A drag that barely leaves the dot does nothing.
+    fixed.find((n) => isOver(n, REACH));
+  const same = (r) => held.some((h) => r[other] === h[other] && r.type === h.type);
+  const there = relations.find((r) => r[end] === over && same(r));
+  const to = fixed.includes(over) || (id !== CONNECT && there) ? undefined : over;
+  return { held, end, over, to, there };
 }
 
 // With a relation from a concept, if there is one.
@@ -273,24 +276,26 @@ const views = {
       n.x += drag.dx;
       n.y += drag.dy;
     }
-    const pulled = drag && pull({ nodes, relations }, only, drag);
+    const pulled = drag && pull({ nodes, relations }, ids, drag);
     if (pulled) {
-      const { relation, end, to } = pulled;
-      relation[end] = to ?? { x: drag.x, y: drag.y, w: 1, h: 1 };
-      relation.bend = 0;
-      // Of its own, so it shares no segment.
-      relation.type = drag.id;
-      if (drag.id === CONNECT) relations.push(relation);
+      const { held, end, to } = pulled;
+      const at = to ?? { x: drag.x, y: drag.y, w: 1, h: 1 };
+      // With a type of their own, they share no segment with the others.
+      for (const relation of held) Object.assign(relation, { [end]: at, bend: 0, type: drag.id });
+      if (drag.id === CONNECT) relations.push(...held);
     }
     // Over the others.
     const over = (n) => (moved.has(n) ? 2 : isSelected(n) ? 1 : 0);
     nodes.sort((a, b) => over(a) - over(b));
     const lines = route(relations);
-    const selected = lines.filter(isSelected);
-    const dots = selected.filter((line) => line.id === only).flatMap(drawDots);
+    const isWhole = (line) => line.ids.every((id) => isSelected({ id }));
+    const selected = lines.filter(isWhole);
+    // Those of the only relation selected, or of the segment that all those selected share.
+    const isHeld = (line) => line.ids.length === ids.size && line.ids.every((id) => ids.has(id));
+    const dots = lines.filter(isHeld).flatMap(drawDots);
     const layers = [
-      ...drawLines(lines.filter((line) => !isSelected(line)), false),
-      ...drawLines(selected, true),
+      ...drawLines(lines.filter((line) => !isWhole(line)), false),
+      ...drawLines(selected, true, only),
       // While one is dragged it passes under the concepts, as its line.
       ...(pulled ? dots : []),
       ...nodes.flatMap((n) => draw(n, isSelected(n) || n === pulled?.to)),
@@ -307,8 +312,8 @@ const views = {
           if (double) nesso.run("maps.bend", { project, relation: only, bend: 0 });
           return;
         }
-        if ([SOURCE, TARGET, CONNECT, SHARED].includes(id)) return;
-        if (id || !double) return nesso.select(id ? [id] : []);
+        if ([SOURCE, TARGET, CONNECT].includes(id)) return;
+        if (id || !double) return nesso.select(id ? [id].flat() : []);
         create(project, x, y);
       },
       onDrag({ phase, ...event }) {
@@ -325,19 +330,20 @@ const views = {
         for (const { membership, x, y } of dragged(nodes, ids, id)) {
           nesso.run("maps.move", { membership, x: x + dx, y: y + dy });
         }
-        const pulled = pull({ nodes, relations }, only, event);
+        const pulled = pull({ nodes, relations }, ids, event);
         if (!pulled) return;
-        const { relation, over, to, there } = pulled;
+        const { held, over, to, there } = pulled;
         if (id !== CONNECT) {
-          if (to) nesso.run("maps.move-end", { relation: relation.id, [id]: to.id });
+          if (!to) return;
+          for (const { id: relation } of held) nesso.run("maps.move-end", { relation, [id]: to.id });
         } else if (there) {
           nesso.select([there.id]);
         } else if (to) {
           const created = crypto.randomUUID();
-          nesso.run("maps.connect", { id: created, source: relation.a.id, target: to.id });
+          nesso.run("maps.connect", { id: created, source: held[0].a.id, target: to.id });
           nesso.select([created]);
         } else if (!over) {
-          create(project, x, y, relation.a.id);
+          create(project, x, y, held[0].a.id);
         }
       },
     });

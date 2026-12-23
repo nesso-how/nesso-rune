@@ -120,9 +120,9 @@ function spread(ends) {
 }
 
 // The lines of `{ id, a, b, type, label, bend }`, where a and b are boxes and a label is
-// `{ text, w }`. A line is `{ id, points, tip, label, middle, bends }`: with a tip it ends with an
-// arrowhead, and a label is in the middle. A segment that several relations share has no id, and
-// those in it can't be bent.
+// `{ text, w }`. A line is `{ ids, points, tip, label, middle, bends }`: with a tip it ends with an
+// arrowhead, and a label is in the middle. A segment that several relations share has the ids of
+// them all, and those in it can't be bent.
 function route(relations) {
   const ends = [];
   const end = (id, box, side, to) => {
@@ -166,21 +166,22 @@ function route(relations) {
       for (const i of [2, 3, 4, 5]) points[i] += ((wanted[i % 2] - at[i % 2]) * 4) / 3;
       at = wanted;
     }
-    return { id, points, tip: true, label, middle: at, bends: true };
+    return { ids: [id], points, tip: true, label, middle: at, bends: true };
   });
   for (const { side, length, label, reaches, root, leaves } of shared) {
+    const ids = leaves.map(({ id }) => id);
     const [x, y] = root.point;
     const fork = [x + side.x * length, y + side.y * length];
     const line = (from, side1, to, side2) =>
       reaches ? curve(to, side2, from, side1) : curve(from, side1, to, side2);
     const points = line(root.point, side, fork, OPPOSITE.get(side));
-    lines.push({ points, tip: reaches, label, middle: middle(points) });
+    lines.push({ ids, points, tip: reaches, label, middle: middle(points) });
     // Otherwise the branches would leave as one line.
     const fan = Math.min(40, 120 / (leaves.length - 1));
     leaves.forEach(({ id, side: leafSide, point }, i) => {
       const points = line(fork, side, point, leafSide);
       points[(reaches ? 4 : 2) + (side.vertical ? 1 : 0)] += (i - (leaves.length - 1) / 2) * fan;
-      lines.push({ id, points, tip: !reaches });
+      lines.push({ ids: [id], points, tip: !reaches });
     });
   }
   return lines;
