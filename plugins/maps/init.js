@@ -32,6 +32,8 @@ function read(project) {
 function place(nodes) {
   const there = nodes.filter((n) => n.x !== undefined);
   if (there.length === nodes.length) return;
+  // The spots of those that left are free again.
+  for (const id of places.keys()) if (!nesso.get(id)) places.delete(id);
   const saved = there.filter((n) => n.node);
   const left = saved.length ? Math.min(...saved.map((n) => n.x)) : 0;
   const top = saved.length ? Math.max(...saved.map((n) => n.y)) + 2 * HEIGHT : 0;
@@ -108,8 +110,10 @@ const views = {
       onDrag({ phase, id, dx, dy }) {
         drag = phase === "move" ? { id, dx, dy } : undefined;
         if (phase !== "end") return;
-        const { membership, x, y } = read(project).find((n) => n.id === id);
-        nesso.run("maps.move", { membership, x: x + dx, y: y + dy });
+        const moved = read(project).find((n) => n.id === id);
+        // It can leave the project while it is dragged.
+        if (!moved) return;
+        nesso.run("maps.move", { membership: moved.membership, x: moved.x + dx, y: moved.y + dy });
       },
     });
   },

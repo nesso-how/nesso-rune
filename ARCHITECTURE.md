@@ -187,6 +187,7 @@ module.exports = {
 - **While it is drawn it can only read.** An event, such as a click, can also `run` the commands of its plugin and `select`. Those start once the event is over, because the script can't run a command while it is running: so `run` gives no answer there, and what needs the id of a new record chooses it beforehand. They are done in order until one is refused, so a selection never follows a change that wasn't made. Each command is an undo step.
 - **A `console.error` during an event counts as that event failing**, also when the plugin wrote it itself: Rune only logs the error of an event, so Nesso can't tell the two apart. Use `console.warn` for anything else.
 - **If a view or an event fails**, Nesso does nothing of what the event asked for, starts the script again, and gives the reason in place of every view of that plugin until `Plugins::retry`. It never tries again by itself, or a slow view would block the window at every change. The plugin's commands still work.
+- The rows of a `ui.virtualList` are drawn after the view has returned, when the document is no longer lent: read what they need before.
 - The storage lends the document to the script only for that call. If something held it longer, the next change would have to copy it all; it panics instead, so that a test finds it.
 - The caller of `Plugins::new` gives the colors and the elements a view can use besides Rune's.
 

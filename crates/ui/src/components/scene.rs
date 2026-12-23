@@ -126,6 +126,7 @@ impl Camera {
         };
         let geometry = ZoomPanGeom {
             viewport: size,
+            min_scale: 0.01,
             max_scale: MAX_FIT,
             ..PLANE
         };
@@ -146,8 +147,15 @@ impl Camera {
     }
 
     fn zoom(&self, at: [f32; 2], by: f32) {
+        // It would change how far a drag has gone.
+        if !matches!(*self.gesture.borrow(), Gesture::None) {
+            return;
+        }
         let scale = self.scale.get();
-        let zoomed = PLANE.zoom_about(scale, self.offset.get(), scale * by, at);
+        // To show everything the plane can be smaller than that.
+        let min_scale = PLANE.min_scale.min(scale);
+        let geometry = ZoomPanGeom { min_scale, ..PLANE };
+        let zoomed = geometry.zoom_about(scale, self.offset.get(), scale * by, at);
         if let Some((scale, offset)) = zoomed {
             self.scale.set(scale);
             self.offset.set(offset);
@@ -196,8 +204,8 @@ impl Camera {
     }
 }
 
-/// When `fit` changes, the camera shows everything; when `reveal` does, it moves to have that
-/// rectangle in view.
+/// When it appears or `fit` changes, the camera shows everything; when `reveal` does, it moves to
+/// have that rectangle in view.
 pub fn scene<S: 'static>(
     theme: &Theme,
     camera: &Rc<Camera>,
@@ -207,8 +215,9 @@ pub fn scene<S: 'static>(
     on_event: impl Fn(&mut S, SceneEvent, &mut Tx) + 'static,
 ) -> El {
     let mut targets = Vec::new();
-    let mut plane = vec![dots(theme.c.border_base)];
-    // The scene is drawn whole at every change, and its rectangles jump: so must its texts.
+    let mut plane = Vec::new();
+    // The scene is drawn whole at every change, and its rectangles jump: so must its texts, and the
+    // colors, which would fade on whatever takes the place of a shape in the order.
     for layer in layers {
         match layer {
             Layer::Rects {
@@ -219,7 +228,7 @@ pub fn scene<S: 'static>(
             } => {
                 plane.extend(rects.iter().map(|[x, y, w, h]| {
                     let rect = el().absolute(*x, *y).size(*w, *h);
-                    rect.radius(radius).fill(color)
+                    (color, rect.radius(radius).fill(color))
                 }));
                 targets.extend(rects.into_iter().zip(ids));
             }
@@ -230,21 +239,23 @@ pub fn scene<S: 'static>(
                 width,
                 color,
             } => plane.extend(points.iter().zip(texts).map(|([x, y], content)| {
-                text(content)
+                let text = text(content)
                     .absolute(x - width / 2.0, y - style.line_px() / 2.0)
                     .w(width)
                     .align(Align::Center)
                     .truncate()
                     .font(style)
-                    .color(color)
+                    .color(color);
+                (color, text)
             })),
         }
     }
 
+    let all = targets.iter().map(|(rect, _)| *rect).reduce(around);
+    let all = Some(all.unwrap_or_default());
     if *camera.fitted.borrow() != fit {
         camera.fitted.replace(fit.into());
-        let all = targets.iter().map(|(rect, _)| *rect).reduce(around);
-        camera.fitting.set(Some(all.unwrap_or_default()));
+        camera.fitting.set(all);
         camera.fit();
     } else if let Some(rect) = reveal.filter(|_| camera.revealed.get() != reveal) {
         camera.reveal(rect);
@@ -258,7 +269,7 @@ pub fn scene<S: 'static>(
         let target = targets.iter().rfind(|(rect, _)| inside(*rect));
         target.map(|(_, id)| id.clone())
     };
-    let [sized, wheeled, pinched, dragged] = [(); 4].map(|()| camera.clone());
+    let [sized, left, wheeled, pinched, dragged] = [(); 5].map(|()| camera.clone());
     el().w_full()
         .h_full()
         .clip_rounded(0.0)
@@ -266,6 +277,12 @@ pub fn scene<S: 'static>(
             sized.size.set([w, h]);
             sized.fit();
             tx.live_only();
+        })
+        .on_unmount_any(move |_| {
+            // It can come back as it was, without this function being called.
+            left.fitted.take();
+            left.fitting.set(all);
+            left.size.take();
         })
         .on_wheel_any(move |wheel, tx| {
             wheeled.zoom([wheel.x, wheel.y], wheel_zoom_factor(-wheel.dy));
@@ -289,7 +306,13 @@ pub fn scene<S: 'static>(
                 .live_scale(&camera.scale)
                 .live_offset(&camera.offset)
                 .instant_changes()
-                .children(plane),
+                .child(dots(theme.c.border_base))
+                .children(
+                    plane
+                        .into_iter()
+                        .enumerate()
+                        .map(|(at, (color, shape))| shape.key(format!("{at} {color:?}"))),
+                ),
         )
 }
 

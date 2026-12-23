@@ -124,6 +124,7 @@ Agents and sync will write operations in the same shape as `apply`.
 - View state, such as the current card of a review, stays in the plugin. For an animation the plugin uses a timer, which also causes a redraw.
 - Layout uses `@rune/ui` as it is; controls such as buttons come from Nesso's components (see "Components").
 - `ui.scene` still needs lines, for the arrows of the map.
+- The rows of a `ui.virtualList` can't read the document yet. The first plugin with a long list adds it, with the `around_read` of `rune-psychoscript`.
 - Files, images, notifications, and network are capabilities to declare, added when a plugin really uses them.
 - No API for device state, such as zoom, until a plugin needs to keep it. To revisit if it annoys, during the trial week, that a map always opens showing everything.
 - The overview graph, with every concept, is part of the app, not a plugin, for performance. It behaves as in the current Nesso: **Graph** in the Explorer opens it, a click highlights the neighbors and shows the note, and a double click opens the project that contains the concept. With nothing selected, the right panel shows a short hint. Names and notes can be edited there, but creating a concept needs an open project.

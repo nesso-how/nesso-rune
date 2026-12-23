@@ -86,6 +86,78 @@ fn escape_gives_up_a_drag() {
 }
 
 #[test]
+fn a_concept_deleted_while_it_is_dragged_leaves_the_map_working() {
+    let mut window = Window::scene("explorer");
+    window.click_on("label", "Working memory");
+    let end = window.hold("Working memory", (20.0, 90.0));
+    window.press(Key::Delete);
+    window.ui.pointer_up(end.0, end.1);
+    window.frame();
+    window.place("Forgetting curve");
+    assert_eq!((window.names("concept").len(), window.nodes()), (2, 0));
+}
+
+#[test]
+fn the_wheel_does_nothing_during_a_drag() {
+    let mut window = Window::scene("explorer");
+    let end = window.hold("Working memory", (20.0, 90.0));
+    let wheel = rune::WheelEvent::new(0.0, -40.0).at(end.0, end.1);
+    window.ui.wheel_event(wheel);
+    window.frame();
+    window.ui.pointer_up(end.0, end.1);
+    window.frame();
+    assert!(near(window.place("Working memory"), end));
+}
+
+#[test]
+fn a_map_opens_showing_everything() {
+    let mut window = Window::scene("explorer");
+    let project = window.ui.state.explorer.open.clone();
+    // Far from the others, and the camera away from them all.
+    window.update(|nesso| {
+        let document = nesso.document().unwrap();
+        let far = document.list("membership", &Fields::new()).unwrap();
+        let place = json!({ "membership": &*far[0].id, "x": 9000, "y": 9000 });
+        nesso.run("maps.move", place).unwrap();
+    });
+    window.ui.pointer_move(EMPTY.0, EMPTY.1);
+    window.ui.pointer_down(EMPTY.0, EMPTY.1);
+    window.ui.pointer_move(EMPTY.0 + 2000.0, EMPTY.1);
+    window.ui.pointer_up(EMPTY.0 + 2000.0, EMPTY.1);
+    window.update(|nesso| details::go(nesso, None, None));
+    window.update(|nesso| details::go(nesso, project, None));
+    for name in ["Forgetting curve", "Working memory", "Spaced repetition"] {
+        let (x, y) = window.place(name);
+        assert!((260.0..640.0).contains(&x) && (40.0..640.0).contains(&y));
+    }
+}
+
+#[test]
+fn a_concept_that_comes_back_is_not_put_on_another() {
+    let mut window = Window::scene("project-empty");
+    let project = window.ui.state.explorer.open.clone().unwrap();
+    let id = |n: u8| format!("00000000-0000-4000-8000-00000000000{n}");
+    let change = |window: &mut Window, command: &'static str, mut params: serde_json::Value| {
+        params["project"] = json!(project);
+        window.update(move |nesso| drop(nesso.run(command, params).unwrap()));
+    };
+    let alpha = json!({ "concept": id(1) });
+    change(
+        &mut window,
+        "concept.create",
+        json!({ "name": "Alpha", "id": id(1) }),
+    );
+    change(&mut window, "project.remove-concept", alpha.clone());
+    change(
+        &mut window,
+        "concept.create",
+        json!({ "name": "Beta", "id": id(2) }),
+    );
+    change(&mut window, "project.add-concept", alpha);
+    assert!(!near(window.place("Alpha"), window.place("Beta")));
+}
+
+#[test]
 fn a_new_concept_finds_a_free_place_and_moves_no_other() {
     let mut window = Window::scene("explorer");
     // Wherever the camera is.
