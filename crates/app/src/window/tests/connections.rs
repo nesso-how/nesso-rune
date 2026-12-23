@@ -1,20 +1,19 @@
 use super::*;
 
+/// The names of its source, its type, and its target.
+pub fn ends<'a>(document: &'a Document, relation: &Record) -> [&'a str; 3] {
+    ["source", "type", "target"].map(|end| {
+        let record = relation.reference(end).and_then(|id| document.get(id));
+        record.and_then(|it| it.text("name")).unwrap_or("-")
+    })
+}
+
 /// The relations, as "source > type > target".
 pub fn relations(window: &Window) -> Vec<String> {
     let document = window.document();
     let relations = document.list("relation", &Fields::new()).unwrap();
-    let mut relations: Vec<_> = relations
-        .iter()
-        .map(|relation| {
-            ["source", "type", "target"]
-                .map(|end| {
-                    let record = relation.reference(end).and_then(|id| document.get(id));
-                    record.and_then(|r| r.text("name")).unwrap_or("-")
-                })
-                .join(" > ")
-        })
-        .collect();
+    let relations = relations.iter().map(|it| ends(document, it).join(" > "));
+    let mut relations: Vec<_> = relations.collect();
     relations.sort();
     relations
 }
@@ -49,11 +48,9 @@ fn a_relation_is_inverted_and_deleted() {
 #[test]
 fn a_relation_cannot_become_like_another() {
     let mut window = Window::scene("relation");
-    window.update(|nesso| {
-        let [curve, spaced] = [0, 1].map(|i| nesso.details.concepts[i].id.to_string());
-        let twin = json!({ "source": spaced, "target": curve, "type": "needs" });
-        nesso.run("relation.create", twin);
-    });
+    let [curve, spaced] = [0, 1].map(|i| &*window.ui.state.details.concepts[i].id);
+    let twin = json!({ "source": spaced, "target": curve, "type": "needs" });
+    window.run("relation.create", twin);
     window.click_on("text-input", "Type");
     window.write("needs");
     window.press(Key::Enter);
@@ -118,12 +115,10 @@ fn a_relation_stays_selected_only_where_both_its_concepts_are() {
     window.click_on("list-item", METHODS);
     assert_eq!(explorer::title(&window.ui.state), METHODS);
     assert_eq!(window.ui.state.details.selected, selected);
-    let project = window.ui.state.explorer.open.clone();
-    window.update(move |nesso| {
-        let spaced = nesso.details.concepts[1].id.to_string();
-        let leaves = json!({ "project": project, "concept": spaced });
-        nesso.run("project.remove-concept", leaves);
-    });
+    let nesso = &window.ui.state;
+    let spaced = &*nesso.details.concepts[1].id;
+    let leaves = json!({ "project": nesso.explorer.open, "concept": spaced });
+    window.run("project.remove-concept", leaves);
     assert_eq!(window.ui.state.details.selected, None);
 }
 
@@ -226,8 +221,7 @@ fn only_a_concept_of_the_open_project_is_connected_and_never_to_itself() {
         assert_eq!(window.ui.state.search.list.is_open(), connects, "{scene}");
         if connects {
             window.write("forgetting curve");
-            let tree = window.ui.accessibility_json();
-            assert!(find(&tree, "Forgetting curve", &["list-box-option"]).is_none());
+            assert!(!window.shows("Forgetting curve", &["list-box-option"]));
         }
     }
 }

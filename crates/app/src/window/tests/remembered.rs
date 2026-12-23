@@ -53,10 +53,7 @@ fn the_window_reopens_as_it_was() {
     assert_eq!(window.ui.state.dark, Some(false));
 
     // As after a restore, when the project may not be there.
-    let id = project.clone();
-    window.update(move |nesso| {
-        nesso.run("project.delete", json!({ "id": id }));
-    });
+    window.run("project.delete", json!({ "id": project }));
     window.quit();
     let mut remembered = read(&folder.0);
     assert_eq!(remembered["project"], Json::Null);

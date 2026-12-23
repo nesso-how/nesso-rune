@@ -21,13 +21,6 @@ fn search(window: &mut Window, query: &str) {
     window.write(query);
 }
 
-fn selected(window: &Window) -> Option<&str> {
-    let details = &window.ui.state.details;
-    let concepts = details.concepts.iter();
-    let mut selected = concepts.filter(|c| Some(&*c.id) == details.selected.as_deref());
-    selected.next()?.text("name")
-}
-
 #[test]
 fn projects_are_listed_as_in_the_explorer_until_something_is_typed() {
     let mut window = Window::scene("explorer");
@@ -59,20 +52,18 @@ fn a_result_opens_from_the_keyboard() {
     search(&mut window, "curve");
     window.press(Key::Enter);
     assert_eq!(explorer::title(&window.ui.state), METHODS);
-    assert_eq!(selected(&window), Some("Forgetting curve"));
+    assert_eq!(window.selected(), Some("Forgetting curve"));
 
     search(&mut window, "spaced");
     window.press(Key::Enter);
     assert_eq!(explorer::title(&window.ui.state), "Memory");
-    assert_eq!(selected(&window), Some("Spaced repetition"));
+    assert_eq!(window.selected(), Some("Spaced repetition"));
 }
 
 #[test]
 fn a_concept_in_no_project_can_be_found_and_added_to_one() {
     let mut window = Window::scene("explorer");
-    window.update(|nesso| {
-        nesso.run("concept.create", json!({ "name": "Attention" }));
-    });
+    window.run("concept.create", json!({ "name": "Attention" }));
     search(&mut window, "attention");
     window.press(Key::Enter);
     assert_eq!(window.ui.state.explorer.open, None);
@@ -110,7 +101,7 @@ fn an_open_search_keeps_the_keys_from_the_document() {
     window.press(Key::Escape);
     assert!(notes(&window).iter().any(|note| note.contains("Mine")));
     assert_eq!(window.ui.state.details.concepts.len(), 3);
-    assert_eq!(selected(&window), Some("Forgetting curve"));
+    assert_eq!(window.selected(), Some("Forgetting curve"));
 }
 
 #[test]
@@ -118,10 +109,8 @@ fn without_its_project_a_concept_stays_selected_and_a_relation_does_not() {
     for (scene, stays) in [("concept", true), ("relation", false)] {
         let mut window = Window::scene(scene);
         assert_eq!(window.ui.state.details.projects.len(), 2);
-        window.update(|nesso| {
-            let open = nesso.explorer.open.clone();
-            nesso.run("project.delete", json!({ "id": open }));
-        });
+        let open = json!({ "id": window.ui.state.explorer.open });
+        window.run("project.delete", open);
         assert_eq!(window.ui.state.explorer.open, None);
         assert_eq!(window.ui.state.details.selected.is_some(), stays);
     }

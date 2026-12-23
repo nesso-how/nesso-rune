@@ -44,8 +44,8 @@ pub fn question(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
     };
     let close = |nesso: &mut Nesso| nesso.question = None;
     let mut keep_them = None;
-    let detail;
-    let (title, text, no, yes) = match question {
+    let (mut no, mut yes) = ("Cancel", "Delete");
+    let (title, text) = match question {
         Question::DeleteProject {
             name,
             only_here,
@@ -68,49 +68,37 @@ pub fn question(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
             (
                 format!("Delete “{name}”?"),
                 "Concepts that are only in this project are deleted too, with their relations. \
-                 The others stay in the graph. You can undo this.",
-                "Cancel",
-                "Delete",
+                 The others stay in the graph. You can undo this."
+                    .into(),
             )
         }
         Question::DeleteGroup { name, .. } => (
             format!("Delete the group “{name}”?"),
-            "Its projects stay, without a group. You can undo this.",
-            "Cancel",
-            "Delete",
+            "Its projects stay, without a group. You can undo this.".into(),
         ),
-        Question::DeleteConcept { name, projects, .. } => {
-            detail = format!(
+        Question::DeleteConcept { name, projects, .. } => (
+            format!("Delete “{name}”?"),
+            format!(
                 "It is in {projects} projects, and is deleted from all of them, with its \
                  relations. You can undo this."
-            );
-            (
-                format!("Delete “{name}”?"),
-                detail.as_str(),
-                "Cancel",
-                "Delete",
-            )
-        }
+            ),
+        ),
         Question::Unsaved(reason) => {
-            detail = format!("The last changes aren't saved and would be lost. {reason}.");
+            (no, yes) = ("Keep open", "Close without saving");
             (
                 "Close without saving?".into(),
-                detail.as_str(),
-                "Keep open",
-                "Close without saving",
+                format!("The last changes aren't saved and would be lost. {reason}."),
             )
         }
         Question::StartFromEmpty(date) => {
-            detail = format!(
-                "You can still restore the backup from {date}. If you start from empty, the \
-                 document and its backups are set aside in their folder, and Nesso no longer \
-                 offers to restore them."
-            );
+            yes = "Start from empty";
             (
                 "Start from empty?".into(),
-                detail.as_str(),
-                "Cancel",
-                "Start from empty",
+                format!(
+                    "You can still restore the backup from {date}. If you start from empty, the \
+                     document and its backups are set aside in their folder, and Nesso no longer \
+                     offers to restore them."
+                ),
             )
         }
     };
@@ -124,7 +112,7 @@ pub fn question(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
             .on_press(confirm)
             .build(theme),
     ];
-    confirmation("question", &title, text, keep_them, buttons)
+    confirmation("question", &title, &text, keep_them, buttons)
         .open(true)
         .focus_return(match question {
             Question::DeleteConcept { .. } => crate::details::MENU,

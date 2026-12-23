@@ -185,23 +185,16 @@ fn choose(nesso: &mut Nesso, id: &str, tx: &mut Tx) {
         import::open(nesso, tx);
         return;
     }
+    let is_project = nesso.explorer.projects().any(|project| *project.id == *id);
     match nesso.search.purpose {
-        Purpose::Open => {}
+        Purpose::Open if is_project => details::go(nesso, Some(id.into()), None),
+        Purpose::Open => open_concept(nesso, id),
         Purpose::AddToProject => {
             let params = json!({ "project": id, "concept": nesso.details.selected });
             nesso.run("project.add-concept", params);
-            return;
         }
-        Purpose::Connect => {
-            connections::connect(nesso, id.strip_prefix(NEW).ok_or(id), tx);
-            return;
-        }
+        Purpose::Connect => connections::connect(nesso, id.strip_prefix(NEW).ok_or(id), tx),
     }
-    if nesso.explorer.projects().any(|project| *project.id == *id) {
-        details::go(nesso, Some(id.into()), None);
-        return;
-    }
-    open_concept(nesso, id);
 }
 
 /// Opens it in the open project if it is there, otherwise in the first of its projects. In the

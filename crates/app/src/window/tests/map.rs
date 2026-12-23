@@ -7,8 +7,7 @@ const EMPTY: (f32, f32) = (420.0, 200.0);
 impl Window {
     /// The middle of a concept.
     pub fn place(&self, name: &str) -> (f32, f32) {
-        let tree = self.ui.accessibility_json();
-        find(&tree, name, &["label"]).unwrap_or_else(|| panic!("no {name:?}"))
+        self.find(name, &["label"])
     }
 
     /// Drags it without letting go.
@@ -16,7 +15,7 @@ impl Window {
         self.hold_at(self.place(name), by)
     }
 
-    fn hold_at(&mut self, (x, y): (f32, f32), (dx, dy): (f32, f32)) -> (f32, f32) {
+    pub fn hold_at(&mut self, (x, y): (f32, f32), (dx, dy): (f32, f32)) -> (f32, f32) {
         self.ui.pointer_move(x, y);
         self.ui.pointer_down(x, y);
         self.ui.pointer_move(x + dx, y + dy);
@@ -34,15 +33,16 @@ impl Window {
     }
 
     /// The names of the source, the type, and the target of the selected relation.
-    fn relation(&self) -> [String; 3] {
-        let get = |id: &str| self.document().get(id).unwrap();
-        let relation = get(self.ui.state.details.selected.as_ref().unwrap());
-        ["source", "type", "target"].map(|end| {
-            let name = relation
-                .reference(end)
-                .map(|id| get(id).text("name").unwrap());
-            name.unwrap_or("-").to_owned()
-        })
+    fn relation(&self) -> [&str; 3] {
+        let id = self.ui.state.details.selected.as_ref().unwrap();
+        connections::ends(self.document(), self.document().get(id).unwrap())
+    }
+
+    /// The id of a concept.
+    fn concept(&self, name: &str) -> String {
+        let concepts = nesso_host::ordered(self.document(), "concept");
+        let concept = concepts.iter().find(|it| it.text("name") == Some(name));
+        concept.unwrap().id.to_string()
     }
 
     pub fn selected(&self) -> Option<&str> {
@@ -79,8 +79,7 @@ fn a_concept_is_moved_in_one_step_that_saves_the_other_places_too() {
     let end = window.hold(names[0], (20.0, 90.0));
     assert!(near(window.place(names[0]), end));
     assert_eq!(window.nodes(), 0);
-    window.ui.pointer_up(end.0, end.1);
-    window.frame();
+    window.release(end);
     assert_eq!(window.nodes(), 3);
     let after = [end, before[1], before[2]];
     let places = |window: &Window| names.map(|name| window.place(name));
@@ -98,8 +97,7 @@ fn escape_gives_up_a_drag() {
     let end = window.hold("Working memory", (20.0, 90.0));
     window.press(Key::Escape);
     assert!(near(window.place("Working memory"), before));
-    window.ui.pointer_up(end.0, end.1);
-    window.frame();
+    window.release(end);
     assert!(near(window.place("Working memory"), before));
     assert_eq!(window.nodes(), 0);
 }
@@ -110,8 +108,7 @@ fn a_concept_deleted_while_it_is_dragged_leaves_the_map_working() {
     window.click_on("label", "Working memory");
     let end = window.hold("Working memory", (20.0, 90.0));
     window.press(Key::Delete);
-    window.ui.pointer_up(end.0, end.1);
-    window.frame();
+    window.release(end);
     window.place("Forgetting curve");
     assert_eq!((window.names("concept").len(), window.nodes()), (2, 0));
 }
@@ -123,8 +120,7 @@ fn the_wheel_does_nothing_during_a_drag() {
     let wheel = rune::WheelEvent::new(0.0, -40.0).at(end.0, end.1);
     window.ui.wheel_event(wheel);
     window.frame();
-    window.ui.pointer_up(end.0, end.1);
-    window.frame();
+    window.release(end);
     assert!(near(window.place("Working memory"), end));
 }
 
@@ -133,16 +129,10 @@ fn a_map_opens_showing_everything() {
     let mut window = Window::scene("explorer");
     let project = window.ui.state.explorer.open.clone();
     // Far from the others, and the camera away from them all.
-    window.update(|nesso| {
-        let document = nesso.document().unwrap();
-        let far = document.list("membership", &Fields::new()).unwrap();
-        let place = json!({ "membership": &*far[0].id, "x": 9000, "y": 9000 });
-        nesso.run("maps.move", place).unwrap();
-    });
-    window.ui.pointer_move(EMPTY.0, EMPTY.1);
-    window.ui.pointer_down(EMPTY.0, EMPTY.1);
-    window.ui.pointer_move(EMPTY.0 + 2000.0, EMPTY.1);
-    window.ui.pointer_up(EMPTY.0 + 2000.0, EMPTY.1);
+    let far = window.document().list("membership", &Fields::new());
+    let place = json!({ "membership": &*far.unwrap()[0].id, "x": 9000, "y": 9000 });
+    window.run("maps.move", place);
+    window.pull(EMPTY, (EMPTY.0 + 2000.0, EMPTY.1));
     window.update(|nesso| details::go(nesso, None, None));
     window.update(|nesso| details::go(nesso, project, None));
     for name in ["Forgetting curve", "Working memory", "Spaced repetition"] {
@@ -156,23 +146,12 @@ fn a_concept_that_comes_back_is_not_put_on_another() {
     let mut window = Window::scene("project-empty");
     let project = window.ui.state.explorer.open.clone().unwrap();
     let id = |n: u8| format!("00000000-0000-4000-8000-00000000000{n}");
-    let change = |window: &mut Window, command: &'static str, mut params: serde_json::Value| {
-        params["project"] = json!(project);
-        window.update(move |nesso| drop(nesso.run(command, params).unwrap()));
-    };
-    let alpha = json!({ "concept": id(1) });
-    change(
-        &mut window,
-        "concept.create",
-        json!({ "name": "Alpha", "id": id(1) }),
-    );
-    change(&mut window, "project.remove-concept", alpha.clone());
-    change(
-        &mut window,
-        "concept.create",
-        json!({ "name": "Beta", "id": id(2) }),
-    );
-    change(&mut window, "project.add-concept", alpha);
+    let new = |name, n| json!({ "name": name, "id": id(n), "project": project });
+    let alpha = json!({ "concept": id(1), "project": project });
+    window.run("concept.create", new("Alpha", 1));
+    window.run("project.remove-concept", alpha.clone());
+    window.run("concept.create", new("Beta", 2));
+    window.run("project.add-concept", alpha);
     assert!(!near(window.place("Alpha"), window.place("Beta")));
 }
 
@@ -205,13 +184,9 @@ fn a_new_concept_finds_a_free_place_and_moves_no_other() {
 #[test]
 fn a_double_click_creates_a_concept_there_in_one_step() {
     let mut window = Window::scene("project-empty");
-    let (x, y) = EMPTY;
-    window.ui.pointer_move(x, y);
     for _ in 0..2 {
-        window.ui.pointer_down(x, y);
-        window.ui.pointer_up(x, y);
+        window.click_at(EMPTY);
     }
-    window.frame();
     assert!(near(window.place("Untitled"), EMPTY));
     window.write("Cell");
     window.press(Key::Enter);
@@ -268,15 +243,12 @@ fn a_relation_is_bent_in_one_step_and_a_double_click_straightens_it() {
     window.hold_at(dot, (0.0, 80.0));
     assert!(near(window.place("limits"), (bent.0, bent.1 - up)));
     window.press(Key::Escape);
-    window.ui.pointer_up(bent.0, bent.1);
-    window.frame();
+    window.release(bent);
     assert!(near(window.place("limits"), (dot.0, dot.1 - up)));
     assert_eq!(window.count("maps.curve"), 1);
 
     let bend = |window: &mut Window| {
-        window.hold_at(dot, (0.0, 80.0));
-        window.ui.pointer_up(bent.0, bent.1);
-        window.frame();
+        window.pull(dot, bent);
         assert!(near(window.place("limits"), (bent.0, bent.1 - up)));
         assert_eq!(window.count("maps.curve"), 2);
     };
@@ -307,26 +279,19 @@ fn a_bend_survives_inverting_a_relation_but_not_moving_it() {
     let record = window.document().get(&relation).unwrap();
     let [source, target] =
         ["source", "target"].map(|end| record.reference(end).unwrap().to_string());
-    let concepts = nesso_host::ordered(window.document(), "concept");
-    let other = concepts
-        .iter()
-        .find(|c| c.text("name") == Some("Attention"));
-    let other = other.unwrap().id.to_string();
-    let change = |window: &mut Window, command: &'static str, params| {
-        window.update(move |nesso| drop(nesso.run(command, params).unwrap()));
-    };
+    let other = window.concept("Attention");
 
     let bent = window.place("strengthens");
     let ends = json!({ "id": &*relation, "source": target, "target": source });
-    change(&mut window, "relation.update", ends);
+    window.run("relation.update", ends);
     assert!(near(window.place("strengthens"), bent));
 
     let ends = json!({ "id": &*relation, "source": other, "target": source });
-    change(&mut window, "relation.update", ends);
+    window.run("relation.update", ends);
     assert_eq!(window.count("maps.curve"), 1);
     let moved = window.place("strengthens");
     let straight = json!({ "project": &*project, "relation": &*relation, "bend": 0 });
-    change(&mut window, "maps.bend", straight);
+    window.run("maps.bend", straight);
     assert_eq!(window.count("maps.curve"), 0);
     assert!(near(window.place("strengthens"), moved));
 }
@@ -343,10 +308,9 @@ impl Window {
         (x + right * scale, y + down * scale)
     }
 
-    fn pull(&mut self, from: (f32, f32), to: (f32, f32)) {
+    pub fn pull(&mut self, from: (f32, f32), to: (f32, f32)) {
         self.hold_at(from, (to.0 - from.0, to.1 - from.1));
-        self.ui.pointer_up(to.0, to.1);
-        self.frame();
+        self.release(to);
     }
 }
 
@@ -376,8 +340,7 @@ fn a_concept_is_connected_by_dragging_its_dot_to_another() {
     window.pull(dot, window.beside("Exercise", 60.0, -30.0));
     window.hold_at(dot, (memory.0 - dot.0, memory.1 - dot.1));
     window.press(Key::Escape);
-    window.ui.pointer_up(memory.0, memory.1);
-    window.frame();
+    window.release(memory);
     assert_eq!(window.count("relation"), before);
     assert_eq!(window.names("concept").len(), 8);
     assert_eq!(window.ui.state.refused, None);
@@ -446,7 +409,7 @@ fn in_a_shared_arrow_only_the_end_of_the_branch_is_moved() {
     window.pull(fork, window.place("Memory"));
     assert_eq!(window.relation(), before);
     window.click_at(window.beside("Working memory", -72.0, 0.0));
-    let includes = window.relation();
+    let includes = window.relation().map(str::to_owned);
     assert_eq!(includes[1], "includes");
     let fork = window.beside("Memory", 130.0, 0.0);
     window.pull(fork, window.place("Attention"));
@@ -479,21 +442,12 @@ fn on_a_short_relation_the_ends_can_be_grabbed_and_the_middle_cant() {
 fn a_concept_that_joins_goes_near_one_it_is_related_to() {
     let mut window = Window::scene("map");
     let project = window.ui.state.explorer.open.clone().unwrap();
-    let concepts = nesso_host::ordered(window.document(), "concept");
-    let load = concepts
-        .iter()
-        .find(|c| c.text("name") == Some("Cognitive load"));
-    let load = load.unwrap().id.to_string();
+    let load = window.concept("Cognitive load");
     let id = "00000000-0000-4000-8000-000000000001";
-    window.update(move |nesso| {
-        let mut run = |command, params| drop(nesso.run(command, params).unwrap());
-        run("concept.create", json!({ "name": "Stress", "id": id }));
-        run("relation.create", json!({ "source": id, "target": load }));
-        run(
-            "project.add-concept",
-            json!({ "project": project, "concept": id }),
-        );
-    });
+    window.run("concept.create", json!({ "name": "Stress", "id": id }));
+    window.run("relation.create", json!({ "source": id, "target": load }));
+    let joins = json!({ "project": project, "concept": id });
+    window.run("project.add-concept", joins);
     // On its right, while the grid is under all the others.
     let (stress, load) = (window.place("Stress"), window.place("Cognitive load"));
     let right = (stress.0 - load.0) / scale(&window);
@@ -562,7 +516,7 @@ fn with_view(code: &str) -> Window {
 
 #[test]
 fn a_view_that_fails_leaves_the_rest_working() {
-    let shown = |window: &Window| middle(&window.ui.accessibility_json(), "Try again").is_some();
+    let shown = |window: &Window| window.shows("Try again", BUTTONS);
     let scene =
         |layer: &str| with_view(&format!("return ui.scene({{ layers: [{{ {layer} }}] }});"));
     for wrong in [

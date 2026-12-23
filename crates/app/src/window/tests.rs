@@ -1,6 +1,6 @@
 use super::*;
 use crate::{app, scenes::SCENES};
-use nesso_core::{Document, Fields};
+use nesso_core::{Document, Fields, Record};
 use rune::{Env, Key, Mods, Runtime};
 use std::{
     fs,
@@ -46,6 +46,10 @@ impl Window {
         let handle = self.ui.state.handle.clone();
         handle.update(|nesso, _| change(nesso));
         self.frame();
+    }
+
+    fn run(&mut self, command: &'static str, params: Json) {
+        self.update(move |nesso| drop(nesso.run(command, params).unwrap()));
     }
 
     /// A tree draws its rows only after it knows its height, hence more than one.
@@ -100,44 +104,50 @@ impl Window {
         }
     }
 
-    fn click(&mut self, text: &str) {
+    /// Where something with this name and one of these roles is.
+    fn find(&self, name: &str, roles: &[&str]) -> (f32, f32) {
         let tree = self.ui.accessibility_json();
-        let at = middle(&tree, text).unwrap_or_else(|| panic!("no {text:?} in {tree:#}"));
-        self.click_at(at);
+        find(&tree, name, roles).unwrap_or_else(|| panic!("no {name:?} in {tree:#}"))
+    }
+
+    fn shows(&self, name: &str, roles: &[&str]) -> bool {
+        find(&self.ui.accessibility_json(), name, roles).is_some()
+    }
+
+    fn click(&mut self, name: &str) {
+        self.click_at(self.find(name, BUTTONS));
     }
 
     fn click_at(&mut self, (x, y): (f32, f32)) {
         self.ui.pointer_move(x, y);
         self.ui.pointer_down(x, y);
+        self.release((x, y));
+    }
+
+    fn release(&mut self, (x, y): (f32, f32)) {
         self.ui.pointer_up(x, y);
         self.frame();
     }
 
     /// The Explorer has buttons and rows with the same names.
     fn click_in_menu(&mut self, item: &str) {
-        let tree = self.ui.accessibility_json();
-        self.click_at(find(&tree, item, &["menu-item", "menu-item-radio"]).unwrap());
+        self.click_at(self.find(item, &["menu-item", "menu-item-radio"]));
     }
 
     /// For names that something of another role has too.
     fn click_on(&mut self, role: &str, name: &str) {
-        let tree = self.ui.accessibility_json();
-        self.click_at(find(&tree, name, &[role]).unwrap_or_else(|| panic!("no {name:?}")));
+        self.click_at(self.find(name, &[role]));
     }
 
     /// Picks up a row and holds it over another, `part` of the way down.
     fn drag(&mut self, row: &str, over: &str, part: f32) -> (f32, f32) {
-        let find = |window: &Self, row: &str| {
-            let tree = window.ui.accessibility_json();
-            middle(&tree, row).unwrap_or_else(|| panic!("no {row:?}"))
-        };
-        let (x, y) = find(self, row);
+        let (x, y) = self.find(row, BUTTONS);
         self.ui.pointer_move(x, y);
         self.ui.pointer_down(x, y);
         self.ui.pointer_move(x, y + 12.0);
         self.frame();
         // Found only now: a title can appear when the drag starts.
-        let (x, y) = find(self, over);
+        let (x, y) = self.find(over, BUTTONS);
         let y = y + (part - 0.5) * 36.0;
         self.ui.pointer_move(x, y);
         self.frame();
@@ -145,9 +155,8 @@ impl Window {
     }
 
     fn drop(&mut self, row: &str, over: &str, part: f32) {
-        let (x, y) = self.drag(row, over, part);
-        self.ui.pointer_up(x, y);
-        self.frame();
+        let at = self.drag(row, over, part);
+        self.release(at);
     }
 
     fn document(&self) -> &Document {
@@ -157,7 +166,7 @@ impl Window {
     /// The groups in order, each with its projects, and then the projects without one.
     fn order(&self) -> String {
         let document = self.document();
-        let name = |record: &nesso_core::Record| {
+        let name = |record: &Record| {
             let name = record.text("name").unwrap().chars();
             name.take(7).collect::<String>()
         };
@@ -179,11 +188,10 @@ impl Window {
     }
 }
 
-/// The middle of the button or row with this name.
-fn middle(node: &rune::rune_json::Value, name: &str) -> Option<(f32, f32)> {
-    find(node, name, &["button", "tree-item", "check-box"])
-}
+/// The roles of buttons and rows.
+const BUTTONS: &[&str] = &["button", "tree-item", "check-box"];
 
+/// The middle of the first with this name and one of these roles.
 fn find(node: &rune::rune_json::Value, name: &str, roles: &[&str]) -> Option<(f32, f32)> {
     let role = node["role"].as_str().unwrap_or_default();
     if node["name"] == name && roles.contains(&role) {
@@ -258,6 +266,7 @@ fn a_name_scrolled_out_of_view_is_kept_too() {
             w.press(Key::Tab);
         }),
     ];
+    let is_there = |window: &Window| window.names("project").contains(&"Biology".into());
     for (what, next) in nexts {
         let mut window = Window::scene("explorer");
         window.update(|nesso| {
@@ -270,30 +279,20 @@ fn a_name_scrolled_out_of_view_is_kept_too() {
         window.ui.wheel_xy(100.0, 400.0, 0.0, 5000.0);
         window.frame();
         next(&mut window);
-        assert!(
-            window.names("project").contains(&"Biology".into()),
-            "{what}"
-        );
+        assert!(is_there(&window), "{what}");
         if what != "a drag" {
             undo(&mut window);
-            assert!(
-                window.names("project").contains(&"Biology".into()),
-                "{what}"
-            );
+            assert!(is_there(&window), "{what}");
         }
         undo(&mut window);
-        assert!(
-            !window.names("project").contains(&"Biology".into()),
-            "{what}"
-        );
+        assert!(!is_there(&window), "{what}");
     }
 }
 
 #[test]
 fn a_menu_opens_from_the_keyboard_at_its_button() {
     let mut window = Window::scene("concept");
-    let tree = window.ui.accessibility_json();
-    let (x, y) = middle(&tree, "More").unwrap();
+    let (x, y) = window.find("More", BUTTONS);
     let handle = window.ui.state.handle.clone();
     handle.update(|_, tx| tx.focus(details::MENU, true));
     window.frame();
@@ -378,14 +377,12 @@ fn rows_go_where_they_are_dropped() {
 #[test]
 fn a_drop_counts_even_without_a_frame_before_it() {
     let mut window = Window::scene("explorer");
-    let tree = window.ui.accessibility_json();
-    let (x, y) = middle(&tree, "Reading list").unwrap();
-    let (to_x, to_y) = middle(&tree, "No projects").unwrap();
+    let (x, y) = window.find("Reading list", BUTTONS);
+    let to = window.find("No projects", BUTTONS);
     window.ui.pointer_move(x, y);
     window.ui.pointer_down(x, y);
-    window.ui.pointer_move(to_x, to_y);
-    window.ui.pointer_up(to_x, to_y);
-    window.frame();
+    window.ui.pointer_move(to.0, to.1);
+    window.release(to);
     assert_eq!(
         window.order(),
         "Psychol: Memory, Methods; History: Reading; "
@@ -424,10 +421,9 @@ fn the_menu_moves_a_project() {
 fn escape_and_pinned_rows_move_nothing() {
     let mut window = Window::scene("explorer");
     let before = window.order();
-    let (x, y) = window.drag("Reading list", "History", 0.5);
+    let end = window.drag("Reading list", "History", 0.5);
     window.press(Key::Escape);
-    window.ui.pointer_up(x, y);
-    window.frame();
+    window.release(end);
     assert_eq!(window.order(), before);
 
     // The first "Memory" is the pinned one.
@@ -515,9 +511,7 @@ fn notes(window: &Window) -> Vec<String> {
 }
 
 fn undo(window: &mut Window) {
-    window.update(|nesso| {
-        nesso.run("history.undo", json!({}));
-    });
+    window.run("history.undo", json!({}));
 }
 
 #[test]
@@ -636,9 +630,7 @@ fn what_is_being_written_is_saved_whatever_comes_next() {
         ("the project", |w| w.click_on("link", "Memory")),
         ("a new concept", |w| w.click("New concept")),
         ("a command", |w| {
-            w.update(|nesso| {
-                nesso.run("project.create", json!({ "name": "Biology" }));
-            });
+            w.run("project.create", json!({ "name": "Biology" }));
         }),
     ];
     for (what, next) in cases {

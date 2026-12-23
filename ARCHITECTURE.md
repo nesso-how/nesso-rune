@@ -314,7 +314,6 @@ A declaration is written as in a plugin's manifest, always in the shortest form:
 
 - **Theme.** `theme(dark)` is a Rune Kit theme with the current app's colors, sizes, and spacing. Only the values our components read are set; Rune derives the others.
 - **Font and icons.** Geist and the Lucide icons in use, each with its license in `assets/`. Geist is the whole font, 169 KB, because the subset in Rune has no `ł`, `ż`, or Cyrillic.
-
 - **Components.** Each has a file in `src/components`, which says how it differs from Rune Kit's, and scenes in the gallery.
 - **Scene.** A plane without edges, with layers of rectangles, curves, triangles, and texts, which Rune Kit lacks; the geometry of its zoom is Rune Kit's. The wheel and two fingers zoom, a drag on the empty space moves the plane, and a click or a drag on a rectangle or a curve with an id is reported to the caller. The curves of a layer are a single element, because one each costs much more. Zooming and moving don't draw it again, so they stay smooth however much it holds. A caller can also ask to know what is under the pointer, to hide texts too small to read, to keep those over other shapes readable with an edge around the letters, and to keep everything in view while it moves, until the person moves the plane.
 

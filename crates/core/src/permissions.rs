@@ -25,7 +25,7 @@ impl Permissions {
         }
     }
 
-    pub fn check_write(&self, type_name: &str) -> Result<(), Error> {
+    pub(crate) fn check_write(&self, type_name: &str) -> Result<(), Error> {
         match self {
             Self::Only { write, .. } if !write.contains(type_name) => {
                 Err(denied("write", type_name))

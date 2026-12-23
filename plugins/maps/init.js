@@ -90,12 +90,7 @@ function place(nodes, relations, selection) {
   const left = saved.length ? Math.min(...saved.map((n) => n.x)) : 0;
   const top = saved.length ? Math.max(...saved.map((n) => n.y)) + 2 * HEIGHT : 0;
   const columns = Math.max(4, Math.ceil(Math.sqrt(nodes.length)));
-  let spot = 0;
-  const grid = () => {
-    const at = [left + (spot % columns) * 200, top + Math.floor(spot / columns) * 2 * HEIGHT];
-    spot++;
-    return at;
-  };
+  const free = grid(left, top, columns);
   const near = new Map();
   const decides = ({ id }) => Number(selection.includes(id));
   for (const { a, b } of [...relations].sort((r, s) => decides(r) - decides(s))) {
@@ -103,8 +98,8 @@ function place(nodes, relations, selection) {
     if (b.x === undefined && a.x !== undefined) near.set(b, around(a, b));
   }
   for (const n of nodes.filter((n) => n.x === undefined)) {
-    const next = near.get(n) ?? grid;
-    do [n.x, n.y] = next();
+    const spots = near.get(n) ?? free;
+    do [n.x, n.y] = spots.next().value;
     while (there.some((o) => overlap(n, o)));
     there.push(n);
     places.set(n.membership, [n.x, n.y]);
@@ -112,18 +107,22 @@ function place(nodes, relations, selection) {
   }
 }
 
+function* grid(left, top, columns) {
+  for (let row = 0; ; row++) {
+    for (let i = 0; i < columns; i++) yield [left + i * 200, top + row * 2 * HEIGHT];
+  }
+}
+
 const AROUND = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
 
 // Leaves space for a relation and its type, and goes farther after each turn.
-function around(o, n) {
-  let spot = 0;
-  return () => {
-    const [right, down] = AROUND[spot % AROUND.length];
-    const turn = 1 + Math.floor(spot / AROUND.length);
-    spot++;
-    const x = o.x + (o.w - n.w) / 2 + right * turn * ((o.w + n.w) / 2 + 100);
-    return [x, o.y + down * turn * 3 * HEIGHT];
-  };
+function* around(o, n) {
+  for (let turn = 1; ; turn++) {
+    for (const [right, down] of AROUND) {
+      const x = o.x + (o.w - n.w) / 2 + right * turn * ((o.w + n.w) / 2 + 100);
+      yield [x, o.y + down * turn * 3 * HEIGHT];
+    }
+  }
 }
 
 const overlap = (a, b) =>

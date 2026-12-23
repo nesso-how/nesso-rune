@@ -34,12 +34,11 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 
 **Order**, for what is left:
 
-1. Simplifying the repo, which `scripts/check.sh` says is due.
-2. The buttons in "Controls of the map". With them, the "+" in the header that covers the title of the right panel when the window is 480 points wide.
-3. The rest of the map: colors and styles, also when importing, selecting several, sections, and boxes around nearby concepts.
-4. Copy, cut, and paste.
-5. Filters and outlines on the graph.
-6. Trying by hand what is listed below, then an installed app and the trial week.
+1. The buttons in "Controls of the map". With them, the "+" in the header that covers the title of the right panel when the window is 480 points wide.
+2. The rest of the map: colors and styles, also when importing, selecting several, sections, and boxes around nearby concepts.
+3. Copy, cut, and paste.
+4. Filters and outlines on the graph.
+5. Trying by hand what is listed below, then an installed app and the trial week.
 
 **To try by hand on a Mac.** The maintainer isn't always at a computer, so what needs gestures or a real window is merged after its tests and listed here. Remove each once tried.
 
@@ -211,13 +210,9 @@ The app sections in this table are those still to build. A section declares whic
 | Excerpt | | Reading: text, source, create concept |
 | Nothing | | Reading: project sources |
 
-Each "…" menu acts on what it sits next to:
+Each "…" menu acts on what it sits next to. Still to build is the one in the navbar, for the open project, with plugin commands only, as today.
 
-| Menu | Acts on | Contains |
-|---|---|---|
-| Navbar | the open project | plugin commands only, as today |
-
-- The right panel can shrink to 200 px, as today, and every section has to fit. So Maps shows the color as one swatch that opens the presets and a custom color, not as a row of presets.
+The right panel can shrink to 200 px, as today, and every section has to fit. So Maps shows the color as one swatch that opens the presets and a custom color, not as a row of presets.
 
 **Selection**
 
@@ -236,7 +231,7 @@ Today it is one concept or one relation; still to build:
 **First launch**
 
 - The navbar appears once there is something to show.
-- **No guided introduction:** one short hint appears on the map when it helps. Those for the first concept and for connecting two are there. The current Nesso has a four-step introduction with an example graph; hints are less to build and leave no example to delete.
+- **No guided introduction:** one short hint appears on the map when it helps. Those for the first concept and for connecting two are there. The current Nesso has a four-step introduction with an example graph; hints are less to build and leave no example to delete. We add one only if people get stuck with the hints alone.
 
 ### Components
 
@@ -331,7 +326,6 @@ Prefer configuration of existing tools over scripts of our own.
 
 | What | When |
 |---|---|
-| `cargo-fallow`, run once by hand for unused public code and duplication. The first try, in #15, said little because the app didn't use most of that code yet. It joins `scripts/check.sh` only if it finds real problems with few false alarms | in the first simplification after the map |
 | `nesso plugin check` on bundled plugins | with the CLI |
 | An app to install, made on the maintainer's Mac with `rune bundle`, not signed by Apple. Not tried yet | for the trial week |
 | A release workflow for macOS, started by a `v*` tag: `rune bundle` signs the app and has Apple approve it. Updates wait for milestone 5 | after the trial week, if we go on |
@@ -348,8 +342,7 @@ Prefer configuration of existing tools over scripts of our own.
 - **Search inside notes.**
 - **A row of formatting buttons above the note**, and **pasting from the web with its formatting**. At first the note editor has only Markdown and shortcuts, and pastes plain text.
 - **Images, tables, formulas, and code blocks in notes.** They show as they are written, as in the current Nesso.
-- **Guided introduction:** only if people get stuck with the hints alone.
-- **Heavy views:** a view is always drawn in full, as at every frame of a drag: about 12.5 ms on an M4 Pro with 200 concepts and 300 relations. If a real one is slow, use Rune's `view.Memo`, similar to React's `useMemo`. To check during the trial week, on real maps and on a slower computer.
+- **Heavy views:** a view is always drawn in full, as at every frame of a drag (times in `ARCHITECTURE.md`). If a real one is slow, use Rune's `view.Memo`, similar to React's `useMemo`. To check during the trial week, on real maps and on a slower computer.
 - **Review plugin:** what gets reviewed, only concepts or also relations and excerpts. Also whether to bring over the review data of the current Nesso, which the import leaves out for now: imported concepts get new ids, so nothing links them to it.
 - **Replacing the current Nesso:** how its users move to this one, such as whether its own update installs this app, is decided with milestone 5. The import and its dialog are deleted a few months after that; whoever comes later can import with an earlier version and then update.
 - **Reading plugin:** highlighting creates an excerpt, which becomes a concept when you rewrite it in your own words. Agreed direction, to pick up when the plugin is designed. Sources and excerpts open inside the project and don't appear in the Explorer.

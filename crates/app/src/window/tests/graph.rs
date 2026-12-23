@@ -33,10 +33,6 @@ impl Window {
         let scale = (x - far_x) / (left + w / 2.0 - far - far_w / 2.0);
         (x, y - (w / 2.0 + 11.0) * scale)
     }
-
-    fn shows(&self, text: &str) -> bool {
-        find(&self.ui.accessibility_json(), text, &["label"]).is_some()
-    }
 }
 
 #[test]
@@ -46,11 +42,11 @@ fn a_click_selects_a_concept_and_a_double_click_opens_its_project() {
     assert_eq!(window.ui.state.explorer.open, None);
 
     let mut window = Window::graph();
-    assert!(!window.shows("causes"));
+    assert!(!window.shows("causes", &["label"]));
     let hub = window.bubble("Memory 0");
     window.click_at(hub);
     assert_eq!(window.selected(), Some("Memory 0"));
-    assert!(window.shows("causes"));
+    assert!(window.shows("causes", &["label"]));
     window.press(Key::Escape);
     assert_eq!(window.selected(), None);
 
@@ -77,26 +73,24 @@ fn the_types_show_only_under_the_pointer() {
     let (x, y) = window.bubble("Memory 0");
     window.ui.pointer_move(x, y);
     window.frame();
-    assert!(window.shows("causes"));
+    assert!(window.shows("causes", &["label"]));
     assert_eq!(window.selected(), None);
     window.ui.pointer_move(20.0, 600.0);
     window.frame();
-    assert!(!window.shows("causes"));
+    assert!(!window.shows("causes", &["label"]));
 }
 
 #[test]
 fn undo_takes_a_concept_out_of_the_graph() {
     let mut window = Window::graph();
-    window.update(|nesso| {
-        nesso.run("concept.create", json!({ "name": "Attention" }));
-    });
+    window.run("concept.create", json!({ "name": "Attention" }));
     assert!(window.ui.state.graph.layout.is_moving());
     window.settle();
     window.click_at(window.bubble("Attention"));
     assert_eq!(window.selected(), Some("Attention"));
     window.shortcut('z');
     assert_eq!(window.selected(), None);
-    assert!(!window.shows("Attention"));
+    assert!(!window.shows("Attention", &["label"]));
 }
 
 #[test]
@@ -108,13 +102,9 @@ fn only_what_changes_the_graph_moves_it() {
     assert!(!window.ui.state.graph.layout.is_moving());
 
     let before = window.bubble("Habit 2");
-    let (x, y) = window.bubble("Memory 0");
-    window.ui.pointer_move(x, y);
-    window.ui.pointer_down(x, y);
-    window.ui.pointer_move(x + 60.0, y);
-    window.frame();
+    let end = window.hold_at(window.bubble("Memory 0"), (60.0, 0.0));
     assert!(window.ui.state.graph.layout.is_moving());
-    window.ui.pointer_up(x + 60.0, y);
+    window.ui.pointer_up(end.0, end.1);
     window.settle();
     assert_ne!(window.bubble("Habit 2"), before);
 }
@@ -124,11 +114,7 @@ fn it_stays_where_the_person_left_it() {
     let mut window = Window::graph();
     let hub = window.place("Memory 0");
     // The corner is empty.
-    window.ui.pointer_move(270.0, 60.0);
-    window.ui.pointer_down(270.0, 60.0);
-    window.ui.pointer_move(1500.0, 60.0);
-    window.ui.pointer_up(1500.0, 60.0);
-    window.frame();
+    window.pull((270.0, 60.0), (1500.0, 60.0));
     let moved = window.place("Memory 0");
     assert!(moved.0 > hub.0 + 1000.0);
     window.click("Learning");

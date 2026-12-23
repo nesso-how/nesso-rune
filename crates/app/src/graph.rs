@@ -218,10 +218,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
         let (curves, triangles) = arrows.unzip();
         layers.push(Layer::Curves {
             curves,
-            targets: Targets {
-                ids: Vec::new(),
-                drag: false,
-            },
+            targets: Targets::default(),
             width: look.width,
             color: look.line,
         });
