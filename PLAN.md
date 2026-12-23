@@ -95,8 +95,6 @@ Still to build, each with the part that needs it:
 
 The open project, selection, open note, zoom, and panels are **app state**: they stay out of undo and sync, and change through commands.
 
-The open project, the panel widths, and the position and size of the window are remembered in `window.json`, in the data folder. If it can't be read, the window starts from the defaults: nothing in it is worth an error.
-
 ### Commands
 
 Still to build:

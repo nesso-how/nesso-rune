@@ -63,7 +63,7 @@ fn a_document_open_elsewhere_is_not_replaced() {
     let folder = Folder::new("elsewhere");
     let storage = folder.open().unwrap();
     let mut window = Window::new();
-    window.ui.state.open(Ok(folder.0.clone()));
+    window.ui.state.open(Ok(folder.0.clone()), &Json::Null);
     window.wait(|nesso| matches!(nesso.phase, Phase::NotOpen(_)));
     window.frame();
     assert!(shown(&window, "Quit"));

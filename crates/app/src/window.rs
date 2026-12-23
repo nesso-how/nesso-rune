@@ -5,6 +5,7 @@ use crate::{
     details::{self, Details},
     explorer::{self, Explorer},
     messages::{self, Question},
+    remembered,
     search::{self, Search},
 };
 use nesso_core::{Author, Permissions};
@@ -16,7 +17,7 @@ use nesso_ui::components::panel_header::{title, window_header};
 use nesso_ui::components::split_view::{PaneState, pane, split_view};
 use nesso_ui::{root, theme, tooltips};
 use rune::machine::Effects;
-use rune::{AppHandle, Cx, El, KeyEvent, QuitReason, QuitResponse, Tx, col};
+use rune::{AppHandle, Cx, El, KeyEvent, QuitReason, QuitResponse, Tx, WindowPlacement, col};
 use serde_json::{Value as Json, json};
 use std::{
     mem,
@@ -35,6 +36,10 @@ pub struct Nesso {
     pub problems: Problems,
     /// Why the last change wasn't made.
     pub refused: Option<String>,
+    /// Where to remember the window. None in a scene, which leaves no trace.
+    folder: Option<PathBuf>,
+    /// Where the window is, or was before full screen.
+    pub place: Option<WindowPlacement>,
 }
 
 pub enum Phase {
@@ -111,13 +116,16 @@ impl Nesso {
             search: Search::default(),
             problems: Problems::default(),
             refused: None,
+            folder: None,
+            place: None,
         }
     }
 
-    pub fn open(&mut self, folder: Result<PathBuf, Error>) {
-        if matches!(self.phase, Phase::Opening) {
-            self.load(folder, Start::Document);
-        }
+    /// `window` is what it remembers.
+    pub fn open(&mut self, folder: Result<PathBuf, Error>, window: &Json) {
+        self.folder = folder.as_ref().ok().cloned();
+        remembered::apply(self, window);
+        self.load(folder, Start::Document);
     }
 
     fn load(&self, folder: Result<PathBuf, Error>, start: Start) {
@@ -153,12 +161,23 @@ impl Nesso {
             Effect::Open(folder, start) => self.load(Ok(folder), start),
             Effect::Show => self.show(),
             Effect::Save(storage) => {
-                self.work("close document", || Event::Closed(storage.close()));
+                self.work("close document", self.closing(storage));
             }
             Effect::WarnUnsaved(error) => {
                 self.question = Some(Question::Unsaved(error.message));
             }
             Effect::Quit => tx.quit(),
+        }
+    }
+
+    /// What closes the document, remembering the window first.
+    fn closing(&self, storage: Box<Storage>) -> impl FnOnce() -> Event + Send + use<> {
+        let folder = self.folder.clone();
+        let window = remembered::collect(self);
+        move || {
+            // If it fails, the window opens as the time before.
+            folder.and_then(|folder| remembered::write(&folder, &window).ok());
+            Event::Closed(storage.close())
         }
     }
 
@@ -169,7 +188,8 @@ impl Nesso {
         let effects = match step(&mut self.phase, Event::Close) {
             // Saying no to the system would cancel the logout, so this one time the window waits.
             Effects::One(Effect::Save(storage)) if reason.is_session_end() => {
-                step(&mut self.phase, Event::Closed(storage.close()))
+                let closed = self.closing(storage)();
+                step(&mut self.phase, closed)
             }
             effects => effects,
         };
