@@ -3,7 +3,7 @@
 
 use crate::{details, window::Nesso, window::Phase};
 use nesso_host::{Plugins, Request, Sources};
-use nesso_ui::components::scene::{Action, Camera, DragPhase, Layer, SceneEvent, scene};
+use nesso_ui::components::scene::{Action, Camera, DragPhase, Layer, SceneEvent, Targets, scene};
 use nesso_ui::theme;
 use rune::{Color, TextStyle, Tx};
 use rune_psychoscript::{Data, HostNode, NodeArgs, ScriptOptions};
@@ -25,6 +25,7 @@ pub fn bundled() -> Sources {
             include_str!("../../../plugins/maps/package.json"),
         )
         .with("init.js", include_str!("../../../plugins/maps/init.js"))
+        .with("curves.js", include_str!("../../../plugins/maps/curves.js"))
 }
 
 /// The names plugins use, so that they follow the theme without knowing it.
@@ -36,6 +37,7 @@ fn color(name: &str, dark: bool) -> Option<Color> {
         "text" => c.text_base,
         "muted" => c.text_muted,
         "border" => c.border_base,
+        "line" => c.border_active,
         "primary" => c.bg_icon_button_contrast,
         _ => return None,
     })
@@ -45,6 +47,12 @@ fn color(name: &str, dark: bool) -> Option<Color> {
 fn scene_node() -> HostNode {
     let camera = Rc::<Camera>::default();
     HostNode::new("scene", move |args| {
+        // The host's `entry.js` adds it as the last value.
+        if !matches!(args.data("whole"), Some(Data::List(_))) {
+            let problem =
+                "ui.scene: it is too large; draw less, or put what has one style in one layer";
+            return Err(problem.into());
+        }
         let layers = match args.data("layers") {
             Some(Data::List(layers)) => layers,
             _ => Vec::new(),
@@ -52,8 +60,12 @@ fn scene_node() -> HostNode {
         let layers = layers.iter().map(|data| layer(args, data));
         let layers = layers.collect::<Option<_>>().ok_or(
             "ui.scene: a layer is { type: \"rects\", points: [x, y, width, height, …], color, \
-             radius, ids } or { type: \"texts\", points: [x, y, …], texts, width, color, size }, \
-             and its color is background, surface, text, muted, border, or primary",
+             radius, border: { width, color }, ids, drag }, { type: \"curves\", points: [x1, y1, \
+             cx1, cy1, cx2, cy2, x2, y2, …], width, color, ids, drag }, { type: \"triangles\", \
+             points: [x1, y1, x2, y2, x3, y3, …], color }, or { type: \"texts\", points: [x, \
+             y, …], texts, width, color, size }; its points are finite numbers, and its color is \
+             background, surface, text, muted, border, line, or primary, which only rects can \
+             leave out",
         )?;
         let reveal = args.data("reveal");
         let reveal = reveal.and_then(|reveal| numbers(&reveal)?.try_into().ok());
@@ -92,28 +104,60 @@ fn scene_node() -> HostNode {
 fn layer(args: &NodeArgs, layer: &Data) -> Option<Layer> {
     let number = |name, or| layer.get(name).as_f64().unwrap_or(or) as f32;
     let text = |data: &Data| data.as_str().map(str::to_owned);
-    let points = numbers(layer.get("points"))?;
-    let color = args.palette(layer.get("color").as_str()?)?;
-    Some(match layer.get("type").as_str()? {
+    // The host's `entry.js` makes them bytes.
+    let Data::Bytes(points) = layer.get("points") else {
+        return None;
+    };
+    let point = |bytes: &[u8; 4]| Some(f32::from_le_bytes(*bytes)).filter(|n| n.is_finite());
+    let points = points.as_chunks().0.iter().map(point);
+    let points = points.collect::<Option<Vec<_>>>()?;
+    let kind = layer.get("type").as_str()?;
+    let color = match layer.get("color") {
+        Data::Nil if kind == "rects" => None,
+        name => Some(args.palette(name.as_str()?)?),
+    };
+    let targets = Targets {
+        ids: list(layer.get("ids"), text).unwrap_or_default(),
+        drag: layer.get("drag").as_bool() != Some(false),
+    };
+    Some(match kind {
         "rects" => Layer::Rects {
             rects: points.as_chunks().0.to_vec(),
-            ids: list(layer.get("ids"), text).unwrap_or_default(),
+            targets,
             radius: number("radius", 0.0),
             color,
+            border: match layer.get("border") {
+                Data::Nil => None,
+                border => Some((
+                    border.get("width").as_f64().unwrap_or(1.0) as f32,
+                    args.palette(border.get("color").as_str()?)?,
+                )),
+            },
+        },
+        "curves" => Layer::Curves {
+            curves: points.as_chunks().0.to_vec(),
+            targets,
+            width: number("width", 1.0),
+            color: color?,
+        },
+        "triangles" => Layer::Triangles {
+            triangles: points.as_chunks().0.to_vec(),
+            color: color?,
         },
         "texts" => Layer::Texts {
             points: points.as_chunks().0.to_vec(),
             texts: list(layer.get("texts"), text)?,
             style: TextStyle::new(number("size", 13.0), 400.0),
             width: number("width", 240.0),
-            color,
+            color: color?,
         },
         _ => return None,
     })
 }
 
 fn numbers(data: &Data) -> Option<Vec<f32>> {
-    list(data, |number| number.as_f64().map(|number| number as f32))
+    let number = |number: &Data| Some(number.as_f64()? as f32).filter(|n| n.is_finite());
+    list(data, number)
 }
 
 fn list<T>(data: &Data, item: impl Fn(&Data) -> Option<T>) -> Option<Vec<T>> {

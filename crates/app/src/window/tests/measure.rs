@@ -116,17 +116,21 @@ fn open(document: &Path) -> (Window, Duration) {
     (window, time)
 }
 
-/// A concept has two relations, normally one of them inside its project.
+/// In a project of 200 concepts there are about 300 relations; the others go outside.
 fn backup() -> Json {
     let id = |i: usize| json!({ "@id": format!("urn:c:{}", i % CONCEPTS) });
-    let kind = json!({ "@id": "urn:t", "@type": "rdf:Property", "rdfs:label": "causes" });
+    let kinds = [("urn:t", "causes"), ("urn:u", "is an example of")];
+    let kinds =
+        kinds.map(|(id, name)| json!({ "@id": id, "@type": "rdf:Property", "rdfs:label": name }));
     let concepts = (0..CONCEPTS).map(|i| {
         let words = ["Memory", "Sleep", "Habit", "Method", "Energy"];
         let name = format!("{} {} {i}", words[i % 5], words[i / 5 % 5]);
         let mut concept = id(i);
         concept["rdfs:comment"] = json!(format!("What **{name}** means. ").repeat(8));
         concept["rdfs:label"] = json!(name);
-        concept["urn:t"] = json!([id(i + 1), id(i * 13 + 5)]);
+        let size = CONCEPTS / PROJECTS;
+        let other = [i - i % size + (i * 13 + 5) % size, i * 13 + 5][i % 2];
+        concept[["urn:t", "urn:u"][i % 3 / 2]] = json!([id(i + 1), id(other)]);
         concept
     });
     let maps = (0..PROJECTS).map(|project| {
@@ -135,7 +139,7 @@ fn backup() -> Json {
         let name = format!("Project {project}");
         json!({ "id": name, "name": name, "members": members.collect::<Vec<_>>() })
     });
-    let graph = [kind].into_iter().chain(concepts).collect::<Vec<_>>();
+    let graph = kinds.into_iter().chain(concepts).collect::<Vec<_>>();
     let maps = maps.collect::<Vec<_>>();
     json!({ "format": "nesso-backup", "version": 2, "createdAt": "2026-12-22T09:15:00Z",
         "records": { "document": { "version": 13,

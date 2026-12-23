@@ -54,6 +54,11 @@ pub const SCENES: &[(&str, Scene)] = &[
         relation(n);
         n.details.pane.set_width(200.0);
     }),
+    ("map", map),
+    ("map-narrow", |n| {
+        map(n);
+        n.details.pane.set_width(200.0);
+    }),
     ("delete-concept", |n| {
         concept(n);
         n.question = Some(Question::DeleteConcept {
@@ -186,6 +191,49 @@ fn connected(nesso: &mut Nesso) -> String {
 fn relation(nesso: &mut Nesso) {
     let relation = connected(nesso);
     details::select(nesso, Some(relation));
+}
+
+/// A map with what a relation can look like: on its own, in both directions, bent, and in an arrow
+/// shared by those that leave or reach a concept. One is selected.
+fn map(nesso: &mut Nesso) {
+    empty(nesso);
+    let project = create(nesso, "project", json!({ "name": "Memory" }));
+    let mut concept = |name: &str, x: i32, y: i32| {
+        let at = json!({ "project": project, "x": x, "y": y });
+        let concept = nesso.run("maps.create-concept", at);
+        let concept = id(&concept.expect("the sample is valid"));
+        nesso.run("concept.update", json!({ "id": concept, "name": name }));
+        concept
+    };
+    let memory = concept("Memory", 0, 0);
+    let kinds = [
+        ("Working memory", -90),
+        ("Episodic memory", 0),
+        ("Semantic memory", 90),
+    ];
+    let kinds = kinds.map(|(name, y)| concept(name, 260, y));
+    let habits = [("Sleep", 160), ("Exercise", 250)].map(|(name, y)| concept(name, -280, y));
+    let attention = concept("Attention", 0, 205);
+    let load = concept("Cognitive load", 260, 205);
+    let mut connect = |source: &str, target: &str, kind: &str| {
+        let ends = json!({ "source": source, "target": target, "type": kind });
+        create(nesso, "relation", ends)
+    };
+    for kind in &kinds {
+        connect(&memory, kind, "includes");
+    }
+    for habit in &habits {
+        connect(habit, &attention, "improves");
+    }
+    connect(&attention, &load, "limits");
+    connect(&load, &attention, "tires");
+    connect(&attention, &memory, "");
+    let bent = connect(&habits[0], &memory, "strengthens");
+    nesso.run(
+        "maps.bend",
+        json!({ "project": project, "relation": bent, "bend": -0.25 }),
+    );
+    details::go(nesso, Some(project), Some(bent));
 }
 
 fn create(nesso: &mut Nesso, what: &str, fields: Json) -> String {

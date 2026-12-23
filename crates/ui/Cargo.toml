@@ -9,7 +9,7 @@ workspace = true
 
 [dependencies]
 rune.workspace = true
-rune-kit = { workspace = true, features = ["menu", "shell-layout"] }
+rune-kit = { workspace = true, features = ["menu", "node-graph", "shell-layout"] }
 rune-markdown.workspace = true
 
 [dev-dependencies]

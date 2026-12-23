@@ -309,7 +309,7 @@ A declaration is written as in a plugin's manifest, always in the shortest form:
 - **Font and icons.** Geist and the Lucide icons in use, each with its license in `assets/`. Geist is the whole font, 169 KB, because the subset in Rune has no `ł`, `ż`, or Cyrillic.
 
 - **Components.** Each has a file in `src/components`, which says how it differs from Rune Kit's, and scenes in the gallery.
-- **Scene.** A plane without edges, with layers of rectangles and texts, which Rune Kit lacks; the geometry of its zoom is Rune Kit's. The wheel and two fingers zoom, a drag on the empty space moves the plane, and a click or a drag on a rectangle with an id is reported to the caller. Zooming and moving don't draw it again, so they stay smooth however much it holds.
+- **Scene.** A plane without edges, with layers of rectangles, curves, triangles, and texts, which Rune Kit lacks; the geometry of its zoom is Rune Kit's. The wheel and two fingers zoom, a drag on the empty space moves the plane, and a click or a drag on a rectangle or a curve with an id is reported to the caller. The curves of a layer are a single element, because one each costs much more. Zooming and moving don't draw it again, so they stay smooth however much it holds.
 
 **Gallery.** `cargo run -p nesso-ui --example gallery` opens a window with a scene per component in its states, and the right panel on sample data. It is an example, so it is never part of the app. To save a scene as an image, `--settle` is needed: a tree draws its rows only after it knows its height.
 
@@ -335,16 +335,19 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 
 **Plugins.** Maps, the one that comes with the program, is inside it, and is enabled each time a document opens, through the same function as any other. If it can't be, a notice says why. The app gives views two things:
 
-- **Colors** by name, `background`, `surface`, `text`, `muted`, `border`, and `primary`, so that they follow the theme.
+- **Colors** by name, `background`, `surface`, `text`, `muted`, `border`, `line`, and `primary`, so that they follow the theme. `line` is for lines, on which `border` would be too faint.
 - **`ui.scene`**, the scene of `crates/ui`. One camera serves the window, because only one scene is shown at a time.
 
 ```js
 ui.scene({
   layers: [
-    { type: "rects", points: [x, y, width, height, …], color, radius, ids },
+    { type: "rects", points: [x, y, width, height, …], color, radius, border: { width, color }, ids, drag },
+    // The start, its control point, that of the end, and the end.
+    { type: "curves", points: [x1, y1, cx1, cy1, cx2, cy2, x2, y2, …], width, color, ids, drag },
+    { type: "triangles", points: [x1, y1, x2, y2, x3, y3, …], color },
     { type: "texts", points: [x, y, …], texts, width, color, size },
   ],
-  fit,    // a text: when it changes, everything with an id is brought into view
+  fit,    // a text: when it changes, every rectangle with an id is brought into view
   reveal, // [x, y, width, height], brought into view when it changes
   onClick({ id, x, y, double }) {},
   onDrag({ phase, id, x, y, dx, dy }) {}, // phase is "move", "end", or "cancel"
@@ -352,6 +355,13 @@ ui.scene({
 ```
 
 Each layer is over those before it. `id` is `null` on the empty space, where dragging moves the plane.
+
+- **`ids`** go with the shapes in order, and only a shape with one reacts to the pointer. A click takes the topmost rectangle under it, whatever is drawn over that; if there is none, the nearest curve within 9 points of the screen, so a thin line is as easy to take at any zoom.
+- **`drag: false`** is for what can only be clicked: a drag that starts there moves the plane.
+- **Rectangles without a `color`** aren't drawn but still react, to make something small easier to grab.
+- **`border`** is optional, and drawn inside the rectangle. It is never thinner than a pixel, so it shows on all sides at any zoom, while a larger rectangle under another can lose some.
+- **Wrong values.** An unknown type or color, a point that isn't a finite number, or a missing color stop the view with an error that says what a layer can be. Points left over after the last whole shape are ignored, and so are ids without a shape.
+- **Size.** Rune passes at most 65,536 values to a scene, counting every number, text, list, and object. All the points of a layer count as one, because the host's `entry.js` turns them into bytes, which a plugin doesn't see. A scene that is too large stops the view with an error that says so, instead of losing what is over.
 
 **Center.** The open project, in the first view a plugin has, today the map. If the view fails, its space says why and offers "Try again", and the rest of the window works. "New concept" creates one without a name, selects it, and puts the cursor in its name in the panel. With no projects and no concepts, the center asks "What are you studying?" and offers "New project" and "Import from Nesso".
 
@@ -367,7 +377,7 @@ Each layer is over those before it. `id` is `null` on the empty space, where dra
 - **Writing in the note.** Return in a list starts the next item, and in an empty one ends the list. Tab and Shift+Tab move the selected items, with those in them; elsewhere Tab leaves the note. Items added or moved don't change the numbers written after them, so numbered lists show their numbers in order, whatever is written. A click ticks a checkbox. The shortcuts, also in the context menu, act on the selection, line by line if it is on several, or on the word the cursor is in. They do nothing if the result wouldn't be that format, as when the selection ends in the middle of a link. An address pasted over a text makes it a link; anything else is pasted as plain text. A pause of a second starts a new undo step in the field.
 - **Saving.** The note is saved at every change, and the name on leaving its field or the window. `finish_edit` saves what is left, such as a letter still being composed, before a change of selection, another command, or closing. So undo goes back in the order things were done. If saving is refused, the text stays in its field and the selection doesn't change. Esc in the name gives up the change, and an empty name is ignored; Esc in the note only leaves it.
 - **Undo** has two levels. In a field it is the field's own, and never goes past it. Outside, all that was written in one visit is one step; looking at another window doesn't end the visit.
-- **Connections** are for moving around: clicking one opens the other concept. The arrow gives the direction, and the type, in bold, reads along it: "→ causes Sleep", "← Sleep causes". Those to concepts outside the project come last, in gray, and can't be opened. A relation has a panel, but nothing in the window selects one until the map draws them.
+- **Connections** are for moving around: clicking one opens the other concept. The arrow gives the direction, and the type, in bold, reads along it: "→ causes Sleep", "← Sleep causes". Those to concepts outside the project come last, in gray, and can't be opened. A relation is selected on the map.
 - **Relation types.** A type no relation uses is hidden from the list, not deleted: with sync, another device could be creating a relation with it, which would then be lost. Typing its name again brings it back.
 - **Deleting** keeps concepts created by mistake from piling up in the graph. The Delete key takes a concept out of the open project, and deletes it if it is in no other; without an open project it does nothing. A relation is deleted without asking, because undo brings it back. In the "…" menu, "Remove from project" always keeps it, and "Delete concept" deletes it everywhere, asking first if it is in other projects. The Explorer keeps the Delete key for itself, so that it never deletes a concept while a project is highlighted.
 
@@ -395,10 +405,18 @@ The project says **which** concepts are there, Maps **where** they are and how t
 | `maps.node`: how a concept appears on a project's map | `membership`, `x`, `y`; optional `color`, `bold`, `italic`, `strikethrough` | `membership` |
 | `maps.curve`: how far a relation is bent by hand | `project`, `relation`, `source` and `target` (the memberships of its two concepts), `bend` | `project`, `relation` |
 
-Only the position is used today. Both types are declared in full from the start, because changing a declaration that has records needs a conversion.
+Of `maps.node` only the position is used today. Both types are declared in full from the start, because changing a declaration that has records needs a conversion.
 
 - **A map opens showing everything.** Where it was left isn't remembered.
-- **A concept without a position** gets the first free spot of a grid under the others, and keeps it while the program is open. It isn't saved, because a view can't write: on a map where nothing was ever dragged, a new concept can take another's spot after a restart.
+- **A concept without a position** goes near one it is related to that has a position, however it joined the project: the map can't tell how. Otherwise it gets the first free spot of a grid under the others. It keeps its place while the program is open. It isn't saved, because a view can't write: on a map where nothing was ever dragged, a new concept can take another's spot after a restart.
 - **A drag** stays in the plugin until the release, which runs `maps.move`. It also saves the positions still missing on that map, in the same step, so those no longer move after a restart. Esc gives it up.
 - **A double click** on an empty spot creates a concept there with `maps.create-concept`, one undo step, and puts the cursor in its name.
-- **Speed.** On an M4 Pro a frame takes about 5 ms while dragging one of 200 concepts, and a letter in a note about 6 with that map open. With 1,000 it is 22 and 24, over the 16.7 of a smooth drag. Keeping what was read between one call and the next isn't worth its code until real maps are that large.
+- **Speed.** On an M4 Pro a frame takes about 12 ms while dragging one of 200 concepts with 300 relations, and a letter in a note about 14 with that map open. With 500 and 750 it is about 30 for both, over the 16.7 of a smooth drag, and with 1,000 and 1,500 about 60. At about 1,850 and 2,775 a map without saved places no longer opens: its first drawing takes more than the 250 ms a plugin has, a limit that a slower computer reaches with fewer. None of this is worth more code until real maps are that large.
+
+**Relations.** Those between two concepts of the project are arrows, with their type on them. `curves.js` works out their lines from the places of the concepts at every drawing, so nothing about them is stored except a bend.
+
+- **Several on one side** of a concept are spread along it, in the order of the concepts they go to.
+- **Shared arrows.** Relations of the same type that leave or reach a concept on the same side share one labeled segment that branches, if the other concepts are far enough for it. There is no switch. Relations without a type share a segment without a label, and one bent by hand stays on its own. A click on a branch selects its relation; one on the segment does nothing.
+- **Bending.** The selected relation has a dot in the middle, unless it is in a shared arrow. Dragging it runs `maps.bend` on release, one undo step; a double click straightens the relation, which deletes its curve. Esc gives up a drag.
+- **`bend`** is how far the middle is from where it would be without it, as a part of the distance between the two ends. It is measured from the curve's own `source` to its `target`, not along the relation, so inverting a relation keeps the shape and flips only the arrowhead, without writing to the curve; the current Nesso straightens it instead. If the relation moves to another concept, the curve no longer matches and is ignored. For this `source` and `target` aren't part of the key. Bending it again updates that same curve.
+- **Leaving the project.** A curve points to memberships, so removing a concept from the project also removes its curves, and undo brings them back, without any code for it.

@@ -24,6 +24,19 @@ for (const name of ["get", "list", "apply", "run", "select", "measure"]) {
   };
 }
 
+// Rune passes only so many values to a scene, and stops at the last one without saying so. As bytes
+// the points of a layer count as one, and `whole` is missing if something was cut.
+const ui = require("@rune/ui");
+const { scene } = ui;
+const bytes = (points) =>
+  Array.isArray(points) && points.every(Number.isFinite)
+    ? new Uint8Array(new Float32Array(points).buffer)
+    : undefined;
+ui.scene = ({ layers = [], whole, ...props }) => {
+  const packed = layers.map((layer) => ({ ...layer, points: bytes(layer?.points) }));
+  return scene({ ...props, layers: packed, whole: [] });
+};
+
 const plugin = require("../init.js");
 
 module.exports = {

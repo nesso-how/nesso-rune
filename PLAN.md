@@ -123,7 +123,6 @@ Agents and sync will write operations in the same shape as `apply`.
 - There is no `watch`.
 - View state, such as the current card of a review, stays in the plugin. For an animation the plugin uses a timer, which also causes a redraw.
 - Layout uses `@rune/ui` as it is; controls such as buttons come from Nesso's components (see "Components").
-- `ui.scene` still needs lines, for the arrows of the map.
 - **Views follow what they read.** `get` and `list` take the fields the plugin needs, such as `nesso.get(id, ["name"])`; without them they give the whole record, as now. While a view is drawn Nesso remembers what it read, and draws it again only when that changes, not when anything of a type its plugin may read does.
   - Why: with 200 concepts and 300 relations on the map, a letter in a note takes about 13 ms on an M4 Pro, close to the 16.7 of a smooth window, because the note is part of the concept and the whole map is drawn again. A drag also hands every note to the plugin at every frame.
   - Nothing to declare, so nothing to forget: a view can't use a field it didn't ask for, and one that asks for everything is only slower. The records found count too: a `list` changes when one is created or deleted, and a `get` that found nothing when that record appears.
@@ -157,20 +156,14 @@ Still to add to the one in `ARCHITECTURE.md`; until they work, declaring them is
 
 **Relations on the map**
 
-The record types are in `ARCHITECTURE.md`; still to build is what draws and changes the relations.
+Drawing, selecting, and bending them is in `ARCHITECTURE.md`; still to build:
 
-- A curve's `source` and `target` are not part of its key, because a relation can be inverted or moved to another concept.
-- **Shared arrows:** relations of the same type that leave or reach the same concept on the same side share one labeled segment that branches, as today. The map works this out while drawing: nothing is stored, and there is no switch. Clicking the segment selects them all, once several can be selected; clicking a branch selects that relation. Relations without a type share a segment without a label, and a relation bent by hand stays on its own.
+- **A click on a shared segment** selects all its relations, once several can be selected.
 - **Creating a connection** happens here, not in the right panel, which is for moving around. A concept from another project, or a new one, joins the open project in the same undo step, and the map puts it near the one it is connected to.
   - With the mouse, as today: a drag from a concept's handle to another concept, or to an empty spot, which creates a concept there and starts naming it.
   - With "Connect to…", also in the concept's menu and with Cmd+L: a search like that of "Add to project", with the concepts of the open project first, then the others, and last "Create" with the name typed. It then selects the relation, so the panel can change its type or invert it. It is the only way to reach a concept of another project, which the map doesn't show.
 - **Moving an end:** the selected relation has a dot at each end. Dragging one to another concept moves that end there, in one undo step, and the relation keeps its type. As today, nothing happens on an empty spot, on the concept at the other end, or if that relation already exists. In a shared arrow only the end on the branch can be moved; the shared one moves with all its relations, once several can be selected.
-- A curve also points to memberships, so removing a concept from the project removes its curves too, and undo brings them back, without any code for it.
-- `bend` is measured from the curve's own `source` to its `target`, not along the relation. So inverting a relation keeps the shape and flips only the arrowhead, without writing to the curve; the current Nesso straightens it instead.
-- If a relation moves to another concept, its curve no longer matches and is ignored: the arrow goes back to automatic, as today. Bending it again updates the same record.
-- A concept without a place that is related to one that has it goes near that one, however it joined the project. The map can't tell how, and it is a better place than the grid.
-- Built in two PRs: first drawing, selecting, and bending relations, with the shared arrows, then creating connections and moving their ends.
-- A map of 200 concepts must stay smooth while dragging, under 16.7 ms a frame in a release build, also with its relations; the trial took about 10 on an M4 Pro. Larger maps work, but aren't worth more code: 500 concepts took about 25.
+- Dragging stays under 16.7 ms a frame in a release build with 200 concepts and their relations.
 
 **Examples of other plugin records**
 

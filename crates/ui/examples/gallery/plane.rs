@@ -1,8 +1,8 @@
-//! A scene with boxes that can be moved.
+//! A scene with boxes that can be moved, and an arrow that can only be clicked.
 
 use super::Gallery;
 use nesso_ui::Theme;
-use nesso_ui::components::scene::{Action, Camera, DragPhase, Layer, SceneEvent, scene};
+use nesso_ui::components::scene::{Action, Camera, DragPhase, Layer, SceneEvent, Targets, scene};
 use rune::{El, el};
 use std::rc::Rc;
 
@@ -56,11 +56,15 @@ pub fn view(g: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
         } else {
             theme.c.border_base
         };
-        let rects = |by: f32, color, ids| Layer::Rects {
-            rects: vec![[x - by, y - by, w + 2.0 * by, h + 2.0 * by]],
-            ids,
-            radius: 8.0 + by,
-            color,
+        let rects = Layer::Rects {
+            rects: vec![[*x, *y, w, h]],
+            targets: Targets {
+                ids: vec![name.to_string()],
+                drag: true,
+            },
+            radius: 8.0,
+            color: Some(theme.c.bg_base),
+            border: Some((1.0, border)),
         };
         let text = Layer::Texts {
             points: vec![[x + w / 2.0, y + h / 2.0]],
@@ -69,18 +73,33 @@ pub fn view(g: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
             width: w - 24.0,
             color: theme.c.text_base,
         };
-        let id = vec![name.to_string()];
-        [
-            rects(1.0, border, vec![]),
-            rects(0.0, theme.c.bg_base, id),
-            text,
-        ]
+        [rects, text]
     });
+    let color = if g.plane.selected.as_deref() == Some("Arrow") {
+        theme.c.text_base
+    } else {
+        theme.c.border_active
+    };
+    let arrow = [
+        Layer::Curves {
+            curves: vec![[140.0, 22.0, 215.0, 22.0, 290.0, 22.0, 290.0, 90.0]],
+            targets: Targets {
+                ids: vec!["Arrow".into()],
+                drag: false,
+            },
+            width: 1.5,
+            color,
+        },
+        Layer::Triangles {
+            triangles: vec![[290.0, 90.0, 286.0, 82.0, 294.0, 82.0]],
+            color,
+        },
+    ];
     let on_event = |g: &mut Gallery, event, _: &mut _| g.plane.on_event(event);
     let scene = scene(
         theme,
         &g.plane.camera,
-        layers.collect(),
+        arrow.into_iter().chain(layers).collect(),
         "boxes",
         None,
         on_event,

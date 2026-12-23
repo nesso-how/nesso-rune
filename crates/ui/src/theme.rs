@@ -40,6 +40,7 @@ fn build(dark: bool) -> Kit {
     let hover = for_blend(color(0x1a202b0a, 0xffffff0f), background);
     let pressed = color(0xe6e8ebff, 0x2e3035ff);
     let border = color(0xdcdfe3ff, 0x33363bff);
+    let line = color(0x8d929aff, 0x6d7179ff);
     let shadow = for_blend(color(0x00000014, 0x00000066), background);
 
     let seed = PaletteSeed {
@@ -54,6 +55,8 @@ fn build(dark: bool) -> Kit {
     (c.hover, c.surface_raised_hover, c.pressed) = (hover, hover, pressed);
     (c.text_muted, c.text_weak, c.icon_muted, c.std_icon) = (muted, muted, muted, muted);
     (c.border_muted, c.border_base, c.border_weak) = (border, border, border);
+    // For what is drawn with lines, such as a map: a border would be too faint.
+    c.border_active = line;
     (c.surface_raised, c.surface_float, c.layer_01) = (background, background, background);
     c.text_invert_strong = text;
     // The primary button, which Rune Kit calls `Submit`.

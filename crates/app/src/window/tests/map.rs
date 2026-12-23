@@ -12,8 +12,11 @@ impl Window {
     }
 
     /// Drags it without letting go.
-    pub fn hold(&mut self, name: &str, (dx, dy): (f32, f32)) -> (f32, f32) {
-        let (x, y) = self.place(name);
+    pub fn hold(&mut self, name: &str, by: (f32, f32)) -> (f32, f32) {
+        self.hold_at(self.place(name), by)
+    }
+
+    fn hold_at(&mut self, (x, y): (f32, f32), (dx, dy): (f32, f32)) -> (f32, f32) {
         self.ui.pointer_move(x, y);
         self.ui.pointer_down(x, y);
         self.ui.pointer_move(x + dx, y + dy);
@@ -22,8 +25,20 @@ impl Window {
     }
 
     fn nodes(&self) -> usize {
-        let nodes = self.document().list("maps.node", &Fields::new());
-        nodes.unwrap().len()
+        self.count("maps.node")
+    }
+
+    fn count(&self, record_type: &str) -> usize {
+        let records = self.document().list(record_type, &Fields::new());
+        records.unwrap().len()
+    }
+
+    /// The names of the source, the type, and the target of the selected relation.
+    fn relation(&self) -> [String; 3] {
+        let get = |id: &str| self.document().get(id).unwrap();
+        let relation = get(self.ui.state.details.selected.as_ref().unwrap());
+        let ends = ["source", "type", "target"].map(|end| relation.reference(end).unwrap());
+        ends.map(|id| get(id).text("name").unwrap().to_owned())
     }
 
     fn selected(&self) -> Option<&str> {
@@ -203,6 +218,143 @@ fn a_double_click_creates_a_concept_there_in_one_step() {
     assert_eq!((window.names("concept").len(), window.nodes()), (3, 0));
 }
 
+/// How much larger than on the plane things are in the scene "map".
+fn scale(window: &Window) -> f32 {
+    (window.place("Exercise").1 - window.place("Sleep").1) / 90.0
+}
+
+#[test]
+fn a_click_selects_a_relation_but_not_what_several_share() {
+    let mut window = Window::scene("map");
+    // On the lines, because the type of the selected one can cover the other's.
+    for relation in [
+        ["Cognitive load", "tires", "Attention"],
+        ["Attention", "limits", "Cognitive load"],
+    ] {
+        let (x, y) = window.place(relation[1]);
+        window.click_at((x + 40.0 * scale(&window), y));
+        assert_eq!(window.relation(), relation);
+    }
+    window.click_on("label", "includes");
+    assert_eq!(window.relation()[1], "limits");
+    // Its branch, just after the box.
+    let (x, y) = window.place("Exercise");
+    window.click_at((x + 54.0 * scale(&window), y));
+    assert_eq!(window.relation(), ["Exercise", "improves", "Attention"]);
+}
+
+#[test]
+fn a_relation_follows_its_concepts_while_they_are_dragged() {
+    let mut window = Window::scene("map");
+    let (x, y) = window.place("tires");
+    window.hold("Cognitive load", (30.0, 0.0));
+    assert!(near(window.place("tires"), (x + 15.0, y)));
+}
+
+#[test]
+fn a_relation_is_bent_in_one_step_and_a_double_click_straightens_it() {
+    let mut window = Window::scene("map");
+    // The dot takes the place of the type, which goes over it.
+    let dot = window.place("limits");
+    window.click_on("label", "limits");
+    let up = 18.0 * scale(&window);
+    assert!(near(window.place("limits"), (dot.0, dot.1 - up)));
+
+    let bent = (dot.0, dot.1 + 80.0);
+    window.hold_at(dot, (0.0, 80.0));
+    assert!(near(window.place("limits"), (bent.0, bent.1 - up)));
+    window.press(Key::Escape);
+    window.ui.pointer_up(bent.0, bent.1);
+    window.frame();
+    assert!(near(window.place("limits"), (dot.0, dot.1 - up)));
+    assert_eq!(window.count("maps.curve"), 1);
+
+    let bend = |window: &mut Window| {
+        window.hold_at(dot, (0.0, 80.0));
+        window.ui.pointer_up(bent.0, bent.1);
+        window.frame();
+        assert!(near(window.place("limits"), (bent.0, bent.1 - up)));
+        assert_eq!(window.count("maps.curve"), 2);
+    };
+    bend(&mut window);
+    undo(&mut window);
+    assert_eq!(window.count("maps.curve"), 1);
+    bend(&mut window);
+    window.click_at(bent);
+    assert_eq!(window.count("maps.curve"), 2);
+    window.click_at(bent);
+    assert_eq!(window.count("maps.curve"), 1);
+    assert!(near(window.place("limits"), (dot.0, dot.1 - up)));
+
+    // The first click puts the dot under the pointer: the second isn't a double click on it.
+    let bent = window.place("strengthens");
+    for _ in 0..2 {
+        window.click_at(bent);
+    }
+    assert_eq!(window.relation()[1], "strengthens");
+    assert_eq!(window.count("maps.curve"), 1);
+}
+
+#[test]
+fn a_bend_survives_inverting_a_relation_but_not_moving_it() {
+    let mut window = Window::scene("map");
+    let relation = window.ui.state.details.selected.clone().unwrap();
+    let project = window.ui.state.explorer.open.clone().unwrap();
+    let record = window.document().get(&relation).unwrap();
+    let [source, target] =
+        ["source", "target"].map(|end| record.reference(end).unwrap().to_string());
+    let concepts = nesso_host::ordered(window.document(), "concept");
+    let other = concepts
+        .iter()
+        .find(|c| c.text("name") == Some("Attention"));
+    let other = other.unwrap().id.to_string();
+    let change = |window: &mut Window, command: &'static str, params| {
+        window.update(move |nesso| drop(nesso.run(command, params).unwrap()));
+    };
+
+    let bent = window.place("strengthens");
+    let ends = json!({ "id": &*relation, "source": target, "target": source });
+    change(&mut window, "relation.update", ends);
+    assert!(near(window.place("strengthens"), bent));
+
+    let ends = json!({ "id": &*relation, "source": other, "target": source });
+    change(&mut window, "relation.update", ends);
+    assert_eq!(window.count("maps.curve"), 1);
+    let moved = window.place("strengthens");
+    let straight = json!({ "project": &*project, "relation": &*relation, "bend": 0 });
+    change(&mut window, "maps.bend", straight);
+    assert_eq!(window.count("maps.curve"), 0);
+    assert!(near(window.place("strengthens"), moved));
+}
+
+#[test]
+fn a_concept_that_joins_goes_near_one_it_is_related_to() {
+    let mut window = Window::scene("map");
+    let project = window.ui.state.explorer.open.clone().unwrap();
+    let concepts = nesso_host::ordered(window.document(), "concept");
+    let load = concepts
+        .iter()
+        .find(|c| c.text("name") == Some("Cognitive load"));
+    let load = load.unwrap().id.to_string();
+    let id = "00000000-0000-4000-8000-000000000001";
+    window.update(move |nesso| {
+        let mut run = |command, params| drop(nesso.run(command, params).unwrap());
+        run("concept.create", json!({ "name": "Stress", "id": id }));
+        run("relation.create", json!({ "source": id, "target": load }));
+        run(
+            "project.add-concept",
+            json!({ "project": project, "concept": id }),
+        );
+    });
+    // On its right, while the grid is under all the others.
+    let (stress, load) = (window.place("Stress"), window.place("Cognitive load"));
+    let right = (stress.0 - load.0) / scale(&window);
+    assert!(
+        (stress.1 - load.1).abs() < 1.0 && (200.0..260.0).contains(&right),
+        "{right}"
+    );
+}
+
 /// A plugin in the place of the map, with this code in its view.
 fn with_view(code: &str) -> Window {
     let mut window = Window::scene("concept");
@@ -233,8 +385,24 @@ fn with_view(code: &str) -> Window {
 
 #[test]
 fn a_view_that_fails_leaves_the_rest_working() {
-    let mut window = with_view(r#"return ui.scene({ layers: [{ type: "circles" }] });"#);
     let shown = |window: &Window| middle(&window.ui.accessibility_json(), "Try again").is_some();
+    let scene =
+        |layer: &str| with_view(&format!("return ui.scene({{ layers: [{{ {layer} }}] }});"));
+    for wrong in [
+        r#"type: "rects", points: [0, 0, NaN, 1]"#,
+        r#"type: "rects", points: [0, 0, null, 1]"#,
+        r#"type: "rects", points: {}"#,
+        r#"type: "rects", points: [], color: "text", border: { color: "none" }"#,
+        // More than Rune passes, which cuts the rest.
+        r#"type: "texts", points: [], color: "text", texts: Array(70_000).fill("a")"#,
+    ] {
+        assert!(shown(&scene(wrong)), "{wrong}");
+    }
+    // Points count as one value.
+    assert!(!shown(&scene(
+        r#"type: "rects", points: Array(70_000).fill(1)"#
+    )));
+    let mut window = with_view(r#"return ui.scene({ layers: [{ type: "circles" }] });"#);
     assert!(shown(&window));
     window.click("Try again");
     assert!(shown(&window));
