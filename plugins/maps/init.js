@@ -281,11 +281,14 @@ const views = {
     nodes.sort((a, b) => over(a) - over(b));
     const lines = route(relations);
     const selected = lines.filter(isSelected);
+    const dots = selected.filter((line) => line.id !== CONNECT).flatMap(drawDots);
     const layers = [
       ...drawLines(lines.filter((line) => !isSelected(line)), false),
       ...drawLines(selected, true),
+      // While one is dragged it passes under the concepts, as its line.
+      ...(pulled ? dots : []),
       ...nodes.flatMap((n) => draw(n, isSelected(n) || n === pulled?.to)),
-      ...selected.filter((line) => line.id !== CONNECT).flatMap(drawDots),
+      ...(pulled ? [] : dots),
       ...nodes.filter(isSelected).flatMap((n) => drawDot(CONNECT, [n.x + n.w, n.y])),
       ...connectHint(nodes, relations),
     ];
