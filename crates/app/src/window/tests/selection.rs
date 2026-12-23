@@ -225,6 +225,24 @@ fn relations_of_one_type_are_renamed_and_inverted_together() {
     undo(&mut window);
     assert_eq!(includes(&window, "includes"), (3, 0));
 
+    // If one can't be inverted, none is.
+    let concepts = &window.ui.state.details.concepts;
+    let id = |name| {
+        &*concepts
+            .iter()
+            .find(|it| it.text("name") == Some(name))
+            .unwrap()
+            .id
+    };
+    let [source, target] = ["Semantic memory", "Memory"].map(id);
+    let twin = json!({ "source": source, "target": target, "type": "includes" });
+    window.run("relation.create", twin);
+    window.click("Invert");
+    assert!(window.ui.state.refused.is_some());
+    assert_eq!(includes(&window, "includes"), (3, 1));
+    undo(&mut window);
+    assert_eq!(includes(&window, "includes"), (3, 0));
+
     // Those of different types only have their count.
     window.shift_click("strengthens");
     assert_eq!(window.counted(), "4 relations");

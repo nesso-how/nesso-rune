@@ -83,6 +83,8 @@ struct Look {
     caller: Caller,
     /// None while the view is drawn, which can't ask for anything.
     asked: Option<Asked>,
+    /// Why something it asked for was refused, even if its code caught the error.
+    refused: Option<String>,
     reads: Reads,
 }
 
@@ -323,7 +325,7 @@ impl Plugins {
         plugin.logged.take();
         let ((), look) = plugin.look(storage, Some(Asked::default()), run);
         // Rune only logs the error of an event, so one written by the plugin counts too.
-        if let Some(problem) = plugin.logged.take() {
+        if let Some(problem) = plugin.logged.take().or(look.refused) {
             plugin.fail(problem);
             return Asked::default();
         }
@@ -348,6 +350,7 @@ impl Plugin {
             document: storage.share(),
             caller: self.caller.clone(),
             asked,
+            refused: None,
             reads: Reads::default(),
         }));
         let answer = run();
@@ -511,7 +514,13 @@ fn call(
         (Lent::Look(look), "get" | "list") => {
             read(&look.document, &look.caller, name, args()?, &mut look.reads)
         }
-        (Lent::Look(look), _) => look.ask(name, args()?),
+        (Lent::Look(look), _) => {
+            let answer = args().and_then(|args| look.ask(name, args));
+            if let Err(error) = &answer {
+                look.refused = Some(error.message.clone());
+            }
+            answer
+        }
     }
 }
 

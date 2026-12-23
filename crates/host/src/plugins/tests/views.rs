@@ -177,6 +177,11 @@ fn a_view_that_fails_says_why_until_it_is_tried_again() {
         ),
         ("while (true) {}", "", "ran longer than"),
         ("", r#"nesso.run("concept.create")"#, "only the commands of"),
+        (
+            "",
+            r#"nesso.run("tally.test"); try { nesso.run("concept.create") } catch (e) {}"#,
+            "only the commands of",
+        ),
         ("", "nesso.apply([])", "by running a command"),
         ("", "nesso.select([1])", "a list of ids"),
         ("", "null.x", "init.js"),
