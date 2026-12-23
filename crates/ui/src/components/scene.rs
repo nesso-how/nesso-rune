@@ -8,10 +8,11 @@ use rune::{
 };
 use rune_kit::headless::{
     node_graph::distance_to_path,
-    zoom_pan::{CanvasBounds, ZoomPanGeom, magnify_zoom_factor, wheel_zoom_factor},
+    zoom_pan::{CanvasBounds, ZoomPanGeom},
 };
 use std::{
     cell::{Cell, RefCell},
+    f32::consts::LN_2,
     rc::Rc,
 };
 
@@ -367,12 +368,15 @@ pub fn scene<S: 'static>(
             left.size.take();
         })
         .on_wheel_any(move |wheel, tx| {
-            wheeled.zoom([wheel.x, wheel.y], wheel_zoom_factor(-wheel.dy));
+            // As fast as in the previous Nesso; Rune Kit's own is seven times faster.
+            wheeled.zoom([wheel.x, wheel.y], (wheel.dy * 0.002).exp2());
             tx.live_only();
             true
         })
         .on_magnify_any(move |pinch, tx| {
-            pinched.zoom([pinch.x, pinch.y], magnify_zoom_factor(pinch.delta));
+            // Also as there, where a browser turns a pinch into a wheel.
+            let by = (1.0 + pinch.delta).max(0.01).powf(2.0 * LN_2);
+            pinched.zoom([pinch.x, pinch.y], by);
             tx.live_only();
             true
         })
