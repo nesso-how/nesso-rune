@@ -17,7 +17,7 @@ fn measure() {
     fs::create_dir_all(&folder.0).unwrap();
     let file = folder.0.join("backup.json");
     fs::write(&file, backup().to_string()).unwrap();
-    let mut times = [const { Vec::new() }; 6];
+    let mut times = [const { Vec::new() }; 7];
 
     for i in 0..10 {
         let document = folder.0.join(i.to_string());
@@ -61,6 +61,12 @@ fn measure() {
             times[5].push(window.time(|ui| ui.pointer_move(x + i as f32, y)));
         }
         assert!((window.place(&name).0 - x - 20.0).abs() < 1.0);
+        window.ui.pointer_up(x + 20.0, y);
+        window.click_on("list-item", "Graph");
+        for _ in 0..20 {
+            times[6].push(window.time(|_| {}));
+        }
+        assert!(window.ui.state.graph.is_moving());
         window.quit();
     }
 
@@ -71,6 +77,7 @@ fn measure() {
         "Read a backup",
         "Add what it holds",
         "Drag one of 200 concepts",
+        "Move the graph of all",
     ];
     println!("{:30}{:>10}{:>10}", "milliseconds", "median", "slowest");
     for (name, mut times) in names.into_iter().zip(times) {

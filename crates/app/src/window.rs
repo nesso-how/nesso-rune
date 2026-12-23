@@ -4,6 +4,7 @@ use crate::{
     center,
     details::{self, Details},
     explorer::{self, Explorer},
+    graph::{self, Graph},
     import::{self, Importing},
     messages::{self, Question},
     plugins, remembered,
@@ -35,6 +36,7 @@ pub struct Nesso {
     pub explorer: Explorer,
     pub sidebar: PaneState,
     pub details: Details,
+    pub graph: Graph,
     pub question: Option<Question>,
     pub search: Search,
     pub import: Importing,
@@ -123,6 +125,7 @@ impl Nesso {
             explorer: Explorer::new(),
             sidebar: pane(260.0),
             details: Details::new(),
+            graph: Graph::new(),
             question: None,
             search: Search::default(),
             import: Importing::default(),
@@ -317,6 +320,7 @@ impl Nesso {
         if let Phase::Open(storage) = &self.phase {
             let open = self.explorer.open.as_deref();
             self.details.show(storage.document(), open);
+            self.graph.show(storage.document(), &self.details, open);
         }
     }
 }
@@ -344,6 +348,12 @@ pub fn load(
 fn now() -> i64 {
     let time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     time.map_or(0, |time| time.as_millis() as i64)
+}
+
+/// Before each frame. Returns whether to draw the window again.
+pub fn poll(nesso: &mut Nesso, now: f64, tx: &mut Tx) -> bool {
+    let toast = import::poll(nesso, now);
+    graph::poll(nesso, tx) || toast
 }
 
 pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, _: &mut Tx) -> bool {
@@ -375,6 +385,11 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
     cx.help_look(tooltips(theme));
     let mut overlays = Vec::new();
     let system = cx.chrome_insets();
+    // The map and the graph each start and end on their own.
+    let key = match nesso.explorer.open {
+        Some(_) => "project",
+        None => "graph",
+    };
     let main = |(start, end), name, action: Option<El>, content: Option<El>| {
         col()
             .w_full()
@@ -386,7 +401,7 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
                 action,
             ))
             .children(messages::notices(nesso, theme))
-            .children(content.map(|content| content.key("content").grow(1.0).min_h(0.0)))
+            .children(content.map(|content| content.key(key).grow(1.0).min_h(0.0)))
     };
     messages::question(nesso, theme, &mut overlays);
     let window = match &nesso.phase {
@@ -403,9 +418,10 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
             let (action, content) = if nesso.explorer.open.is_some() {
                 let view = center::view(nesso, dark);
                 (Some(center::action(theme)), view)
+            } else if nesso.explorer.empty {
+                (None, Some(explorer::first_launch(theme)))
             } else {
-                let empty = nesso.explorer.empty;
-                (None, empty.then(|| explorer::first_launch(theme)))
+                (None, Some(graph::view(nesso, theme)))
             };
             let end = if panel.is_some() {
                 0.0

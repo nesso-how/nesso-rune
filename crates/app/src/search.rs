@@ -139,13 +139,19 @@ fn choose(nesso: &mut Nesso, id: &str, tx: &mut Tx) {
         nesso.run("project.add-concept", params);
         return;
     }
-    let Some(document) = nesso.document() else {
-        return;
-    };
     if nesso.explorer.projects().any(|project| *project.id == *id) {
         details::go(nesso, Some(id.into()), None);
         return;
     }
+    open_concept(nesso, id);
+}
+
+/// Opens it in the open project if it is there, otherwise in the first of its projects. In the
+/// graph, if it is in none.
+pub fn open_concept(nesso: &mut Nesso, id: &str) {
+    let Some(document) = nesso.document() else {
+        return;
+    };
     let projects = linked(document, "concept", Some(id), "project");
     let open = nesso.explorer.open.as_deref();
     let here = projects.iter().find(|project| Some(&*project.id) == open);

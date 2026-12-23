@@ -80,7 +80,7 @@ impl Connections {
 }
 
 /// The name of its type, if it has one.
-fn kind(document: &Document, relation: &Record) -> String {
+pub fn kind(document: &Document, relation: &Record) -> String {
     let found = relation.reference("type").and_then(|id| document.get(id));
     let name = found.and_then(|found| found.text("name"));
     name.unwrap_or_default().trim().to_owned()

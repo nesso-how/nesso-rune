@@ -136,6 +136,7 @@ fn add(nesso: &mut Nesso, import: Import, tx: &mut Tx) {
         Ok(json!({}))
     });
     if added.is_some() {
+        nesso.graph.camera.refit();
         details::go(nesso, None, None);
         let until = tx.clock() + TOAST;
         tx.wake_at(until);
@@ -144,7 +145,7 @@ fn add(nesso: &mut Nesso, import: Import, tx: &mut Tx) {
 }
 
 /// Closes the toast when its time is over.
-pub fn poll(nesso: &mut Nesso, now: f64, _: &mut Tx) -> bool {
+pub fn poll(nesso: &mut Nesso, now: f64) -> bool {
     let toast = &mut nesso.import.toast;
     toast.take_if(|(_, until)| *until <= now).is_some()
 }

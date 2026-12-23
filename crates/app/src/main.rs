@@ -4,7 +4,9 @@ mod center;
 mod connections;
 mod details;
 mod explorer;
+mod graph;
 mod import;
+mod layout;
 mod messages;
 mod plugins;
 mod remembered;
@@ -24,7 +26,7 @@ fn app() -> App<Nesso> {
         fonts: FONTS,
         families: FAMILIES,
         on_key: Some(window::on_key),
-        poll: Some(import::poll),
+        poll: Some(window::poll),
         ..AppSpec::without_init("Nesso", (1100.0, 720.0), window::view)
     });
     let handle = app.handle();

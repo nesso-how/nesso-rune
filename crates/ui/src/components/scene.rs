@@ -46,6 +46,11 @@ pub enum Layer {
         style: TextStyle,
         width: f32,
         color: Color,
+        /// Hidden where the zoom makes them too small to read.
+        hides: bool,
+        /// For texts over other shapes, an edge of this color around the letters. Past 100% they
+        /// stay the same size, so they come apart, and keep this part of their height in place.
+        edge: Option<(Color, f32)>,
     },
 }
 
@@ -83,7 +88,14 @@ pub enum DragPhase {
 
 /// The part of the plane that is shown, kept by the caller. Moving it doesn't draw the scene again.
 pub struct Camera {
+    /// Whether it shows every rectangle, wherever they go, until the person moves it.
+    follows: bool,
+    moved: Cell<bool>,
     scale: Live<f32>,
+    /// The opacity of the texts that hide.
+    small: Live<f32>,
+    /// The scale of the texts with an edge, over that of the plane.
+    edged: Live<f32>,
     offset: Live<[f32; 2]>,
     /// Of the element.
     size: Cell<[f32; 2]>,
@@ -94,6 +106,7 @@ pub struct Camera {
     gesture: RefCell<Gesture>,
     /// What the last click was on.
     clicked: RefCell<Option<String>>,
+    hovered: RefCell<Option<String>>,
 }
 
 #[derive(Clone, Default)]
@@ -126,6 +139,8 @@ const PLANE: ZoomPanGeom = ZoomPanGeom {
 };
 /// A few concepts don't fill the window.
 const MAX_FIT: f32 = 1.2;
+/// Under this scale small texts hide.
+const READABLE: f32 = 0.45;
 /// How far the pointer can move in a click.
 const STILL: f32 = 4.0;
 /// How far from a curve a click still takes it, in points of the screen.
@@ -139,7 +154,11 @@ const FAR: f32 = 20_000.0;
 impl Default for Camera {
     fn default() -> Self {
         Self {
+            follows: false,
+            moved: Cell::default(),
             scale: Live::new(1.0),
+            small: Live::new(1.0),
+            edged: Live::new(1.0),
             offset: Live::new([0.0; 2]),
             size: Cell::default(),
             fitted: RefCell::default(),
@@ -147,11 +166,34 @@ impl Default for Camera {
             revealed: Cell::default(),
             gesture: RefCell::default(),
             clicked: RefCell::default(),
+            hovered: RefCell::default(),
         }
     }
 }
 
 impl Camera {
+    /// For what moves on its own. It also stays where it is when the scene goes away and comes
+    /// back.
+    pub fn following() -> Self {
+        Self {
+            follows: true,
+            ..Self::default()
+        }
+    }
+
+    /// Shows every rectangle again, from the next time the scene is drawn.
+    pub fn refit(&self) {
+        self.fitted.take();
+        self.moved.set(false);
+    }
+
+    fn set(&self, scale: f32, offset: [f32; 2]) {
+        self.scale.set(scale);
+        self.small.set(if scale < READABLE { 0.0 } else { 1.0 });
+        self.edged.set(scale.recip().min(1.0));
+        self.offset.set(offset);
+    }
+
     fn fit(&self) {
         let size @ [width, height] = self.size.get();
         if width * height == 0.0 {
@@ -160,6 +202,10 @@ impl Camera {
         let Some(rect) = self.fitting.take() else {
             return;
         };
+        if self.follows {
+            // The window can still change size.
+            self.fitting.set(Some(rect));
+        }
         let geometry = ZoomPanGeom {
             viewport: size,
             min_scale: 0.01,
@@ -167,12 +213,17 @@ impl Camera {
             ..PLANE
         };
         let (scale, [x, y]) = geometry.fit_rect(rect);
-        self.scale.set(scale);
-        self.offset.set([width / 2.0 + x, height / 2.0 + y]);
+        self.set(scale, [width / 2.0 + x, height / 2.0 + y]);
+    }
+
+    /// From now on it is where the person put it.
+    fn hold(&self) {
+        self.moved.set(true);
+        self.fitting.take();
     }
 
     /// Moves only as much as needed.
-    fn reveal(&self, [x, y, w, h]: [f32; 4]) {
+    pub fn reveal(&self, [x, y, w, h]: [f32; 4]) {
         let (scale, size, mut offset) = (self.scale.get(), self.size.get(), self.offset.get());
         for (i, (start, length)) in [(x, w), (y, h)].into_iter().enumerate() {
             let least = MARGIN - start * scale;
@@ -193,8 +244,8 @@ impl Camera {
         let geometry = ZoomPanGeom { min_scale, ..PLANE };
         let zoomed = geometry.zoom_about(scale, self.offset.get(), scale * by, at);
         if let Some((scale, offset)) = zoomed {
-            self.scale.set(scale);
-            self.offset.set(offset);
+            self.hold();
+            self.set(scale, offset);
         }
     }
 
@@ -240,6 +291,7 @@ impl Camera {
                 (Some(id), Action::Drag { by, phase })
             }
             Gesture::Pan([left, top]) => {
+                self.hold();
                 self.offset.set([left + by[0], top + by[1]]);
                 return None;
             }
@@ -250,13 +302,15 @@ impl Camera {
 }
 
 /// When it appears or `fit` changes, the camera shows every rectangle with an id; when `reveal`
-/// does, it moves to have that rectangle in view.
+/// does, it moves to have that rectangle in view. `on_hover` is told when the pointer goes over
+/// something else, or nothing.
 pub fn scene<S: 'static>(
     theme: &Theme,
     camera: &Rc<Camera>,
     layers: Vec<Layer>,
     fit: &str,
     reveal: Option<[f32; 4]>,
+    on_hover: Option<fn(&mut S, Option<String>)>,
     on_event: impl Fn(&mut S, SceneEvent, &mut Tx) + 'static,
 ) -> El {
     let mut boxes = Vec::new();
@@ -313,22 +367,43 @@ pub fn scene<S: 'static>(
                 style,
                 width,
                 color,
-            } => plane.extend(points.iter().zip(texts).map(|([x, y], content)| {
-                let text = text(content)
-                    .absolute(x - width / 2.0, y - style.line_px() / 2.0)
-                    .w(width)
-                    .align(Align::Center)
-                    .truncate()
-                    .font(style)
-                    .color(color);
-                ([color; 2], text)
-            })),
+                hides,
+                edge,
+            } => {
+                let texts = points.iter().zip(texts).map(|([x, y], content)| {
+                    let text = text(content)
+                        .absolute(x - width / 2.0, y - style.line_px() / 2.0)
+                        .w(width)
+                        .align(Align::Center)
+                        .truncate()
+                        .font(style)
+                        .color(color);
+                    match edge {
+                        Some((edge, anchor)) => text
+                            .text_stroke(2.0, edge)
+                            .origin(0.5, anchor)
+                            .live_scale(&camera.edged),
+                        None => text,
+                    }
+                });
+                if hides {
+                    let texts = el().absolute(0.0, 0.0).children(texts);
+                    plane.push(([color; 2], texts.live_opacity(&camera.small)));
+                } else {
+                    plane.extend(texts.map(|text| ([color; 2], text)));
+                }
+            }
         }
     }
 
     let all = boxes.iter().map(|(rect, _)| *rect).reduce(around);
     let all = Some(all.unwrap_or_default());
-    if *camera.fitted.borrow() != fit {
+    let fits = if camera.follows {
+        !camera.moved.get()
+    } else {
+        *camera.fitted.borrow() != fit
+    };
+    if fits {
         camera.fitted.replace(fit.into());
         camera.fitting.set(all);
         camera.fit();
@@ -337,7 +412,7 @@ pub fn scene<S: 'static>(
     }
     camera.revealed.set(reveal);
 
-    let hit = move |[x, y]: [f32; 2], reach: f32| {
+    let hit = Rc::new(move |[x, y]: [f32; 2], reach: f32| {
         let inside = |[left, top, w, h]: [f32; 4]| {
             (left..left + w).contains(&x) && (top..top + h).contains(&y)
         };
@@ -351,9 +426,14 @@ pub fn scene<S: 'static>(
         let near = near.filter(|(away, _)| *away <= reach);
         let nearest = near.min_by(|(a, _), (b, _)| a.total_cmp(b));
         nearest.map(|(_, target)| target.clone())
-    };
+    });
     let [sized, left, wheeled, pinched, dragged] = [(); 5].map(|()| camera.clone());
-    el().w_full()
+    let scene = match on_hover {
+        Some(on_hover) => hovers(el(), camera, hit.clone(), on_hover),
+        None => el(),
+    };
+    scene
+        .w_full()
         .h_full()
         .clip_rounded(0.0)
         .on_layout_any(move |[_, _, w, h], tx| {
@@ -362,6 +442,10 @@ pub fn scene<S: 'static>(
             tx.live_only();
         })
         .on_unmount_any(move |_| {
+            left.hovered.take();
+            if left.follows {
+                return;
+            }
             // It can come back as it was, without this function being called.
             left.fitted.take();
             left.fitting.set(all);
@@ -381,7 +465,7 @@ pub fn scene<S: 'static>(
             true
         })
         .on_drag(
-            move |state: &mut S, drag: &mut Drag, tx| match dragged.drag(drag, &hit) {
+            move |state: &mut S, drag: &mut Drag, tx| match dragged.drag(drag, &*hit) {
                 Some(event) => on_event(state, event, tx),
                 None => tx.live_only(),
             },
@@ -400,6 +484,37 @@ pub fn scene<S: 'static>(
                         .map(|(at, (colors, shape))| shape.key(format!("{at} {colors:?}"))),
                 ),
         )
+}
+
+/// Reports what is under the pointer only when it changes, so nothing else is drawn again.
+fn hovers<S: 'static>(
+    scene: El,
+    camera: &Rc<Camera>,
+    hit: Rc<impl Fn([f32; 2], f32) -> Option<Target> + 'static>,
+    on_hover: fn(&mut S, Option<String>),
+) -> El {
+    let [over, left] = [(); 2].map(|()| camera.clone());
+    scene
+        .on_pointer_move_local(move |state: &mut S, pointer, tx| {
+            let scale = over.scale.get();
+            let at = PLANE.screen_to_world(scale, over.offset.get(), [pointer.x, pointer.y]);
+            let id = hit(at, REACH / scale).map(|target| target.id);
+            // What is being dragged can be a little behind the pointer.
+            let busy = !matches!(*over.gesture.borrow(), Gesture::None);
+            if busy || *over.hovered.borrow() == id {
+                tx.live_only();
+            } else {
+                over.hovered.replace(id.clone());
+                on_hover(state, id);
+            }
+        })
+        .on_hover_change(move |state: &mut S, inside, tx| {
+            if inside || left.hovered.take().is_none() {
+                tx.live_only();
+            } else {
+                on_hover(state, None);
+            }
+        })
 }
 
 impl Targets {

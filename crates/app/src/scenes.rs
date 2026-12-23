@@ -59,6 +59,23 @@ pub const SCENES: &[(&str, Scene)] = &[
         map(n);
         n.details.pane.set_width(200.0);
     }),
+    ("graph", |n| graph(n, 60)),
+    ("graph-few", |n| graph(n, 4)),
+    ("graph-many", |n| graph(n, 400)),
+    ("graph-narrow", |n| {
+        graph(n, 60);
+        n.sidebar.set_width(200.0);
+        n.details.pane.set_width(200.0);
+    }),
+    ("graph-selected", |n| {
+        graph(n, 60);
+        let concepts = &n.details.concepts;
+        let hub = concepts
+            .iter()
+            .find(|it| it.text("name") == Some("Memory 0"));
+        let hub = hub.map(|concept| concept.id.to_string());
+        details::select(n, hub);
+    }),
     ("delete-concept", |n| {
         concept(n);
         n.question = Some(Question::DeleteConcept {
@@ -234,6 +251,35 @@ fn map(nesso: &mut Nesso) {
         json!({ "project": project, "relation": bent, "bend": -0.25 }),
     );
     details::go(nesso, Some(project), Some(bent));
+}
+
+/// Every concept, with none selected: some have more relations than others, some are in two
+/// projects, and some in none.
+fn graph(nesso: &mut Nesso, count: usize) {
+    empty(nesso);
+    let mut create = |what: &str, fields: Json| create(nesso, what, fields);
+    let projects = ["Learning", "Health", "Work"];
+    let projects = projects.map(|name| create("project", json!({ "name": name })));
+    let concepts = (0..count).map(|i| {
+        let name = ["Memory", "Sleep", "Habit", "Working method", "Energy"][i % 5];
+        let project = projects.get(i * 4 / count);
+        let fields = json!({ "name": format!("{name} {i}"), "project": project });
+        create("concept", fields)
+    });
+    let concepts: Vec<_> = concepts.collect();
+    for i in 1..count {
+        // Mostly with one of the same project.
+        let near = i / 4 + i % 3 * count / 40;
+        let [source, target] = [&concepts[i], &concepts[near.min(i - 1)]];
+        let kind = ["causes", "is part of", ""][i % 3];
+        let relation = json!({ "source": source, "target": target, "type": kind });
+        create("relation", relation);
+    }
+    for concept in concepts.iter().step_by(15) {
+        let shared = json!({ "project": projects[2], "concept": concept });
+        nesso.run("project.add-concept", shared);
+    }
+    details::go(nesso, None, None);
 }
 
 fn create(nesso: &mut Nesso, what: &str, fields: Json) -> String {

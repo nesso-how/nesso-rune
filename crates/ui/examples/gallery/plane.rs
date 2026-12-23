@@ -72,6 +72,8 @@ pub fn view(g: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
             style: theme.ty.ui,
             width: w - 24.0,
             color: theme.c.text_base,
+            hides: false,
+            edge: None,
         };
         [rects, text]
     });
@@ -101,6 +103,7 @@ pub fn view(g: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
         &g.plane.camera,
         arrow.into_iter().chain(layers).collect(),
         "boxes",
+        None,
         None,
         on_event,
     );

@@ -31,7 +31,7 @@ pub struct Explorer {
     pub groups_open: bool,
     /// The row being dragged, and where it would go.
     drag: Option<(String, Option<Place>)>,
-    /// No projects and no concepts, as at the first launch.
+    /// No concepts, as at the first launch.
     pub empty: bool,
 }
 
@@ -143,7 +143,7 @@ impl Explorer {
             self.rows.select(&cursor);
         }
         self.open.take_if(|id| document.get(id).is_none());
-        self.empty = projects.is_empty() && ordered(document, "concept").is_empty();
+        self.empty = ordered(document, "concept").is_empty();
     }
 
     pub fn rename(&mut self, row: &str, tx: &mut Tx) {
@@ -365,6 +365,11 @@ pub fn view(nesso: &Nesso, dark: bool, start: f32, overlays: &mut Vec<El>) -> El
         .leading(icon(&icons::SEARCH, 16.0).color(theme.c.icon_muted))
         .trailing_accessory(shortcut)
         .on_press(search::open);
+    let graph = ListRow::new("Graph")
+        .leading(icon(&icons::WAYPOINTS, 16.0).color(theme.c.icon_muted))
+        .selected(nesso.explorer.open.is_none() && !nesso.explorer.empty)
+        .on_press(|nesso: &mut Nesso| details::go(nesso, None, None));
+    let top = [search.build(theme), graph.build(theme)];
     let rows = col().w_full().grow(1.0).min_h(0.0).px(8.0).pt(12.0);
     let (sun_or_moon, label) = if dark {
         (&icons::SUN, "Light theme")
@@ -388,7 +393,7 @@ pub fn view(nesso: &Nesso, dark: bool, start: f32, overlays: &mut Vec<El>) -> El
             header_title(theme, ""),
             actions,
         ))
-        .child(col().w_full().px(8.0).pt(12.0).child(search.build(theme)))
+        .child(col().w_full().px(8.0).pt(12.0).gap(2.0).children(top))
         .child(rows.child(self::rows(nesso, theme)))
         .child(row().w_full().px(8.0).py(8.0).child(switch.build(theme)))
 }
@@ -564,11 +569,15 @@ fn groups(explorer: &Explorer, row: &str, current: Option<&str>) -> Vec<MenuEntr
     entries
 }
 
-/// The open project's name, if any.
+/// What the center shows, if anything: the open project, or the graph.
 pub fn title(nesso: &Nesso) -> &str {
     let explorer = &nesso.explorer;
     let open = explorer.open.as_ref().and_then(|id| explorer.rows.get(id));
-    open.map_or("", |project| &project.label)
+    match open {
+        Some(project) => &project.label,
+        None if explorer.empty => "",
+        None => "Graph",
+    }
 }
 
 /// What to do when there is nothing yet.
