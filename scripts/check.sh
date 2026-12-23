@@ -20,11 +20,13 @@ done | awk '
   END { exit failed }
 '
 
-# Counts merged PRs, whose squash commits end in (#N).
-git log --format=%s | awk '
-  /^refactor: simplify the repo/ { done = 1 }
-  !done && /\(#[0-9]+\)$/ { count++ }
-  END { if (count >= 5) print "warning: " count " PRs since the repo was last simplified; see Workflow in AGENTS.md" }
-'
+# CI has only the last commit, so there is nothing to compare with.
+last=$(git log -1 --format=%H --grep='^refactor: simplify the repo')
+if [ -n "$last" ]; then
+  git diff --numstat "$last" -- '*.rs' ':!spike' | awk '
+    { grown += $1 - $2 }
+    END { if (grown >= 2000) print "warning: " grown " more lines of Rust since the repo was last simplified; see Workflow in AGENTS.md" }
+  '
+fi
 
 echo "All checks passed."
