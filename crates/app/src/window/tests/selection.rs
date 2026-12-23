@@ -13,7 +13,7 @@ impl Window {
         self.ui.physical_input(PhysicalInput::Modifiers(mods));
     }
 
-    fn shift_click(&mut self, name: &str) {
+    pub fn shift_click(&mut self, name: &str) {
         self.shift(true);
         self.click_on("label", name);
         self.shift(false);

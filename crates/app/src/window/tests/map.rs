@@ -509,6 +509,12 @@ fn a_shared_end_is_moved_for_all_in_one_step_or_for_none() {
     let moved = |it: &String| it.replace("improves > Attention", "improves > Cognitive load");
     let after: Vec<_> = before.iter().map(moved).collect();
     assert_eq!(connections::relations(&window), after);
+
+    // With another relation selected too, it can't be grabbed: the drag moves the plane.
+    window.click_on("label", "includes");
+    window.shift_click("strengthens");
+    window.pull(window.beside("Memory", 50.0, 0.0), load);
+    assert_eq!(connections::relations(&window), after);
 }
 
 #[test]
