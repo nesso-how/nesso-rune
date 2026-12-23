@@ -153,12 +153,12 @@ function draw({ id, name, x, y, w }, selected) {
   ];
 }
 
-function drawLines(lines, selected) {
+function drawLines(lines, selected, only) {
   const color = selected ? "primary" : "line";
   const targets = (lines) => ({ ids: lines.map((line) => line.ids), drag: false });
   const labeled = lines.filter((line) => line.label);
-  // Over the dot that bends it.
-  const labelAt = ({ middle: [x, y], bends }) => [x, selected && bends ? y - 18 : y];
+  // Over the dot that bends it, which is there only with one selected.
+  const up = only ? 18 : 0;
   return [
     {
       type: "curves",
@@ -174,17 +174,19 @@ function drawLines(lines, selected) {
     },
     {
       type: "rects",
-      points: labeled.flatMap((line) => {
-        const [x, y] = labelAt(line);
-        return [x - line.label.w / 2 - 4, y - 8, line.label.w + 8, 16];
-      }),
+      points: labeled.flatMap(({ label, middle: [x, y] }) => [
+        x - label.w / 2 - 4,
+        y - up - 8,
+        label.w + 8,
+        16,
+      ]),
       color: "background",
       ...targets(labeled),
     },
     {
       ...LABEL,
       type: "texts",
-      points: labeled.flatMap(labelAt),
+      points: labeled.flatMap(({ middle: [x, y] }) => [x, y - up]),
       texts: labeled.map((line) => line.label.text),
       width: LABEL_WIDTH,
       color: selected ? "text" : "muted",
@@ -293,7 +295,7 @@ const views = {
     const dots = lines.filter(isHeld).flatMap(drawDots);
     const layers = [
       ...drawLines(lines.filter((line) => !isWhole(line)), false),
-      ...drawLines(selected, true),
+      ...drawLines(selected, true, only),
       // While one is dragged it passes under the concepts, as its line.
       ...(pulled ? dots : []),
       ...nodes.flatMap((n) => draw(n, isSelected(n) || n === pulled?.to)),
