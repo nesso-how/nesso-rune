@@ -207,6 +207,7 @@ fn a_view_that_fails_says_why_until_it_is_tried_again() {
 #[test]
 fn a_text_is_as_wide_as_it_is_drawn() {
     let code = r#"const [small, large] = [14, 28].map((size) => nesso.measure("Memory", { size }));
-        if (!(small > 30 && large > 1.8 * small && large < 160)) throw new Error(`${small} ${large}`)"#;
+        const bold = nesso.measure("Memory", { size: 28, bold: true });
+        if (!(small > 30 && large > 1.8 * small && bold > large && bold < 160)) throw new Error(`${small} ${large} ${bold}`)"#;
     assert_eq!(Window::new(code, "").problem(), None);
 }

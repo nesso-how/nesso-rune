@@ -561,7 +561,8 @@ fn measure([text, look, _]: [Json; 3]) -> Result<String, Error> {
         .as_str()
         .ok_or_else(|| refuse("measure needs a text"))?;
     let size = look["size"].as_f64().unwrap_or(13.0);
-    let style = TextStyle::new(size as f32, 400.0);
+    let weight = if look["bold"] == true { 600.0 } else { 400.0 };
+    let style = TextStyle::new(size as f32, weight);
     Ok(rune::text::measure(text, &[], style, None).0.to_string())
 }
 

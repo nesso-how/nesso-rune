@@ -84,6 +84,7 @@ pub fn view(g: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
             style: theme.ty.ui,
             width: w - 24.0,
             color: theme.c.text_base,
+            strikethrough: false,
             hides: false,
             edge: None,
         };

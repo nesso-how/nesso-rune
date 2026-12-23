@@ -278,6 +278,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
             style: TextStyle::new(12.0, 400.0),
             width: 180.0,
             color: look.name,
+            strikethrough: false,
             hides: at == rest,
             edge: Some((c.bg_base, 0.0)),
         });
@@ -298,6 +299,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
         style: theme.ty.small_medium,
         width: 180.0,
         color: c.text_muted,
+        strikethrough: false,
         hides: false,
         edge: Some((c.bg_base, 0.5)),
     });

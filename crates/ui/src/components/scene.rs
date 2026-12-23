@@ -48,6 +48,7 @@ pub enum Layer {
         style: TextStyle,
         width: f32,
         color: Color,
+        strikethrough: bool,
         /// Hidden where the zoom makes them too small to read.
         hides: bool,
         /// For texts over other shapes, an edge of this color around the letters. Past 100% they
@@ -417,16 +418,19 @@ pub fn scene<S: 'static>(
                 style,
                 width,
                 color,
+                strikethrough,
                 hides,
                 edge,
             } => {
                 let texts = points.iter().zip(texts).map(|([x, y], content)| {
+                    let struck = if strikethrough { content.len() } else { 0 };
                     let text = text(content)
                         .absolute(x - width / 2.0, y - style.line_px() / 2.0)
                         .w(width)
                         .align(Align::Center)
                         .truncate()
                         .font(style)
+                        .strike(0, struck, None)
                         .color(color);
                     match edge {
                         Some((edge, anchor)) => text
