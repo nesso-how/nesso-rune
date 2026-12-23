@@ -32,7 +32,19 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 | Search by name, over concepts and projects | nothing, but real data is unusable without it |
 | Import from the current Nesso | nothing, but it lets us try with real data |
 
-**Order**, for what is left: the rest of the window, the map and the import, then the trial week.
+**Order**, for what is left:
+
+1. Simplifying the repo, which `scripts/check.sh` says is due.
+2. The buttons in "Controls of the map". With them, the "+" in the header that covers the title of the right panel when the window is 480 points wide.
+3. The rest of the map: colors and styles, also when importing, selecting several, sections, and boxes around nearby concepts.
+4. Copy, cut, and paste.
+5. Filters and outlines on the graph.
+6. Trying by hand what is listed below, then an installed app and the trial week.
+
+**To try by hand on a Mac.** The maintainer isn't always at a computer, so what needs gestures or a real window is merged after its tests and listed here. Remove each once tried.
+
+- After "Connect to…", the cursor goes in the type of the relation, with the list of types open.
+- The dot at the end of a relation passes under the concepts while it is dragged.
 
 **Done when** the maintainer has used it for a week on real projects. If the old Nesso is still the one they go back to, we find out why before going on.
 
