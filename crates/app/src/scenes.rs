@@ -34,6 +34,18 @@ pub const SCENES: &[(&str, Scene)] = &[
         concept(n);
         n.details.menu = Some(PointerPress { x: 1080.0, y: 28.0 });
     }),
+    ("connections", |n| {
+        connected(n);
+    }),
+    ("connections-narrow", |n| {
+        connected(n);
+        n.details.pane.set_width(200.0);
+    }),
+    ("relation", relation),
+    ("relation-narrow", |n| {
+        relation(n);
+        n.details.pane.set_width(200.0);
+    }),
     ("delete-concept", |n| {
         concept(n);
         n.question = Some(Question::DeleteConcept {
@@ -86,6 +98,35 @@ fn concept(nesso: &mut Nesso) {
     details::go(nesso, nesso.explorer.open.clone(), curve);
 }
 
+/// Connects that concept to others, one of them outside the project. Returns the first relation,
+/// which is also in another project.
+fn connected(nesso: &mut Nesso) -> String {
+    concept(nesso);
+    let outside = create(nesso, "concept", json!({ "name": "Savings method" }));
+    // By name.
+    let [curve, spaced, working] = [0, 1, 2].map(|i| nesso.details.concepts[i].id.to_string());
+    let methods = &*nesso.details.projects[1].id;
+    let shared = json!({ "project": methods, "concept": spaced });
+    nesso.run("project.add-concept", shared);
+    let mut connect = |source: &str, target: &str, kind: &str| {
+        let ends = json!({ "source": source, "target": target, "type": kind });
+        create(nesso, "relation", ends)
+    };
+    connect(&curve, &working, "");
+    connect(&curve, &outside, "is measured with");
+    connect(&spaced, &curve, "slows down")
+}
+
+fn relation(nesso: &mut Nesso) {
+    let relation = connected(nesso);
+    details::go(nesso, nesso.explorer.open.clone(), Some(relation));
+}
+
+fn create(nesso: &mut Nesso, what: &str, fields: Json) -> String {
+    let answer = nesso.run(&format!("{what}.create"), fields);
+    id(&answer.expect("the sample is valid"))
+}
+
 fn id(answer: &Json) -> String {
     answer["id"].as_str().expect("it has an id").to_owned()
 }
@@ -114,10 +155,7 @@ fn empty(nesso: &mut Nesso) {
 /// Returns the open project.
 fn sample(nesso: &mut Nesso) -> String {
     empty(nesso);
-    let mut create = |what: &str, fields: Json| {
-        let answer = nesso.run(&format!("{what}.create"), fields);
-        id(&answer.expect("the sample is valid"))
-    };
+    let mut create = |what: &str, fields: Json| create(nesso, what, fields);
     let psychology = create("group", json!({ "name": "Psychology" }));
     create("group", json!({ "name": "History" }));
     let note = "How we keep what we learn, and why we lose it.";
