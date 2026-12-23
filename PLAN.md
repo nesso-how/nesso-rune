@@ -29,7 +29,7 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 | Map as a plugin | whether the API is enough without private access |
 | Overview graph, built into the app | whether large graphs stay fast; it also shows concepts that are in no project |
 | Saving to disk, undo, and redo | whether flat records hold up |
-| Search by name, over concepts and projects, with Cmd+K; before typing it shows the first eight projects | nothing, but real data is unusable without it |
+| Search by name, over concepts and projects | nothing, but real data is unusable without it |
 | Import from the current Nesso | nothing, but it lets us try with real data |
 
 **Order**, for what is left: the rest of the window, the map, the overview graph and the import, then the trial week.
@@ -211,16 +211,14 @@ Each "…" menu acts on what it sits next to:
 |---|---|---|
 | Navbar | the open project | plugin commands only, as today |
 
-- **Add to project**, among a concept's projects, comes with search, which finds the project.
 - The right panel can shrink to 200 px, as today, and every section has to fit. So Maps shows the color as one swatch that opens the presets and a custom color, not as a row of presets.
-- Search results show no colors, as the connections list: a color belongs to a concept on one project's map, and to the Maps plugin.
 
 **Selection**
 
 There is one selection for the whole window: views read and change it, so plugins work together without knowing each other. Today it is one concept or one relation; still to build:
 
 - **What:** also the records a plugin makes selectable, such as an excerpt or a source. Not groups, nor internal records such as nodes and answers.
-- **How:** also a click in a view, a search result, or a command.
+- **How:** also a click in a view, or a command.
 - **Back to the project:** also a click on the empty space of a view.
 - **Switching view** keeps it.
 - **Several records at once:** the panel shows the count and only the sections that declare they handle more than one, such as color.

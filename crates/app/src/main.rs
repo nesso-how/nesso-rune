@@ -6,6 +6,7 @@ mod details;
 mod explorer;
 mod messages;
 mod scenes;
+mod search;
 mod window;
 
 use nesso_ui::components::panel_header;

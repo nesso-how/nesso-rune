@@ -4,6 +4,7 @@ use crate::{
     connections::{self, Connections},
     explorer::name,
     messages::Question,
+    search,
     window::Nesso,
 };
 use nesso_core::{Document, Fields, Id, Record, Value};
@@ -16,7 +17,7 @@ use nesso_ui::components::split_view::{PaneState, pane};
 use nesso_ui::components::text_area::{TextArea, text_area};
 use nesso_ui::components::text_field::{TextInput, field, text_field};
 use nesso_ui::{ScrollBar, Theme, icons};
-use rune::{El, Key, PointerPress, ScrollSpec, TextEdit, Tx, col};
+use rune::{El, Key, PointerPress, ScrollSpec, TextEdit, Tx, col, icon};
 use serde_json::{Map, json};
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -25,8 +26,8 @@ pub const MENU: &str = "details-more";
 
 pub struct Details {
     pub pane: PaneState,
-    /// The id of a concept of the open project, or of a relation between two of them. Without one,
-    /// the panel is about the project.
+    /// The id of a concept of the open project, or of any if none is open; or of a relation between
+    /// two concepts of the open project. Without one, the panel is about the project.
     pub selected: Option<String>,
     pub menu: Option<PointerPress>,
     /// What the panel shows, and the fields are about.
@@ -70,7 +71,12 @@ impl Details {
             _ => vec![id.to_owned()],
         };
         let here = |id: &String| concepts.iter().any(|concept| *concept.id == **id);
-        self.selected.take_if(|id| !ends(id).iter().all(here));
+        self.selected.take_if(|id| match open {
+            Some(_) => !ends(id).iter().all(here),
+            None => document
+                .get(id)
+                .is_none_or(|record| *record.type_name != *"concept"),
+        });
         let selected = self.selected.as_deref();
         let projects = selected.map(ends).unwrap_or_default().into_iter();
         let projects = projects.map(|id| linked(document, "concept", Some(&id), "project"));
@@ -98,7 +104,7 @@ impl Details {
 }
 
 /// The records at the other end of the memberships of this one.
-fn linked(document: &Document, end: &str, id: Option<&str>, other: &str) -> Vec<Arc<Record>> {
+pub fn linked(document: &Document, end: &str, id: Option<&str>, other: &str) -> Vec<Arc<Record>> {
     let Some(id) = id else { return Vec::new() };
     let filter = Fields::from([(end.into(), Value::Ref(id.into()))]);
     let memberships = document.list("membership", &filter);
@@ -167,7 +173,9 @@ pub fn on_key(nesso: &mut Nesso, key: &Key) -> bool {
     match key {
         Key::Escape if ours => go(nesso, nesso.explorer.open.clone(), None),
         Key::Delete | Key::Backspace if relation(nesso).is_some() => delete(nesso),
-        Key::Delete | Key::Backspace if ours => remove(nesso, true),
+        Key::Delete | Key::Backspace if ours && nesso.explorer.open.is_some() => {
+            remove(nesso, true)
+        }
         _ => return false,
     }
     true
@@ -198,7 +206,11 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<E
         let to_project = |nesso: &mut Nesso| go(nesso, nesso.explorer.open.clone(), None);
         let project = crate::explorer::title(nesso);
         let more = menu(nesso, theme, overlays);
-        (back(theme, project, to_project), Some(more))
+        let heading = match nesso.explorer.open {
+            Some(_) => back(theme, project, to_project),
+            None => title(theme, "Concept"),
+        };
+        (heading, Some(more))
     } else {
         (title(theme, "Project"), None)
     };
@@ -274,7 +286,12 @@ fn projects(nesso: &Nesso, theme: &'static Theme) -> El {
             })
             .build(theme)
     });
-    list(theme, "Projects", rows)
+    let add = ListRow::new("Add to project")
+        .key(search::ADD)
+        .leading(icon(&icons::PLUS, 16.0).color(theme.c.icon_muted))
+        .on_press(search::add_to_project);
+    let add = relation(nesso).is_none().then(|| add.build(theme));
+    list(theme, "Projects", rows.chain(add))
 }
 
 /// Rows under a label.
@@ -293,15 +310,18 @@ fn menu(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
         })
     };
     let leave = |nesso: &mut Nesso| remove(nesso, false);
-    let menu = context_menu("details-menu", nesso.details.menu, MENU);
-    let menu = if relation(nesso).is_some() {
-        menu.item(item(&icons::TRASH, "Delete relation", delete))
+    let mut menu = context_menu("details-menu", nesso.details.menu, MENU);
+    let last = if relation(nesso).is_some() {
+        "Delete relation"
     } else {
-        menu.item(item(&icons::FOLDER_MINUS, "Remove from project", leave))
-            .separator()
-            .item(item(&icons::TRASH, "Delete concept", delete))
+        "Delete concept"
     };
-    menu.on_close(|nesso: &mut Nesso| nesso.details.menu = None)
+    if relation(nesso).is_none() && nesso.explorer.open.is_some() {
+        let leave = item(&icons::FOLDER_MINUS, "Remove from project", leave);
+        menu = menu.item(leave).separator();
+    }
+    menu.item(item(&icons::TRASH, last, delete))
+        .on_close(|nesso: &mut Nesso| nesso.details.menu = None)
         .build_overlay(theme, overlays);
     let open = |nesso: &mut Nesso, tx: &mut Tx| {
         nesso.details.menu = tx.press_point().map(|at| PointerPress {

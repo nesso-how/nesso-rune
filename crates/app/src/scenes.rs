@@ -2,9 +2,10 @@
 
 use crate::details;
 use crate::messages::Question;
+use crate::search;
 use crate::window::{Nesso, Phase};
 use nesso_host::{Error, ErrorCode, storage::Storage};
-use rune::PointerPress;
+use rune::{PointerPress, TextEdit};
 use serde_json::{Value as Json, json};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::{env, fs, process};
@@ -53,6 +54,27 @@ pub const SCENES: &[(&str, Scene)] = &[
             name: "Forgetting curve".into(),
             projects: 2,
         });
+    }),
+    ("search", |n| {
+        sample(n);
+        search::open(n);
+    }),
+    ("search-results", |n| {
+        sample(n);
+        n.run("concept.create", json!({ "name": "Mémoire" }));
+        search::open(n);
+        *n.search.list.search_mut() = TextEdit::new("mem");
+    }),
+    ("search-narrow", |n| {
+        concept(n);
+        n.sidebar.set_width(200.0);
+        n.details.pane.set_width(200.0);
+        search::add_to_project(n);
+    }),
+    ("concept-alone", |n| {
+        sample(n);
+        let concept = n.run("concept.create", json!({ "name": "Attention" }));
+        details::go(n, None, concept.map(|concept| id(&concept)));
     }),
     ("menu", |n| {
         let project = sample(n);
