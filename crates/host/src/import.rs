@@ -2,14 +2,14 @@
 
 use crate::{
     Caller, Error, ErrorCode,
-    commands::{create, new_id, relation_type},
+    commands::{create, membership, new_id, relation_type},
     storage::Storage,
 };
-use nesso_core::{Id, Value};
+use nesso_core::{Id, Operation, Value};
 use rusqlite::Connection;
 use serde_json::{Value as Json, json};
 use std::{
-    collections::{BTreeMap, btree_map::Entry},
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
     fs, io,
     path::{Path, PathBuf},
 };
@@ -51,6 +51,8 @@ pub struct Import {
     /// What creates everything but the relations and their types.
     commands: Vec<(&'static str, Json)>,
     types: Types,
+    /// The records of the Maps plugin: where the concepts are, and how the relations are bent.
+    places: Vec<Operation>,
 }
 
 /// The name of each relation type and the ids of its relations, by source and target. The key is
@@ -129,6 +131,7 @@ pub fn read(file: &Path) -> Result<Import, Error> {
         identical_relations: 0,
         commands: Vec::new(),
         types: Types::new(),
+        places: Vec::new(),
     };
     let (graph, workspace) = (&document["graph"], &document["workspace"]);
     // Saved before the first concept.
@@ -137,23 +140,25 @@ pub fn read(file: &Path) -> Result<Import, Error> {
     }
     check_version(&graph["schemaVersion"], GRAPH)?;
     let language = &backup["records"]["preferences"]["preferences"]["locale"];
-    let concepts = import.read_graph(list(graph, "@graph")?, language.as_str())?;
-    import.read_maps(workspace, &concepts)?;
+    let (concepts, types) = import.read_graph(list(graph, "@graph")?, language.as_str())?;
+    import.read_maps(workspace, &concepts, &types)?;
     Ok(import)
 }
 
 /// The new id of each old one.
 type Ids<'a> = BTreeMap<&'a str, Id>;
+/// The key in [`Types`] of each old relation type.
+type Keys<'a> = BTreeMap<&'a str, String>;
 
 impl Import {
-    /// Returns the concepts.
+    /// Returns the concepts and the relation types.
     fn read_graph<'a>(
         &mut self,
         entries: &'a [Json],
         language: Option<&str>,
-    ) -> Result<Ids<'a>, Error> {
+    ) -> Result<(Ids<'a>, Keys<'a>), Error> {
         let mut concepts = Ids::new();
-        let mut types = BTreeMap::new();
+        let mut types = Keys::new();
         for entry in entries {
             let (id, name) = (text(entry, "@id")?, text(entry, "rdfs:label")?);
             match entry.get("@type").map(Json::as_str) {
@@ -203,11 +208,11 @@ impl Import {
                 }
             }
         }
-        Ok(concepts)
+        Ok((concepts, types))
     }
 
-    /// Positions, colors, and curves stay out: they belong to the Maps plugin.
-    fn read_maps(&mut self, workspace: &Json, concepts: &Ids) -> Result<(), Error> {
+    /// A place or a bend that isn't valid is left out.
+    fn read_maps(&mut self, workspace: &Json, concepts: &Ids, types: &Keys) -> Result<(), Error> {
         let mut groups = Ids::new();
         for group in list(workspace, "mapGroups")? {
             let id = add(&mut groups, text(group, "id")?)?;
@@ -232,10 +237,44 @@ impl Import {
                 "pinned": is_pinned.then_some(true),
             });
             self.commands.push(("project.create", params));
+            let mut members = Ids::new();
             for member in list(map, "members")? {
-                let concept = find(concepts, text(member, "id")?)?;
+                let old = text(member, "id")?;
+                let concept = find(concepts, old)?;
                 let params = json!({ "project": *project, "concept": *concept });
                 self.commands.push(("project.add-concept", params));
+                let membership = membership(&project, &concept);
+                let [x, y] = ["x", "y"].map(|axis| number(&member["position"][axis]));
+                if let (Some(x), Some(y)) = (x, y) {
+                    let membership = Value::Ref(membership.clone());
+                    let fields = [("membership", membership), ("x", x), ("y", y)];
+                    self.places.push(on_map("maps.node", fields));
+                }
+                members.insert(old, membership);
+            }
+            // Relations that became one keep the first bend.
+            let mut bent = BTreeSet::new();
+            for curve in map["relationBends"].as_array().into_iter().flatten() {
+                let read = || {
+                    let [source, target] = ["source", "target"].map(|end| curve[end].as_str());
+                    let (source, target) = (source?, target?);
+                    let ends = (concepts.get(source)?.clone(), concepts.get(target)?.clone());
+                    let (_, relations) = &self.types[types.get(curve["predicate"].as_str()?)?];
+                    let relation = relations.get(&ends)?;
+                    let fields = [
+                        ("project", Value::Ref(project.clone())),
+                        ("relation", Value::Ref(relation.clone())),
+                        ("source", Value::Ref(members.get(source)?.clone())),
+                        ("target", Value::Ref(members.get(target)?.clone())),
+                        ("bend", number(&curve["bend"])?),
+                    ];
+                    Some((relation.clone(), on_map("maps.curve", fields)))
+                };
+                if let Some((relation, curve)) = read()
+                    && bent.insert(relation)
+                {
+                    self.places.push(curve);
+                }
             }
         }
         self.projects = projects.len();
@@ -264,6 +303,7 @@ impl Storage {
                     operations.push(create("relation", id, fields.collect()));
                 }
             }
+            operations.extend(import.places);
             commands.changes.apply(operations, permissions)?;
             Ok(())
         })
@@ -311,6 +351,21 @@ fn optional_text<'a>(json: &'a Json, name: &str) -> Result<Option<&'a str>, Erro
 fn list<'a>(json: &'a Json, name: &str) -> Result<&'a [Json], Error> {
     let list = json.get(name).and_then(Json::as_array);
     Ok(list.ok_or_else(|| invalid(format!("{name} isn't a list")))?)
+}
+
+/// The scene of a map has 32-bit numbers, and one that isn't finite there stops the whole map.
+fn number(json: &Json) -> Option<Value> {
+    let number = json.as_f64().filter(|number| (*number as f32).is_finite());
+    number.map(Value::Number)
+}
+
+/// Creates a record whose id derives from its key.
+fn on_map<const N: usize>(type_name: &str, fields: [(&str, Value); N]) -> Operation {
+    Operation::Create {
+        type_name: type_name.into(),
+        id: None,
+        fields: fields.map(|(name, value)| (name.into(), value)).into(),
+    }
 }
 
 fn check_version(version: &Json, known: i64) -> Result<(), Error> {

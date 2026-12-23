@@ -1,9 +1,11 @@
 use super::*;
 use crate::{
+    Plugins, Sources,
     commands::tests::{agent, person},
     storage::tests::{Folder, content},
 };
-use nesso_core::{Document, ErrorCode as Core};
+use nesso_core::{Document, ErrorCode as Core, Fields};
+use rune_psychoscript::ScriptOptions;
 use serde_json::json;
 
 const PART_OF: &str = "urn:uuid:6e17da14-65d3-5752-a73b-c9be499e7dc1";
@@ -11,7 +13,8 @@ const LINKS_TO: &str = "urn:uuid:c7aeeb73-f438-5bc6-a02b-87c06755a15d";
 
 /// Three concepts on two maps, one of them on both, and one on no map.
 fn backup() -> Json {
-    let style = json!({ "x": 12.5, "y": -3 });
+    let at = |x: f64, y: f64| json!({ "x": x, "y": y });
+    let bend = |source, predicate, target, bend: f64| json!({ "source": source, "predicate": predicate, "target": target, "bend": bend });
     json!({
         "format": "nesso-backup",
         "version": 2,
@@ -41,14 +44,18 @@ fn backup() -> Json {
                     "maps": [
                         { "id": "m1", "name": "Light", "notes": "Start here", "groupId": "g",
                           "members": [
-                            { "id": "urn:c:sun", "position": style, "color": "sand" },
-                            { "id": "urn:c:leaf", "position": style, "bold": true },
+                            { "id": "urn:c:sun", "position": at(12.5, -3.0), "color": "sand" },
+                            { "id": "urn:c:leaf", "position": at(300.0, 40.0), "bold": true },
                           ],
-                          "relationBends": [{ "source": "urn:c:sun", "predicate": "urn:t:1",
-                                              "target": "urn:c:leaf", "bend": 8 }] },
+                          // The first two are of relations that become one.
+                          "relationBends": [
+                            bend("urn:c:sun", "urn:t:1", "urn:c:leaf", 0.25),
+                            bend("urn:c:sun", "urn:t:2", "urn:c:leaf", 0.75),
+                            bend("urn:c:leaf", LINKS_TO, "urn:c:sun", -0.5),
+                          ] },
                         { "id": "m2", "name": "Plants", "members": [
-                            { "id": "urn:c:leaf", "position": style },
-                            { "id": "urn:c:tree", "position": style },
+                            { "id": "urn:c:leaf", "position": at(-80.0, 0.0) },
+                            { "id": "urn:c:tree", "position": at(0.0, 90.0) },
                         ] },
                     ],
                 },
@@ -66,10 +73,39 @@ fn read_json(folder: &Folder, backup: &Json) -> Result<Import, Error> {
     read(&file)
 }
 
+/// A new document with the Maps plugin.
+fn open(folder: &Folder) -> Storage {
+    let mut storage = folder.open().unwrap();
+    let files = Sources::new()
+        .with(
+            "package.json",
+            include_str!("../../../../plugins/maps/package.json"),
+        )
+        .with("init.js", include_str!("../../../../plugins/maps/init.js"))
+        .with(
+            "curves.js",
+            include_str!("../../../../plugins/maps/curves.js"),
+        );
+    let mut plugins = Plugins::new(ScriptOptions::new(), |_, _, _, _| {});
+    plugins.enable(files, &mut storage).unwrap();
+    storage
+}
+
 /// Every record as text, with names in place of ids, in order.
 fn describe(document: &Document) -> Vec<String> {
-    let name = |id: &Id| document.get(id).unwrap().text("name").unwrap();
-    let records = content(document).0;
+    let text = |id: &Id| document.get(id).unwrap().text("name").map(str::to_owned);
+    let name = |id: &Id| {
+        text(id).unwrap_or_else(|| {
+            let record = document.get(id).unwrap();
+            let ends = ["source", "concept", "target", "project"];
+            let ends = ends.iter().filter_map(|end| text(record.reference(end)?));
+            ends.collect::<Vec<_>>().join("/")
+        })
+    };
+    let mut records = content(document).0;
+    for type_name in ["maps.node", "maps.curve"] {
+        records.extend(document.list(type_name, &Fields::new()).unwrap_or_default());
+    }
     let mut lines: Vec<_> = records
         .iter()
         .map(|record| {
@@ -79,6 +115,7 @@ fn describe(document: &Document) -> Vec<String> {
                 Value::Ref(id) => format!(" {field}={}", name(id)),
                 Value::Text(text) => format!(" {field}={text}"),
                 Value::Bool(value) => format!(" {field}={value}"),
+                Value::Number(value) => format!(" {field}={value}"),
                 value => panic!("{value:?}"),
             });
             format!("{}{}", record.type_name, fields.collect::<String>())
@@ -88,12 +125,18 @@ fn describe(document: &Document) -> Vec<String> {
     lines
 }
 
-const IMPORTED: [&str; 17] = [
+const IMPORTED: [&str; 23] = [
     "concept name=Leaf",
     "concept name=Moss",
     "concept name=Sun note=A **star**",
     "concept name=Tree",
     "group name=Biology",
+    "maps.curve bend=-0.5 project=Light relation=Leaf/Sun source=Leaf/Light target=Sun/Light",
+    "maps.curve bend=0.25 project=Light relation=Sun/Leaf source=Sun/Light target=Leaf/Light",
+    "maps.node membership=Leaf/Light x=300 y=40",
+    "maps.node membership=Leaf/Plants x=-80 y=0",
+    "maps.node membership=Sun/Light x=12.5 y=-3",
+    "maps.node membership=Tree/Plants x=0 y=90",
     "membership concept=Leaf project=Light",
     "membership concept=Leaf project=Plants",
     "membership concept=Sun project=Light",
@@ -111,7 +154,7 @@ const IMPORTED: [&str; 17] = [
 #[test]
 fn a_backup_becomes_projects_in_one_undo_step() {
     let folder = Folder::new();
-    let mut storage = folder.open().unwrap();
+    let mut storage = open(&folder);
     let import = read_json(&folder, &backup()).unwrap();
     assert_eq!(import.date, 1_797_930_900_250);
     let counts = [
@@ -133,20 +176,65 @@ fn a_backup_becomes_projects_in_one_undo_step() {
 #[test]
 fn importing_again_adds_copies_but_reuses_relation_types() {
     let folder = Folder::new();
-    let mut storage = folder.open().unwrap();
+    let mut storage = open(&folder);
     for _ in 0..2 {
         let import = read_json(&folder, &backup()).unwrap();
         storage.import(import, &person()).unwrap();
     }
-    let mut twice: Vec<_> = IMPORTED[..14].iter().flat_map(|line| [*line; 2]).collect();
-    twice.extend(&IMPORTED[14..]);
+    let mut twice: Vec<_> = IMPORTED[..20].iter().flat_map(|line| [*line; 2]).collect();
+    twice.extend(&IMPORTED[20..]);
     assert_eq!(describe(storage.document()), twice);
+}
+
+#[test]
+fn a_place_or_a_bend_that_is_not_valid_is_left_out() {
+    let folder = Folder::new();
+    // Where it is, a value, and the start of the only record that it leaves out.
+    let (sun, bend) = ("maps.node membership=Sun/Light", "maps.curve bend=-0.5");
+    for (path, value, missing) in [
+        ("members/0/position", Json::Null, sun),
+        ("members/0/position/x", json!("left"), sun),
+        ("members/0/position/y", json!(1e300), sun),
+        ("relationBends/2/bend", Json::Null, bend),
+        ("relationBends/2/bend", json!(-1e300), bend),
+        ("relationBends/2/predicate", json!("urn:t:9"), bend),
+        ("relationBends/2/predicate", json!("urn:t:3"), bend),
+        ("relationBends/2/target", json!("urn:c:leaf"), bend),
+        ("relationBends/2/target", json!("urn:c:9"), bend),
+        // The relation is there, but not on this map.
+        (
+            "relationBends/2",
+            json!({ "source": "urn:c:leaf", "predicate": PART_OF, "target": "urn:c:tree", "bend": 1 }),
+            bend,
+        ),
+    ] {
+        let mut backup = backup();
+        let map = "/records/document/workspace/maps/0";
+        *backup.pointer_mut(&format!("{map}/{path}")).unwrap() = value.clone();
+        let import = read_json(&folder, &backup).unwrap();
+        let document = Folder::new();
+        let mut storage = open(&document);
+        storage.import(import, &person()).unwrap();
+        let mut rest = IMPORTED.to_vec();
+        rest.retain(|line| !line.starts_with(missing));
+        assert_eq!(describe(storage.document()), rest, "{path} {value}");
+    }
+}
+
+#[test]
+fn without_the_maps_plugin_nothing_is_imported() {
+    let folder = Folder::new();
+    let mut storage = folder.open().unwrap();
+    let import = read_json(&folder, &backup()).unwrap();
+    let error = storage.import(import, &person()).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Core(Core::UnknownRecordType));
+    assert!(describe(storage.document()).is_empty());
 }
 
 #[test]
 fn groups_and_projects_keep_their_order_after_what_was_there() {
     let folder = Folder::new();
-    let mut storage = folder.open().unwrap();
+    let mut storage = open(&folder);
     for command in ["group.create", "project.create"] {
         let params = json!({ "name": "Mine" });
         storage.run(command, params, &person()).unwrap();
@@ -187,10 +275,12 @@ fn built_in_types_have_the_name_that_was_shown() {
 #[test]
 fn an_import_needs_permission_for_all_it_writes() {
     let folder = Folder::new();
-    let mut storage = folder.open().unwrap();
+    let mut storage = open(&folder);
     let all = [
         "concept",
         "group",
+        "maps.curve",
+        "maps.node",
         "membership",
         "project",
         "relation",
@@ -213,7 +303,7 @@ fn an_import_needs_permission_for_all_it_writes() {
 #[test]
 fn a_backup_from_before_the_first_concept_changes_nothing() {
     let folder = Folder::new();
-    let mut storage = folder.open().unwrap();
+    let mut storage = open(&folder);
     let mut backup = backup();
     backup["records"]["document"]["graph"] = Json::Null;
     backup["records"]["document"]["workspace"] = Json::Null;
