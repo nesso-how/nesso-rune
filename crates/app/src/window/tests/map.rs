@@ -41,7 +41,7 @@ impl Window {
         ends.map(|id| get(id).text("name").unwrap().to_owned())
     }
 
-    fn selected(&self) -> Option<&str> {
+    pub fn selected(&self) -> Option<&str> {
         let record = self
             .document()
             .get(self.ui.state.details.selected.as_ref()?);

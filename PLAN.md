@@ -32,7 +32,7 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 | Search by name, over concepts and projects | nothing, but real data is unusable without it |
 | Import from the current Nesso | nothing, but it lets us try with real data |
 
-**Order**, for what is left: the rest of the window, the map, the overview graph and the import, then the trial week.
+**Order**, for what is left: the rest of the window, the map and the import, then the trial week.
 
 **Done when** the maintainer has used it for a week on real projects. If the old Nesso is still the one they go back to, we find out why before going on.
 
@@ -126,7 +126,6 @@ Agents and sync will write operations in the same shape as `apply`.
 - The rows of a `ui.virtualList` can't read the document yet. The first plugin with a long list adds it, with the `around_read` of `rune-psychoscript`.
 - Files, images, notifications, and network are capabilities to declare, added when a plugin really uses them.
 - No API for device state, such as zoom, until a plugin needs to keep it. To revisit if it annoys, during the trial week, that a map always opens showing everything.
-- The overview graph, with every concept, is part of the app, not a plugin, for performance. It behaves as in the current Nesso: **Graph** in the Explorer opens it, a click highlights the neighbors and shows the note, and a double click opens the project that contains the concept. With nothing selected, the right panel shows a short hint. Names and notes can be edited there, but creating a concept needs an open project.
 
 **Dependencies**
 
@@ -168,6 +167,7 @@ Drawing, selecting, and bending them is in `ARCHITECTURE.md`; still to build:
 - **In the header,** before "New concept": undo and redo, because they act on the whole document. Of a plugin, the header has only the tab of its view, so the two don't compete for room.
 - **Copy, cut, and paste,** once several concepts can be selected. Pasting in another project adds the same concepts there, without a copy of them, because concepts are shared; cutting takes them out of the project they were in. They keep their places relative to each other.
 - No lock for the map, which the current Nesso has.
+- **On the graph,** as today: filters by project and by group, and colored outlines around their concepts. After the rest of the map.
 
 **Examples of other plugin records**
 
@@ -228,7 +228,6 @@ Today it is one concept or one relation; still to build:
 **First launch**
 
 - The navbar appears once there is something to show.
-- After an import, the graph opens.
 - **No guided introduction:** one short hint appears on the map when it helps. The one for the first concept is there; still to build is how to connect two once they exist. The current Nesso has a four-step introduction with an example graph; hints are less to build and leave no example to delete.
 
 ### Components

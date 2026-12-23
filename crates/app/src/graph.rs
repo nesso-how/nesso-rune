@@ -1,0 +1,303 @@
+//! The graph: every concept, also those in no project, in the center when no project is open.
+
+use crate::{
+    connections::kind,
+    details::{self, Details},
+    explorer::name,
+    layout::{Layout, Shape},
+    search,
+    window::Nesso,
+};
+use nesso_core::{Document, Fields, Id, Record};
+use nesso_ui::Theme;
+use nesso_ui::components::scene::{Action, Camera, DragPhase, Layer, SceneEvent, Targets, scene};
+use rune::{Color, El, TextStyle, Tx};
+use std::{collections::BTreeMap, rc::Rc, sync::Arc, time::Duration};
+
+pub struct Graph {
+    pub camera: Rc<Camera>,
+    pub layout: Layout,
+    /// In the order of the layout, as the relations.
+    names: Vec<String>,
+    /// The two concepts of each, and its type or nothing.
+    relations: Vec<([usize; 2], String)>,
+    hovered: Option<String>,
+    /// The selected concept the camera has already shown.
+    shown: Option<String>,
+    /// The last frame in which it moved.
+    frame: u64,
+}
+
+impl Graph {
+    pub fn new() -> Self {
+        Self {
+            camera: Rc::new(Camera::following()),
+            layout: Layout::default(),
+            names: Vec::new(),
+            relations: Vec::new(),
+            hovered: None,
+            shown: None,
+            frame: 0,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn bounds(&self, name: &str) -> [f32; 4] {
+        let i = self.names.iter().position(|it| it == name);
+        self.layout.bounds(i.unwrap())
+    }
+
+    /// Brings it up to date with the document and the selection, if it is what the center shows.
+    pub fn show(&mut self, document: &Document, details: &Details, open: Option<&str>) {
+        if open.is_some() {
+            self.layout.release();
+            self.hovered = None;
+            self.shown = None;
+            return;
+        }
+        self.update(document, &details.concepts);
+        if self.shown != details.selected {
+            self.shown.clone_from(&details.selected);
+            let shown = self.shown.as_ref();
+            if let Some(i) = shown.and_then(|id| self.layout.index(id)) {
+                self.camera.reveal(self.layout.bounds(i));
+            }
+        }
+    }
+
+    fn update(&mut self, document: &Document, concepts: &[Arc<Record>]) {
+        let list = |record_type| {
+            let records = document.list(record_type, &Fields::new());
+            records.expect("the core declares it")
+        };
+        let mut concepts: Vec<_> = concepts.iter().collect();
+        concepts.sort_unstable_by(|a, b| a.id.cmp(&b.id));
+        self.names = concepts.iter().map(|it| name(it).to_owned()).collect();
+        let ids: Vec<Id> = concepts.iter().map(|it| it.id.clone()).collect();
+        let index = |record: &Record, end| ids.binary_search(record.reference(end)?).ok();
+        self.relations.clear();
+        for relation in list("relation") {
+            let ends = (index(&relation, "source"), index(&relation, "target"));
+            // A line can't show one from a concept to itself.
+            if let (Some(source), Some(target)) = ends
+                && source != target
+            {
+                let kind = kind(document, &relation);
+                self.relations.push(([source, target], kind));
+            }
+        }
+        let mut groups = BTreeMap::<Id, Vec<usize>>::new();
+        for membership in list("membership") {
+            let project = membership.reference("project").cloned();
+            if let (Some(project), Some(concept)) = (project, index(&membership, "concept")) {
+                groups.entry(project).or_default().push(concept);
+            }
+        }
+        self.layout.update(Shape {
+            links: self.relations.iter().map(|(ends, _)| *ends).collect(),
+            groups: groups.into_values().collect(),
+            ids,
+        });
+    }
+}
+
+/// Moves it one step a frame, until it is still. Returns whether it moved.
+pub fn poll(nesso: &mut Nesso, tx: &mut Tx) -> bool {
+    let graph = &mut nesso.graph;
+    if nesso.explorer.open.is_some() || !graph.layout.is_moving() {
+        return false;
+    }
+    tx.wake_after(Duration::ZERO);
+    // Rune can ask more than once in a frame.
+    let moves = graph.frame != tx.frame_id();
+    if moves {
+        graph.frame = tx.frame_id();
+        graph.layout.step();
+    }
+    moves
+}
+
+fn on_event(nesso: &mut Nesso, event: SceneEvent, _: &mut Tx) {
+    match (event.action, event.id) {
+        (Action::Click { double: true }, Some(id)) => search::open_concept(nesso, &id),
+        (Action::Click { .. }, id) => {
+            // It is already in view, and moving it would make a double click miss.
+            nesso.graph.shown.clone_from(&id);
+            details::select(nesso, id);
+        }
+        (Action::Drag { by, phase }, id) => {
+            let layout = &mut nesso.graph.layout;
+            match (phase, id.and_then(|id| layout.index(&id))) {
+                (DragPhase::Move, Some(i)) => layout.hold(i, by),
+                _ => layout.release(),
+            }
+        }
+    }
+}
+
+/// Of bubbles and lines: in the background, as usual, under the pointer, or in evidence.
+#[derive(Clone, Copy)]
+struct Look {
+    line: Color,
+    width: f32,
+    fill: Color,
+    border: Color,
+    name: Color,
+}
+
+pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
+    let c = &theme.c;
+    let Graph {
+        layout,
+        names,
+        relations,
+        ..
+    } = &nesso.graph;
+    let index = |id: &Option<String>| layout.index(id.as_ref()?);
+    let selected = index(&nesso.details.selected);
+    let hovered = index(&nesso.graph.hovered);
+    let is_lit = |ends: &[usize; 2], i: Option<usize>| i.is_some_and(|i| ends.contains(&i));
+
+    let usual = Look {
+        line: c.border_active,
+        width: 0.75,
+        fill: c.bg_deep,
+        border: c.border_active,
+        name: c.text_base,
+    };
+    let fade = |color: Color| c.bg_base.mix(color, 0.4);
+    let faded = Look {
+        line: fade(usual.line),
+        fill: fade(usual.fill),
+        border: fade(usual.border),
+        name: fade(usual.name),
+        ..usual
+    };
+    let lit = Look {
+        line: c.text_base,
+        width: 1.25,
+        fill: c.bg_icon_button_contrast,
+        border: c.bg_icon_button_contrast,
+        name: c.text_base,
+    };
+    let pointed = Look {
+        border: c.text_base,
+        ..usual
+    };
+    let looks = [faded, usual, pointed, lit];
+    let [faded, usual, pointed, lit] = [0, 1, 2, 3];
+
+    let rest = if selected.is_some() { faded } else { usual };
+    let mut bubbles = vec![rest; names.len()];
+    let mut lines = [const { Vec::new() }; 4];
+    // Two relations between the same concepts share a line, and so the place of their types.
+    let mut kinds = BTreeMap::<_, Vec<&str>>::new();
+    for (ends, kind) in relations {
+        if is_lit(ends, selected) {
+            for i in ends {
+                bubbles[*i] = usual;
+            }
+        }
+        if is_lit(ends, selected) || is_lit(ends, hovered) {
+            lines[lit].push(ends);
+            kinds.entry(ends).or_default().push(kind);
+        } else {
+            lines[rest].push(ends);
+        }
+    }
+    if let Some(i) = hovered {
+        bubbles[i] = pointed;
+    }
+    if let Some(i) = selected {
+        bubbles[i] = lit;
+    }
+
+    let mut layers = Vec::new();
+    for (look, lines) in looks.iter().zip(lines) {
+        let arrows = lines.into_iter().filter_map(|ends| arrow(layout, *ends));
+        let (curves, triangles) = arrows.unzip();
+        layers.push(Layer::Curves {
+            curves,
+            targets: Targets {
+                ids: Vec::new(),
+                drag: false,
+            },
+            width: look.width,
+            color: look.line,
+        });
+        layers.push(Layer::Triangles {
+            triangles,
+            color: look.line,
+        });
+    }
+    for (at, look) in looks.iter().enumerate() {
+        let ours = (0..names.len()).filter(|i| bubbles[*i] == at);
+        let ours: Vec<_> = ours.collect();
+        layers.push(Layer::Rects {
+            rects: ours.iter().map(|i| layout.bounds(*i)).collect(),
+            targets: Targets {
+                ids: ours.iter().map(|i| layout.id(*i).to_string()).collect(),
+                drag: true,
+            },
+            // More than any, so they are round.
+            radius: 1000.0,
+            color: Some(look.fill),
+            border: Some((1.0, look.border)),
+        });
+        let under = |i: &usize| {
+            let [x, y] = layout.at[*i];
+            [x, y + layout.radii[*i] + 11.0]
+        };
+        layers.push(Layer::Texts {
+            points: ours.iter().map(under).collect(),
+            texts: ours.iter().map(|i| names[*i].clone()).collect(),
+            style: TextStyle::new(12.0, 400.0),
+            width: 180.0,
+            color: look.name,
+            hides: at == rest,
+            edge: Some((c.bg_base, 0.0)),
+        });
+    }
+    let middle = |&&[from, to]: &&[usize; 2]| {
+        let [a, b] = [from, to].map(|i| layout.at[i]);
+        // With one in the other direction, each is nearer to where it goes.
+        let part = if kinds.contains_key(&[to, from]) {
+            0.6
+        } else {
+            0.5
+        };
+        [0, 1].map(|axis| a[axis] + (b[axis] - a[axis]) * part)
+    };
+    layers.push(Layer::Texts {
+        points: kinds.keys().map(middle).collect(),
+        texts: kinds.values().map(|kinds| kinds.join(", ")).collect(),
+        style: theme.ty.small_medium,
+        width: 180.0,
+        color: c.text_muted,
+        hides: false,
+        edge: Some((c.bg_base, 0.5)),
+    });
+    let on_hover = |nesso: &mut Nesso, id| nesso.graph.hovered = id;
+    let camera = &nesso.graph.camera;
+    scene(theme, camera, layers, "", None, Some(on_hover), on_event)
+}
+
+/// A line from the first bubble to the edge of the second, and its tip. None if they touch.
+fn arrow(layout: &Layout, [from, to]: [usize; 2]) -> Option<([f32; 8], [f32; 6])> {
+    let ([x, y], [x2, y2]) = (layout.at[from], layout.at[to]);
+    let away = (x2 - x).hypot(y2 - y);
+    let length = away - layout.radii[to] - 1.5;
+    if length <= layout.radii[from] {
+        return None;
+    }
+    let [dx, dy] = [(x2 - x) / away, (y2 - y) / away];
+    let point = |along: f32, aside: f32| [x + dx * along - dy * aside, y + dy * along + dx * aside];
+    let [end, left, right] = [
+        point(length, 0.0),
+        point(length - 5.4, 2.6),
+        point(length - 5.4, -2.6),
+    ];
+    let line = [x, y, x, y, end[0], end[1], end[0], end[1]];
+    let tip = [end[0], end[1], left[0], left[1], right[0], right[1]];
+    Some((line, tip))
+}

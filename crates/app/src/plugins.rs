@@ -97,7 +97,7 @@ fn scene_node() -> HostNode {
         };
         let fit = args.string("fit").unwrap_or_default();
         let theme = theme(args.dark());
-        Ok(scene(theme, &camera, layers, fit, reveal, on_event))
+        Ok(scene(theme, &camera, layers, fit, reveal, None, on_event))
     })
 }
 
@@ -150,6 +150,8 @@ fn layer(args: &NodeArgs, layer: &Data) -> Option<Layer> {
             style: TextStyle::new(number("size", 13.0), 400.0),
             width: number("width", 240.0),
             color: color?,
+            hides: false,
+            edge: None,
         },
         _ => return None,
     })

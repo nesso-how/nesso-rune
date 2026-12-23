@@ -10,6 +10,7 @@ use std::{
 };
 
 mod connections;
+mod graph;
 mod import;
 mod map;
 mod measure;

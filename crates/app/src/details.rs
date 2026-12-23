@@ -16,7 +16,7 @@ use nesso_ui::components::panel_header::{back, title, window_header};
 use nesso_ui::components::split_view::{PaneState, pane};
 use nesso_ui::components::text_field::{TextInput, field, text_field};
 use nesso_ui::{ScrollBar, Theme, icons};
-use rune::{El, Key, PointerPress, ScrollSpec, TextEdit, Tx, col, icon};
+use rune::{El, Key, PointerPress, ScrollSpec, TextEdit, Tx, col, icon, text};
 use serde_json::{Map, json};
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -35,7 +35,7 @@ pub struct Details {
     note: Note,
     /// All that is written in a field from entering it to leaving it is one undo step.
     visit: Visit,
-    /// Those of the open project, by name.
+    /// Those of the open project, or all without one, by name.
     pub concepts: Vec<Arc<Record>>,
     /// Those the selected concept is in, or both concepts of the selected relation.
     pub projects: Vec<Arc<Record>>,
@@ -59,7 +59,10 @@ impl Details {
     }
 
     pub fn show(&mut self, document: &Document, open: Option<&str>) {
-        self.concepts = linked(document, "project", open, "concept");
+        self.concepts = match open {
+            Some(_) => linked(document, "project", open, "concept"),
+            None => ordered(document, "concept"),
+        };
         // A relation is where both its concepts are.
         let ends = |record: &Record| match (record.reference("source"), record.reference("target"))
         {
@@ -217,7 +220,9 @@ fn delete(nesso: &mut Nesso) {
 
 pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<El>) -> Option<El> {
     let details = &nesso.details;
-    let subject = details.subject.as_ref()?;
+    let Some(subject) = &details.subject else {
+        return (!nesso.explorer.empty).then(|| hint(theme, end));
+    };
     let (heading, more) = if details.selected.is_some() {
         let project = crate::explorer::title(nesso);
         let more = menu(nesso, theme, overlays);
@@ -254,6 +259,23 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<E
         .child(window_header(theme, (0.0, end), heading, more))
         .child(content);
     Some(panel)
+}
+
+/// What the graph is for, until a concept is selected.
+fn hint(theme: &'static Theme, end: f32) -> El {
+    let hint = "Click a concept to see its note and what it is connected to. Double-click it to \
+                open its project.";
+    let hint = text(hint).font(theme.ty.ui).color(theme.c.text_muted);
+    col()
+        .w_full()
+        .h_full()
+        .child(window_header(
+            theme,
+            (0.0, end),
+            title(theme, "Graph"),
+            None,
+        ))
+        .child(col().w_full().padding(20.0).child(hint.wrap()))
 }
 
 /// The fields of a concept or a project.
