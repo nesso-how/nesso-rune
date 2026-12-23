@@ -49,6 +49,9 @@ impl PartialEq for Visit {
 /// The records a step changed, as they are on its other side; `None` if missing there.
 type Changes = BTreeMap<Id, Option<Arc<Record>>>;
 
+/// What can change in the records of a type: one of their fields or, without one, which there are.
+pub type Part = (Name, Option<Name>);
+
 /// One entry of undo or redo.
 #[derive(Debug)]
 pub struct Step {
@@ -73,7 +76,7 @@ pub struct Document {
     by_type: BTreeMap<Name, BTreeSet<Id>>,
     /// The records with a reference to each id.
     referrers: BTreeMap<Id, BTreeSet<Id>>,
-    revisions: BTreeMap<Name, u64>,
+    revisions: BTreeMap<Part, u64>,
     undo: Vec<Step>,
     redo: Vec<Step>,
 }
@@ -186,9 +189,10 @@ impl Document {
             .collect())
     }
 
-    /// A count that grows when records of this type change, so a view knows when to redraw.
-    pub fn revision(&self, type_name: &str) -> u64 {
-        self.revisions.get(type_name).copied().unwrap_or_default()
+    /// A count that grows when this changes, so a view knows when to redraw. Creating or deleting a
+    /// record doesn't count for its fields.
+    pub fn revision(&self, part: &Part) -> u64 {
+        self.revisions.get(part).copied().unwrap_or_default()
     }
 
     /// The only way to change records: as one undo step, or not at all if `change` fails. Returns
@@ -458,9 +462,23 @@ impl Document {
     }
 
     fn count(&mut self, changes: &Changes) {
+        let mut count = |record: &Record, field| {
+            let part = (record.type_name.clone(), field);
+            *self.revisions.entry(part).or_default() += 1;
+        };
         for (id, before) in changes {
-            for record in before.iter().chain(self.records.get(id)) {
-                *self.revisions.entry(record.type_name.clone()).or_default() += 1;
+            match (before, self.records.get(id)) {
+                (Some(before), Some(after)) if before.type_name == after.type_name => {
+                    for name in self.types[&after.type_name].fields.keys() {
+                        if before.fields.get(name) != after.fields.get(name) {
+                            count(after, Some(name.clone()));
+                        }
+                    }
+                }
+                (before, after) => {
+                    let records = before.iter().chain(after);
+                    records.for_each(|record| count(record, None));
+                }
             }
         }
     }

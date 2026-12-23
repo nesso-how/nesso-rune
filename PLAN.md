@@ -123,10 +123,6 @@ Agents and sync will write operations in the same shape as `apply`.
 - There is no `watch`.
 - View state, such as the current card of a review, stays in the plugin. For an animation the plugin uses a timer, which also causes a redraw.
 - Layout uses `@rune/ui` as it is; controls such as buttons come from Nesso's components (see "Components").
-- **Views follow what they read.** `get` and `list` take the fields the plugin needs, such as `nesso.get(id, ["name"])`; without them they give the whole record, as now. While a view is drawn Nesso remembers what it read, and draws it again only when that changes, not when anything of a type its plugin may read does.
-  - Why: with 200 concepts and 300 relations on the map, a letter in a note takes about 13 ms on an M4 Pro, close to the 16.7 of a smooth window, because the note is part of the concept and the whole map is drawn again. A drag also hands every note to the plugin at every frame.
-  - Nothing to declare, so nothing to forget: a view can't use a field it didn't ask for, and one that asks for everything is only slower. The records found count too: a `list` changes when one is created or deleted, and a `get` that found nothing when that record appears.
-  - The core counts changes by field, not only by type. Built right after the relations are drawn, in a PR of its own.
 - The rows of a `ui.virtualList` can't read the document yet. The first plugin with a long list adds it, with the `around_read` of `rune-psychoscript`.
 - Files, images, notifications, and network are capabilities to declare, added when a plugin really uses them.
 - No API for device state, such as zoom, until a plugin needs to keep it. To revisit if it annoys, during the trial week, that a map always opens showing everything.
@@ -346,7 +342,7 @@ Prefer configuration of existing tools over scripts of our own.
 - **A row of formatting buttons above the note**, and **pasting from the web with its formatting**. At first the note editor has only Markdown and shortcuts, and pastes plain text.
 - **Images, tables, formulas, and code blocks in notes.** They show as they are written, as in the current Nesso.
 - **Guided introduction:** only if people get stuck with the hints alone.
-- **Heavy views:** when a real one is still slow after "Views follow what they read" (see "Plugins"), use Rune's `view.Memo`, similar to React's `useMemo`. To check during the trial week, on real maps and on a slower computer.
+- **Heavy views:** a view is always drawn in full, as at every frame of a drag: about 12.5 ms on an M4 Pro with 200 concepts and 300 relations. If a real one is slow, use Rune's `view.Memo`, similar to React's `useMemo`. To check during the trial week, on real maps and on a slower computer.
 - **Review plugin:** what gets reviewed, only concepts or also relations and excerpts. Also whether to bring over the review data of the current Nesso, which the import leaves out for now: imported concepts get new ids, so nothing links them to it.
 - **Replacing the current Nesso:** how its users move to this one, such as whether its own update installs this app, is decided with milestone 5. The import and its dialog are deleted a few months after that; whoever comes later can import with an earlier version and then update.
 - **Reading plugin:** highlighting creates an excerpt, which becomes a concept when you rewrite it in your own words. Agreed direction, to pick up when the plugin is designed. Sources and excerpts open inside the project and don't appear in the Explorer.

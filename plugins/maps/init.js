@@ -28,10 +28,10 @@ function width(name) {
 }
 
 function read(project) {
-  const nodes = nesso.list("membership", { project: ref(project) }).map((membership) => {
-    const [node] = nesso.list("maps.node", { membership: ref(membership.id) });
+  const nodes = nesso.list("membership", { project: ref(project) }, ["concept"]).map((membership) => {
+    const [node] = nesso.list("maps.node", { membership: ref(membership.id) }, ["x", "y"]);
     const id = membership.fields.concept["@id"];
-    const { name } = nesso.get(id).fields;
+    const { name } = nesso.get(id, ["name"]).fields;
     const [x, y] = node ? [node.fields.x, node.fields.y] : (places.get(membership.id) ?? []);
     const w = width(name || "Untitled");
     return { id, name, membership: membership.id, node: node?.id, x, y, w, h: HEIGHT };
@@ -44,18 +44,19 @@ function read(project) {
 // The relations between these concepts.
 function connect(project, nodes) {
   const byConcept = new Map(nodes.map((n) => [n.id, n]));
-  const curves = nesso.list("maps.curve", { project: ref(project) });
+  const bent = ["relation", "source", "target", "bend"];
+  const curves = nesso.list("maps.curve", { project: ref(project) }, bent);
   const byRelation = new Map(curves.map(({ fields }) => [fields.relation["@id"], fields]));
   const labels = new Map();
   const label = (type) => {
     if (!labels.has(type)) {
-      const text = nesso.get(type).fields.name;
+      const text = nesso.get(type, ["name"]).fields.name;
       labels.set(type, { text, w: Math.min(LABEL_WIDTH, nesso.measure(text, LABEL)) });
     }
     return labels.get(type);
   };
   return nodes.flatMap((a) =>
-    nesso.list("relation", { source: ref(a.id) }).flatMap(({ id, fields }) => {
+    nesso.list("relation", { source: ref(a.id) }, ["target", "type"]).flatMap(({ id, fields }) => {
       const b = byConcept.get(fields.target["@id"]);
       if (!b) return [];
       const type = fields.type?.["@id"];
@@ -78,7 +79,7 @@ function place(nodes, relations) {
   const there = nodes.filter((n) => n.x !== undefined);
   if (there.length === nodes.length) return;
   // The spots of those that left are free again.
-  for (const id of places.keys()) if (!nesso.get(id)) places.delete(id);
+  for (const id of places.keys()) if (!nesso.get(id, [])) places.delete(id);
   const saved = there.filter((n) => n.node);
   const left = saved.length ? Math.min(...saved.map((n) => n.x)) : 0;
   const top = saved.length ? Math.max(...saved.map((n) => n.y)) + 2 * HEIGHT : 0;

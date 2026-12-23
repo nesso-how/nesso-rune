@@ -70,18 +70,68 @@ impl Window {
 }
 
 #[test]
-fn a_view_is_drawn_again_only_when_what_it_can_read_changes() {
-    let mut window = Window::new(r#"nesso.list("concept")"#, "");
-    assert_eq!(window.problem(), None);
-    assert_eq!(window.frame(), 1);
-    assert_eq!(window.drawn("group.create", json!({ "name": "" })), 1);
-    // Each change also finds the document released.
-    let renamed = json!({ "id": CONCEPT, "name": "Sleep" });
-    assert_eq!(window.drawn("concept.update", renamed), 2);
-    assert_eq!(window.drawn("history.undo", json!({})), 3);
-    // An event can change the variables of the plugin.
-    window.press();
-    assert_eq!(window.frame(), 4);
+fn a_view_is_drawn_again_only_when_what_it_read_changes() {
+    let [project, group] = [id('b'), id('c')];
+    let change = |name: &str, text: String| match name {
+        "note" => ("concept.update", json!({ "id": CONCEPT, "note": text })),
+        "name" => ("concept.update", json!({ "id": CONCEPT, "name": text })),
+        "forget" => ("concept.delete", json!({ "id": CONCEPT })),
+        "create" => ("project.create", json!({ "id": *project, "name": text })),
+        "describe" => ("project.update", json!({ "id": *project, "note": text })),
+        "rename" => ("project.update", json!({ "id": *project, "name": text })),
+        "pin" => ("project.update", json!({ "id": *project, "pinned": true })),
+        "unpin" => ("project.update", json!({ "id": *project, "pinned": null })),
+        "delete" => ("project.delete", json!({ "id": *project })),
+        "group" => ("group.create", json!({ "id": *group, "name": text })),
+        "another-group" => ("group.create", json!({ "name": text })),
+        "ungroup" => ("group.delete", json!({ "id": *group })),
+        "undo" => ("history.undo", json!({})),
+        "redo" => ("history.redo", json!({})),
+        _ => unreachable!("{name}"),
+    };
+    let missing = format!("nesso.get('{project}', [])");
+    let refused = format!(
+        "if (nesso.list('project', null, []).length) try {{ nesso.get('{group}') }} catch {{}}"
+    );
+    // What it reads, and the changes in order: those with a `!` draw it again.
+    for (code, changes) in [
+        (
+            "nesso.get(ctx.project, ['name'])",
+            "note undo name! undo! redo! create",
+        ),
+        ("nesso.get(ctx.project)", "note! name!"),
+        ("nesso.list('concept')", "note! name! create"),
+        (
+            "nesso.list('project', { pinned: true }, ['name'])",
+            "create! describe pin! rename! unpin! delete! undo!",
+        ),
+        (&missing, "group create! rename delete!"),
+        // It can't read groups: a refusal tells that this one is there, and nothing of the others.
+        (&refused, "group create! another-group ungroup!"),
+        (
+            "try { nesso.get(ctx.project, ['title']) } catch {}",
+            "name create forget!",
+        ),
+        // Only the first time, as in a part that Rune keeps.
+        (
+            "state.read ??= nesso.get(ctx.project, ['name'])",
+            "name! name! note",
+        ),
+    ] {
+        let mut window = Window::new(code, "");
+        assert_eq!(window.problem(), None);
+        let mut drawn = 1;
+        for (i, name) in changes.split(' ').enumerate() {
+            let (command, params) = change(name.trim_end_matches('!'), i.to_string());
+            drawn += u64::from(name.ends_with('!'));
+            // Each change also finds the document released.
+            let found = [window.drawn(command, params), window.frame()];
+            assert_eq!(found, [drawn; 2], "{code}: {name}, change {i}");
+        }
+        // An event can change the variables of the plugin.
+        window.press();
+        assert_eq!(window.frame(), drawn + 1);
+    }
 }
 
 #[test]
@@ -114,7 +164,21 @@ fn a_view_that_fails_says_why_until_it_is_tried_again() {
         (r#"nesso.run("tally.test")"#, "", "run can't be used while"),
         ("nesso.apply([])", "", "apply can't be used while"),
         ("nesso.select([])", "", "select can't be used while"),
-        (r#"nesso.list("relation")"#, "", "relation"),
+        (
+            r#"nesso.list("relation", {}, ["type"])"#,
+            "",
+            "No permission to read relation",
+        ),
+        (
+            r#"nesso.get(ctx.project, ["title"])"#,
+            "",
+            "no field title; it has name, note",
+        ),
+        (
+            r#"nesso.list("concept", {}, "name")"#,
+            "",
+            r#"a list of names, like ["name"]"#,
+        ),
         ("while (true) {}", "", "ran longer than"),
         ("", r#"nesso.run("concept.create")"#, "only the commands of"),
         ("", "nesso.apply([])", "by running a command"),

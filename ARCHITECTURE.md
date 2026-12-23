@@ -69,7 +69,7 @@ Data changes only through `Document::transaction`, which makes one undo step of 
 - What changes nothing leaves no undo step, and any change drops redo.
 - A change can carry a `Visit`, made anew each time a person enters a field that is saved as they write. It joins the last step if that is of the same visit, author, and command, so whatever comes in between, such as an agent's change, stays a step of its own. If the visit ends up changing nothing, its step goes.
 - Changing, undoing, and redoing tell the ids of every record they touched, also through references: the host saves those. After a change that joins, they are those of that change only.
-- A count per record type grows with every change, so a view knows when to redraw.
+- For each record type, a count grows when a record is created or deleted, and one per field when that field changes, also through undo and redo. So a view knows when to redraw.
 
 **Permissions** are the record types a caller can read and write, not single changes: whoever can rename a concept can also delete it. Writing includes reading, because the answer to a change already tells something about what is there, such as an identical relation. A batch needs them for the records its operations name; what a deletion takes with it through references is always allowed, whatever its type.
 
@@ -166,14 +166,15 @@ module.exports = {
 
 | Function | What it does |
 |---|---|
-| `get(id)` | gives a record as `{ id, type, fields }`, or `null` |
-| `list(type, filter)` | gives those of a type, by id; the filter, optional, is the fields they must have |
+| `get(id, fields)` | gives a record as `{ id, type, fields }`, or `null` |
+| `list(type, filter, fields)` | gives those of a type, by id; the filter, optional, is the fields they must have |
 | `apply(operations)` | makes a batch of `{ create: type, id, fields }`, `{ update: id, fields }`, and `{ delete: id }` |
 | `run(command, params)` | runs a command of Nesso and gives its result; undo and redo are refused, because they can't be part of another change. In an event of a view it is different, see "Views" |
 | `select(ids, options)` | in an event of a view, selects a record; `[]` goes back to the project, and `{ rename: true }` puts the cursor in the record's name |
 | `measure(text, style)` | gives the width of a line of text in points; the style, optional, has `size` |
 
 - Values are written as in the document on disk (see "Files"): a date is a number, a reference is `{ "@id": id }`. In an update, `null` clears a field. In the parameters of a command a reference is a plain id, as in Nesso's commands. `NaN` and infinity are refused.
+- **The `fields` of `get` and `list`** are the names of those to give, such as `nesso.get(id, ["name"])`; without them, all. One that the record type doesn't have is an error, and an optional one that is empty is missing from the answer. In a view, ask only for what it uses: it is drawn again when any of them changes.
 - A type with a key needs no `id` in `create`; any other does.
 - An `update` needs a record that was there before its `apply`: one created in the same batch gets all its fields in `create`.
 - The functions work only while one of the plugin's commands runs or one of its views is drawn or used, and only a command can `apply`, so every change belongs to a command. A command can't be async, and fails if code it left for later calls them after it returned.
@@ -183,7 +184,8 @@ module.exports = {
 
 **Views.** A view describes what to show, and Rune draws it. It receives `view`, Rune's own argument, which also says whether the theme is dark, and `ctx`, with the id of the open project and the `selection`, always a list, even for one record.
 
-- It is called again when a record type its plugin may read changes, when `ctx` or the theme does, or after one of its events. Knowing which types it really read would take more code, and save Maps nothing today.
+- It is called again when something it read changes, when `ctx` or the theme does, or after its plugin's code has run, as in an event or a command. There is nothing to declare, so nothing to forget: a view can't use a field it didn't ask for.
+- **What it read** is counted by record type and field, not by record, which is simpler and never misses a change. So it is also called again when another record of the same type changes in a field it read, or is created or deleted. A filter counts as reading its fields, and a `get` that found nothing waits for that record. What was read once counts until the plugin is enabled again, because a view can keep a part drawn before.
 - **While it is drawn it can only read.** An event, such as a click, can also `run` the commands of its plugin and `select`. Those start once the event is over, because the script can't run a command while it is running: so `run` gives no answer there, and what needs the id of a new record chooses it beforehand. They are done in order until one is refused, so a selection never follows a change that wasn't made. Each command is an undo step.
 - **A `console.error` during an event counts as that event failing**, also when the plugin wrote it itself: Rune only logs the error of an event, so Nesso can't tell the two apart. Use `console.warn` for anything else.
 - **If a view or an event fails**, Nesso does nothing of what the event asked for, starts the script again, and gives the reason in place of every view of that plugin until `Plugins::retry`. It never tries again by itself, or a slow view would block the window at every change. The plugin's commands still work.
@@ -416,7 +418,7 @@ Of `maps.node` only the position is used today. Both types are declared in full 
 - **A concept without a position** goes near one it is related to that has a position, however it joined the project: the map can't tell how. Otherwise it gets the first free spot of a grid under the others. It keeps its place while the program is open. It isn't saved, because a view can't write: on a map where nothing was ever dragged, a new concept can take another's spot after a restart.
 - **A drag** stays in the plugin until the release, which runs `maps.move`. It also saves the positions still missing on that map, in the same step, so those no longer move after a restart. Esc gives it up.
 - **A double click** on an empty spot creates a concept there with `maps.create-concept`, one undo step, and puts the cursor in its name.
-- **Speed.** On an M4 Pro a frame takes about 12 ms while dragging one of 200 concepts with 300 relations, and a letter in a note about 14 with that map open. With 500 and 750 it is about 30 for both, over the 16.7 of a smooth drag, and with 1,000 and 1,500 about 60. At about 1,850 and 2,775 a map without saved places no longer opens: its first drawing takes more than the 250 ms a plugin has, a limit that a slower computer reaches with fewer. None of this is worth more code until real maps are that large.
+- **Speed.** On an M4 Pro a frame takes about 12.5 ms while dragging one of 200 concepts with 300 relations. With 500 and 750 it is about 30, over the 16.7 of a smooth drag, and with 1,000 and 1,500 about 60. A letter in a note takes about 3 with the map of 200 open, because the map doesn't read notes and isn't drawn again; it took 14 when it was. At about 1,850 and 2,775 a map without saved places no longer opens: its first drawing takes more than the 250 ms a plugin has, a limit that a slower computer reaches with fewer. None of this is worth more code until real maps are that large.
 
 **Relations.** Those between two concepts of the project are arrows, with their type on them. `curves.js` works out their lines from the places of the concepts at every drawing, so nothing about them is stored except a bend.
 
