@@ -8,9 +8,16 @@ impl Window {
         window
     }
 
+    /// It moves at every frame. The rest of the way isn't drawn, which would take seconds.
     fn settle(&mut self) {
-        self.wait(|nesso| !nesso.graph.is_moving());
+        let before = self.ui.state.graph.bounds("Memory 0");
         self.frame();
+        assert_ne!(self.ui.state.graph.bounds("Memory 0"), before);
+        self.update(|nesso| {
+            while nesso.graph.layout.is_moving() {
+                nesso.graph.layout.step();
+            }
+        });
     }
 
     /// The middle of a bubble, which is over its name.
@@ -83,7 +90,7 @@ fn undo_takes_a_concept_out_of_the_graph() {
     window.update(|nesso| {
         nesso.run("concept.create", json!({ "name": "Attention" }));
     });
-    assert!(window.ui.state.graph.is_moving());
+    assert!(window.ui.state.graph.layout.is_moving());
     window.settle();
     window.click_at(window.bubble("Attention"));
     assert_eq!(window.selected(), Some("Attention"));
@@ -98,7 +105,7 @@ fn only_what_changes_the_graph_moves_it() {
     window.click_at(window.bubble("Memory 0"));
     window.click_on("multiline-text-input", "Note");
     window.write("Mine");
-    assert!(!window.ui.state.graph.is_moving());
+    assert!(!window.ui.state.graph.layout.is_moving());
 
     let before = window.bubble("Habit 2");
     let (x, y) = window.bubble("Memory 0");
@@ -106,7 +113,7 @@ fn only_what_changes_the_graph_moves_it() {
     window.ui.pointer_down(x, y);
     window.ui.pointer_move(x + 60.0, y);
     window.frame();
-    assert!(window.ui.state.graph.is_moving());
+    assert!(window.ui.state.graph.layout.is_moving());
     window.ui.pointer_up(x + 60.0, y);
     window.settle();
     assert_ne!(window.bubble("Habit 2"), before);

@@ -66,7 +66,7 @@ fn measure() {
         for _ in 0..20 {
             times[6].push(window.time(|_| {}));
         }
-        assert!(window.ui.state.graph.is_moving());
+        assert!(window.ui.state.graph.layout.is_moving());
         window.quit();
     }
 

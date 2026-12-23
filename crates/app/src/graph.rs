@@ -16,7 +16,7 @@ use std::{collections::BTreeMap, rc::Rc, sync::Arc, time::Duration};
 
 pub struct Graph {
     pub camera: Rc<Camera>,
-    layout: Layout,
+    pub layout: Layout,
     /// In the order of the layout, as the relations.
     names: Vec<String>,
     /// The two concepts of each, and its type or nothing.
@@ -39,11 +39,6 @@ impl Graph {
             shown: None,
             frame: 0,
         }
-    }
-
-    #[cfg(test)]
-    pub fn is_moving(&self) -> bool {
-        self.layout.is_moving()
     }
 
     #[cfg(test)]
