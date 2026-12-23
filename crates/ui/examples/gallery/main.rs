@@ -13,7 +13,7 @@ mod right_panel;
 use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::choice::ComboboxState;
 use nesso_ui::components::context_menu::{MenuItem, context_menu};
-use nesso_ui::components::icon_button::icon_button;
+use nesso_ui::components::icon_button::{icon_button, toggle_button};
 use nesso_ui::components::link::link;
 use nesso_ui::components::list_row::ListRow;
 use nesso_ui::components::note_editor::{Note, TextArea, note_editor};
@@ -77,6 +77,7 @@ impl Gallery {
 const SCENES: &[(&str, Open)] = &[
     ("button", |g| g.show(buttons)),
     ("icon-button", |g| g.show(icon_buttons)),
+    ("icon-button-toggle", |g| g.show(toggle_buttons)),
     ("link", |g| g.show(links)),
     ("panel-header", |g| g.show(panel_headers)),
     ("context-menu", |g| {
@@ -170,6 +171,23 @@ fn links(_: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
     let line = |label, state| {
         let link = link(theme, "Choose another file…").state(state);
         states(theme, label, [link.build(theme)])
+    };
+    col().gap(12.0).children([
+        line("Rest", State::Rest),
+        line("Hover", State::Hover),
+        line("Focus", State::Focus),
+    ])
+}
+
+fn toggle_buttons(_: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
+    let line = |label, state| {
+        let buttons = [
+            (&icons::BOLD, "On", Some(true)),
+            (&icons::ITALIC, "Off", Some(false)),
+            (&icons::STRIKETHROUGH, "Only some", None),
+        ];
+        let button = |(icon, name, on)| toggle_button(icon, name, on).state(state).build(theme);
+        states(theme, label, buttons.map(button))
     };
     col().gap(12.0).children([
         line("Rest", State::Rest),

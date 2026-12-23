@@ -1,13 +1,17 @@
-//! What connects plugins to Nesso: those that come with the program, what their views are made of,
-//! and what their events do.
+//! What connects plugins to Nesso: those that come with the program, what their views and sections
+//! are made of and where they go, and what their events do.
 
-use crate::{details, window::Nesso, window::Phase};
+use crate::{center, details, window::Nesso, window::Phase};
 use nesso_host::{Caller, Plugins, Sources, storage::Storage};
+use nesso_ui::components::button::Button;
+use nesso_ui::components::empty_state::empty_state;
+use nesso_ui::components::icon_button::toggle_button;
 use nesso_ui::components::scene::{
     Action, Camera, DragPhase, Layer, SceneEvent, Targets, scene, with_controls,
 };
-use nesso_ui::{chosen_color, text_on, theme};
-use rune::{Color, TextStyle, Tx};
+use nesso_ui::components::section::section;
+use nesso_ui::{Theme, chosen_color, icons, text_on, theme};
+use rune::{Color, El, TextStyle, Tx};
 use rune_psychoscript::{Data, HostNode, NodeArgs, ScriptOptions};
 use serde_json::json;
 use std::{any::Any, rc::Rc};
@@ -16,7 +20,8 @@ use std::{any::Any, rc::Rc};
 pub fn none(camera: Rc<Camera>) -> Plugins {
     let options = ScriptOptions::new()
         .palette(Rc::new(color))
-        .node(scene_node(camera));
+        .node(scene_node(camera))
+        .node(button_node());
     Plugins::new(options, on_event)
 }
 
@@ -46,6 +51,85 @@ fn color(name: &str, dark: bool) -> Option<Color> {
         "line" => c.border_active,
         "primary" => c.bg_icon_button_contrast,
         _ => return chosen_color(name, dark),
+    })
+}
+
+/// A view or a section, or why it isn't there.
+pub fn draw(
+    nesso: &Nesso,
+    theme: &'static Theme,
+    id: &str,
+    label: &str,
+    selected: &[String],
+) -> Option<El> {
+    let Phase::Open(storage) = &nesso.phase else {
+        return None;
+    };
+    let (plugins, project) = (&nesso.plugins, nesso.explorer.open.as_deref());
+    let was_stopped = plugins.is_stopped(id);
+    let drawn = plugins.draw::<Nesso>(id, project, selected, theme.dark, storage);
+    if drawn.is_err() && !was_stopped {
+        // The script has started again, so what it drew before in this frame doesn't answer.
+        nesso.handle.update(|_, _| {});
+    }
+    Some(drawn.unwrap_or_else(|problem| {
+        let id = id.to_owned();
+        let retry = Button::new("Try again")
+            .on_press(move |nesso: &mut Nesso, _: &mut Tx| nesso.plugins.retry(&id));
+        let title = format!("{label} has stopped");
+        empty_state(theme, &title, &problem, Some(retry.build(theme)))
+    }))
+}
+
+/// Those about what is selected, for the panel.
+pub fn sections(nesso: &Nesso, theme: &'static Theme) -> impl Iterator<Item = El> {
+    let shown = center::shown(nesso).map(|view| &view.id);
+    nesso.plugins.sections().filter_map(move |it| {
+        let selected = nesso.details.of_type(&it.record_type);
+        let selected: Vec<_> = selected.map(|record| record.id.to_string()).collect();
+        let about = !selected.is_empty() && (it.several || selected.len() == 1);
+        if !about || it.view.is_some() && it.view.as_ref() != shown {
+            return None;
+        }
+        // One that is closed runs no code.
+        let open = !nesso.details.closed.contains(&it.id);
+        let content = open.then(|| draw(nesso, theme, &it.id, &it.label, &selected));
+        let id = it.id.clone();
+        let toggle = move |nesso: &mut Nesso| {
+            let closed = &mut nesso.details.closed;
+            if !closed.remove(&id) {
+                closed.insert(id.clone());
+            }
+        };
+        let content = content.flatten();
+        Some(section(theme, &it.id, &it.label, "", open, toggle, content))
+    })
+}
+
+/// `ui.button`.
+fn button_node() -> HostNode {
+    HostNode::new("button", |args| {
+        let icon = match args.string("icon") {
+            Some("bold") => &icons::BOLD,
+            Some("italic") => &icons::ITALIC,
+            Some("strikethrough") => &icons::STRIKETHROUGH,
+            _ => return Err("ui.button: its icon is bold, italic, or strikethrough".into()),
+        };
+        let label = args.string("label");
+        let label = label.ok_or("ui.button: its label is the text that says what it does")?;
+        let (label, pressed) = match args.data("pressed") {
+            Some(Data::Bool(pressed)) => (label.to_owned(), Some(pressed)),
+            Some(Data::String(mixed)) if mixed == "mixed" => (format!("{label} (only some)"), None),
+            _ => return Err("ui.button: its pressed is true, false, or \"mixed\"".into()),
+        };
+        let press = args.press_later("onPress");
+        let button = toggle_button(icon, label, pressed);
+        let button = button.on_press(move |nesso: &mut Nesso, tx: &mut Tx| {
+            if let Some(press) = &press {
+                press.run(nesso, tx, Vec::new());
+            }
+        });
+        Ok(button.build(theme(args.dark())))
     })
 }
 
@@ -220,7 +304,7 @@ fn list<T>(data: &Data, item: impl Fn(&Data) -> Option<T>) -> Option<Vec<T>> {
     items.iter().map(item).collect()
 }
 
-/// An event of a plugin's view.
+/// An event of a view or a section.
 fn on_event(
     plugin: &str,
     state: &mut dyn Any,
@@ -233,7 +317,15 @@ fn on_event(
     };
     let run = || run(tx.as_deref_mut());
     let plugins = nesso.plugins.clone();
-    let asked = plugins.event(plugin, storage, run);
+    let asked = match plugins.event(plugin, storage, run) {
+        Ok(asked) => asked,
+        Err(problem) => {
+            // The rest of a drag would fail too, at every movement.
+            nesso.camera.let_go();
+            nesso.refused = Some(format!("{plugin}: {problem}"));
+            return;
+        }
+    };
     let changes = !asked.commands.is_empty();
     let run = |storage: &mut Storage, person: &Caller| {
         plugins.run_all(plugin, asked.commands, person, storage)

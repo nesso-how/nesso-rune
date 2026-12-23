@@ -11,7 +11,8 @@ const LABEL_WIDTH = 160;
 // The names of the colors that follow the theme; any other is `#rrggbb`.
 const PRESETS = ["neutral", "sand", "peach", "rose", "sage", "mint", "sky", "lavender"];
 // What a concept has on the map.
-const PLACE = ["x", "y", "color", "bold", "italic", "strikethrough"];
+const STYLES = { bold: "Bold", italic: "Italic", strikethrough: "Strikethrough" };
+const PLACE = ["x", "y", "color", ...Object.keys(STYLES)];
 // What isn't a record but reacts to the pointer: the dots of the only record selected, which bend a
 // relation, move its ends, or connect a concept.
 const BEND = "bend";
@@ -27,6 +28,8 @@ const places = new Map();
 let placed;
 // The last event of the drag in progress.
 let drag;
+// The styles of the selected concepts, as last read.
+let styled;
 
 const ref = (id) => ({ "@id": id });
 const widths = new Map();
@@ -367,25 +370,72 @@ const views = {
   },
 };
 
-const commands = {
-  // Saves also the places of the concepts that have no record yet, so that they stay there.
-  move({ membership, x, y }) {
-    const { project } = nesso.get(membership).fields;
-    const nodeOf = (id) => nesso.list("maps.node", { membership: ref(id) }, [])[0];
-    const node = nodeOf(membership);
-    // Reading the whole map for each of many concepts would take seconds.
-    if (node && nesso.list("membership", { project }, []).every(({ id }) => nodeOf(id))) {
-      nesso.apply([{ update: node.id, fields: { x, y } }]);
-      return;
+const sections = {
+  // How the selected concepts look on this map.
+  style(view, { project, selection }) {
+    // A drag draws this again at every movement, and changes nothing here.
+    const of = String([project, ...selection]);
+    if (!drag || styled?.of !== of) {
+      const concepts = selection.map((id) => {
+        const ends = { project: ref(project), concept: ref(id) };
+        const [membership] = nesso.list("membership", ends, []);
+        const its = { membership: ref(membership.id) };
+        const [node] = nesso.list("maps.node", its, Object.keys(STYLES));
+        return { membership: membership.id, look: node?.fields ?? {} };
+      });
+      styled = { of, concepts };
     }
-    const nodes = read(project["@id"]).nodes.filter((n) => !n.node || n.membership === membership);
-    nesso.apply(
-      nodes.map((n) => {
-        const at = n.membership === membership ? { x, y } : { x: n.x, y: n.y };
-        if (n.node) return { update: n.node, fields: at };
-        return { create: "maps.node", fields: { membership: ref(n.membership), ...at } };
-      }),
-    );
+    const { concepts } = styled;
+    const buttons = Object.entries(STYLES).map(([name, label]) => {
+      const count = concepts.filter(({ look }) => look[name]).length;
+      const pressed = count === concepts.length || (count > 0 && "mixed");
+      return ui.button({
+        key: name,
+        icon: name,
+        label,
+        pressed,
+        onPress() {
+          const style = { [name]: pressed === true ? null : true };
+          for (const { membership } of concepts) nesso.run("maps.style", { membership, ...style });
+        },
+      });
+    });
+    return ui.row({ gap: 4 }, buttons);
+  },
+};
+
+// Changes the record of a concept on the map. Saves also the places of the concepts that have no
+// record yet, so that they stay there.
+function save(membership, fields) {
+  const { project } = nesso.get(membership).fields;
+  const nodeOf = (id) => nesso.list("maps.node", { membership: ref(id) }, [])[0];
+  const node = nodeOf(membership);
+  // Reading the whole map for each of many concepts would take seconds.
+  if (node && nesso.list("membership", { project }, []).every(({ id }) => nodeOf(id))) {
+    nesso.apply([{ update: node.id, fields }]);
+    return;
+  }
+  const nodes = read(project["@id"]).nodes.filter((n) => !n.node || n.membership === membership);
+  // There is nothing to clear in a new record.
+  const given = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== null));
+  nesso.apply(
+    nodes.map((n) => {
+      if (n.node) return { update: n.node, fields };
+      const place = { membership: ref(n.membership), x: n.x, y: n.y };
+      const own = n.membership === membership ? given : {};
+      return { create: "maps.node", fields: { ...place, ...own } };
+    }),
+  );
+}
+
+const commands = {
+  move: ({ membership, x, y }) => save(membership, { x, y }),
+  // What isn't given stays as it is, and `null` clears it.
+  style({ membership, ...look }) {
+    if (look.color != null && !isColor(look.color)) {
+      throw new Error(`color must be ${PRESETS.join(", ")}, or #rrggbb`);
+    }
+    save(membership, look);
   },
   "create-concept"({ project, id, x, y, source }) {
     const created = nesso.run("concept.create", { name: "", project, id });
@@ -416,4 +466,4 @@ const commands = {
   },
 };
 
-module.exports = { views, commands };
+module.exports = { views, sections, commands };

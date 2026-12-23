@@ -34,7 +34,7 @@ use std::{
 
 pub struct Nesso {
     pub phase: Phase,
-    handle: AppHandle<Nesso>,
+    pub handle: AppHandle<Nesso>,
     pub explorer: Explorer,
     pub sidebar: PaneState,
     pub details: Details,
@@ -452,7 +452,7 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
             let side = explorer::view(nesso, dark, system.leading, &mut overlays);
             let panel = details::view(nesso, theme, system.trailing, &mut overlays);
             let (actions, content) = if nesso.explorer.open.is_some() {
-                (center::actions(nesso, theme), center::view(nesso, dark))
+                (center::actions(nesso, theme), center::view(nesso, theme))
             } else if nesso.explorer.empty {
                 (Vec::new(), Some(explorer::first_launch(theme)))
             } else {

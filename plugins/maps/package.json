@@ -38,6 +38,16 @@
         "label": "Move concept on the map",
         "params": { "membership": { "ref": "membership" }, "x": "number", "y": "number" }
       },
+      "style": {
+        "label": "Style concept on the map",
+        "params": {
+          "membership": { "ref": "membership" },
+          "color": { "type": "text", "optional": true },
+          "bold": { "type": "boolean", "optional": true },
+          "italic": { "type": "boolean", "optional": true },
+          "strikethrough": { "type": "boolean", "optional": true }
+        }
+      },
       "create-concept": {
         "label": "Create concept on the map",
         "params": {
@@ -73,6 +83,9 @@
         }
       }
     },
-    "views": { "map": { "label": "Map" } }
+    "views": { "map": { "label": "Map" } },
+    "sections": {
+      "style": { "for": "concept", "label": "Style on the map", "view": "map", "several": true }
+    }
   }
 }

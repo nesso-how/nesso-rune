@@ -18,6 +18,7 @@ mod note;
 mod recovery;
 mod remembered;
 mod search;
+mod sections;
 mod selection;
 
 /// A project of the sample.

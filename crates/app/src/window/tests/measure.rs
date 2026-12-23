@@ -2,6 +2,7 @@
 //! change from one computer to another. `ARCHITECTURE.md` says how to run it.
 
 use super::*;
+use nesso_core::Value;
 use nesso_host::import;
 
 const CONCEPTS: usize = 2_000;
@@ -17,7 +18,7 @@ fn measure() {
     fs::create_dir_all(&folder.0).unwrap();
     let file = folder.0.join("backup.json");
     fs::write(&file, backup().to_string()).unwrap();
-    let mut times = [const { Vec::new() }; 10];
+    let mut times = [const { Vec::new() }; 14];
 
     for i in 0..10 {
         let document = folder.0.join(i.to_string());
@@ -49,13 +50,14 @@ fn measure() {
         window.press(Key::Escape);
         let tree = window.ui.accessibility_json();
         let concepts = window.ui.state.details.concepts.iter();
-        let mut names = concepts.map(|concept| concept.text("name").unwrap().to_owned());
+        let names = concepts.map(|concept| concept.text("name").unwrap().to_owned());
         // Not one under a panel.
         let shown = |name: &String| {
             let place = find(&tree, name, &["label"]);
             place.is_some_and(|(x, _)| (300.0..500.0).contains(&x))
         };
-        let name = names.find(shown).unwrap();
+        let mut names = names.filter(shown).collect::<Vec<_>>().into_iter();
+        let name = names.next().unwrap();
         let (x, y) = window.hold(&name, (10.0, 10.0));
         for i in 1..=20 {
             times[5].push(window.time(|ui| ui.pointer_move(x + i as f32, y)));
@@ -63,7 +65,17 @@ fn measure() {
         assert!((window.place(&name).0 - x - 20.0).abs() < 1.0);
         window.ui.pointer_up(x + 20.0, y);
         window.frame();
-        window.shortcut('a');
+        for name in names.take(10) {
+            let (x, y) = window.place(&name);
+            window.ui.pointer_move(x, y);
+            window.ui.pointer_down(x, y);
+            window.frame();
+            times[10].push(window.time(|ui| ui.pointer_up(x, y)));
+            assert_eq!(window.selected(), Some(&*name));
+        }
+        let (key, mods) = (Key::Command('a'), command());
+        times[11].push(window.time(|ui| ui.key(KeyEvent { key, mods })));
+        window.frame();
         let (x, y) = window.hold(&name, (10.0, 10.0));
         for i in 1..=20 {
             times[8].push(window.time(|ui| ui.pointer_move(x + i as f32, y)));
@@ -71,11 +83,14 @@ fn measure() {
         times[9].push(window.time(|ui| ui.pointer_up(x + 20.0, y)));
         assert_eq!(window.ui.state.refused, None);
         assert!((window.place(&name).0 - x - 20.0).abs() < 1.0);
+        times[12].push(window.make_bold());
         window.press(Key::Escape);
         for i in 0..20 {
             let wheel = rune::WheelEvent::new(0.0, [-20.0, 20.0][i % 2]).at(x, y);
             times[7].push(window.time(|ui| ui.wheel_event(wheel)));
         }
+        window.update(open_without_places);
+        times[13].push(window.make_bold());
         window.click_on("list-item", "Graph");
         for _ in 0..20 {
             times[6].push(window.time(|_| {}));
@@ -95,13 +110,17 @@ fn measure() {
         "Zoom the map of 200 concepts",
         "Drag all 200 concepts",
         "Drop them",
+        "Select one of 200 concepts",
+        "Select all 200 concepts",
+        "Make them bold",
+        "The same without saved places",
     ];
-    println!("{:30}{:>10}{:>10}", "milliseconds", "median", "slowest");
+    println!("{:32}{:>10}{:>10}", "milliseconds", "median", "slowest");
     for (name, mut times) in names.into_iter().zip(times) {
         times.sort();
         let [median, slowest] =
             [times.len() / 2, times.len() - 1].map(|i| 1000.0 * times[i].as_secs_f64());
-        println!("{name:30}{median:10.1}{slowest:10.1}");
+        println!("{name:32}{median:10.1}{slowest:10.1}");
     }
 }
 
@@ -115,6 +134,40 @@ impl Window {
         self.frame();
         time
     }
+
+    /// The 200 concepts selected.
+    fn make_bold(&mut self) -> Duration {
+        let bold = |window: &Self| {
+            let bold = Fields::from([("bold".into(), Value::Bool(true))]);
+            window.document().list("maps.node", &bold).unwrap().len()
+        };
+        let before = bold(self);
+        self.scroll_down();
+        let (x, y) = self.find("Bold", BUTTONS);
+        self.ui.pointer_move(x, y);
+        self.ui.pointer_down(x, y);
+        let time = self.time(|ui| ui.pointer_up(x, y));
+        assert_eq!(self.ui.state.refused, None);
+        assert_eq!(bold(self), before + CONCEPTS / PROJECTS);
+        time
+    }
+}
+
+/// Another project with the same concepts, all selected.
+fn open_without_places(nesso: &mut Nesso) {
+    let concepts = nesso.details.concepts.iter();
+    let concepts: Vec<_> = concepts.map(|concept| concept.id.to_string()).collect();
+    let project = "a0000000-0000-4000-8000-000000000000";
+    nesso.run(
+        "project.create",
+        json!({ "id": project, "name": "Another" }),
+    );
+    for concept in &concepts {
+        let params = json!({ "project": project, "concept": concept });
+        nesso.run("project.add-concept", params);
+    }
+    details::go(nesso, Some(project.into()), None);
+    details::select(nesso, concepts);
 }
 
 fn letter(text: &str) -> KeyEvent {

@@ -1,5 +1,5 @@
 //! Runs the code of plugins in a sandbox, on the thread of the document, which it reaches only
-//! while one of its commands runs, or one of its views is drawn or used.
+//! while one of its commands runs, or one of its views or sections is drawn or used.
 
 mod manifest;
 
@@ -40,31 +40,46 @@ pub struct Plugins {
     around: Around,
 }
 
-/// What the window does with an event of a plugin's view: from its own state, it calls
+/// What the window does with an event of a plugin: from its own state, it calls
 /// [`Plugins::event`] with the name of the plugin and the function that runs the event.
 pub type Around = fn(&str, &mut dyn Any, Option<&mut Tx>, &mut dyn FnMut(Option<&mut Tx>));
 
 struct Plugin {
     commands: Vec<Command>,
     views: Vec<View>,
+    sections: Vec<Section>,
     /// The author and the permissions of what it does.
     caller: Caller,
     script: Script,
     lent: Rc<RefCell<Lent>>,
-    /// By view.
+    /// By view or section.
     seen: RefCell<BTreeMap<String, Seen>>,
     /// The last error in its log.
     logged: Rc<RefCell<Option<String>>>,
-    /// Why its views aren't shown, until [`Plugins::retry`].
-    problem: RefCell<Option<String>>,
+    /// Why these views and sections aren't shown, until [`Plugins::retry`].
+    problems: RefCell<BTreeMap<String, String>>,
 }
 
 /// A way to see a project, drawn by a plugin.
 #[derive(Clone)]
 pub struct View {
-    /// With its plugin, like `maps.map`.
+    /// With its plugin, like `maps.views.map`.
     pub id: String,
     pub label: String,
+}
+
+/// A block about what is selected, drawn by a plugin like a view.
+#[derive(Clone)]
+pub struct Section {
+    /// With its plugin, like `maps.sections.style`.
+    pub id: String,
+    pub label: String,
+    /// The type of the records it is about.
+    pub record_type: Name,
+    /// The id of the only view it goes with, if there is one.
+    pub view: Option<String>,
+    /// Whether it can be about more than one record.
+    pub several: bool,
 }
 
 /// What the script's functions reach now.
@@ -194,13 +209,15 @@ impl Plugins {
             return Err(refuse("init.js must not replace Object.keys".into()));
         };
         let exported: BTreeSet<_> = exported.iter().filter_map(Data::as_str).collect();
-        let (commands, views) = (manifest.commands, manifest.views);
-        let declared = commands.iter().map(|command| ("commands", &command.id));
-        let declared = declared.chain(views.iter().map(|view| ("views", &view.id)));
+        let (commands, views, sections) = (manifest.commands, manifest.views, manifest.sections);
+        let declared = commands.iter().map(|command| &command.id);
         let declared: Vec<_> = declared
-            .map(|(kind, id)| format!("{kind}.{}", short(id)))
+            .map(|id| format!("commands.{}", short(id)))
             .collect();
-        let declared = declared.iter().map(String::as_str).collect();
+        let declared = declared.iter().map(String::as_str);
+        let declared = declared.chain(views.iter().map(|view| short(&view.id)));
+        let declared = declared.chain(sections.iter().map(|section| short(&section.id)));
+        let declared = declared.collect();
         if let Some(name) = exported.symmetric_difference(&declared).next() {
             return Err(refuse(format!(
                 "{name} must be both in package.json and a function that init.js exports"
@@ -221,12 +238,13 @@ impl Plugins {
         let plugin = Plugin {
             commands,
             views,
+            sections,
             caller,
             script,
             lent,
             seen: RefCell::default(),
             logged,
-            problem: RefCell::default(),
+            problems: RefCell::default(),
         };
         self.enabled.insert(id, plugin);
         Ok(())
@@ -275,40 +293,51 @@ impl Plugins {
         self.enabled.values().flat_map(|plugin| &plugin.views)
     }
 
-    /// Draws one of [`views`](Self::views), or gives it as it was if nothing that it read has
-    /// changed. The error says why its plugin has stopped, until [`retry`](Self::retry).
-    pub fn view<S: 'static>(
+    pub fn sections(&self) -> impl Iterator<Item = &Section> {
+        self.enabled.values().flat_map(|plugin| &plugin.sections)
+    }
+
+    /// Draws one of [`views`](Self::views) or [`sections`](Self::sections), or gives it as it was
+    /// if nothing that it read has changed. The error says why it has stopped, until
+    /// [`retry`](Self::retry).
+    pub fn draw<S: 'static>(
         &self,
-        view: &str,
-        project: &str,
+        id: &str,
+        project: Option<&str>,
         selection: &[String],
         dark: bool,
         storage: &Storage,
     ) -> Result<El, String> {
-        let plugin = &self.enabled[owner(view)];
-        if let Some(problem) = &*plugin.problem.borrow() {
+        let plugin = &self.enabled[owner(id)];
+        if let Some(problem) = plugin.problems.borrow().get(id) {
             return Err(problem.clone());
         }
+        let fail = |problem: String| {
+            plugin.restart();
+            let mut problems = plugin.problems.borrow_mut();
+            problems.insert(id.into(), problem.clone());
+            problem
+        };
         let context = json!({ "project": project, "selection": selection }).to_string();
         let mut seen = plugin.seen.borrow_mut();
-        let seen = seen.entry(view.into()).or_default();
+        let seen = seen.entry(id.into()).or_default();
         if seen.reads.state(storage.document()) != seen.state {
             seen.version += 1;
         }
         let mut version = DefaultHasher::new();
         (plugin.script.version(), &context, seen.version).hash(&mut version);
         let draw = plugin.script.module().and_then(|module| {
-            let draw = plugin.script.with_ctx(|ctx| module.get_fn(ctx, "view"));
+            let draw = plugin.script.with_ctx(|ctx| module.get_fn(ctx, "draw"));
             draw.flatten()
         });
         let Some(draw) = draw else {
-            return Err(plugin.fail("its code doesn't start".into()));
+            return Err(fail("its code doesn't start".into()));
         };
         let (el, look) = plugin.look(storage, None, || {
             let version = version.finish();
             let script = &plugin.script;
-            script.render_fn_with::<S>(view, version, dark, &draw, |ctx| {
-                vec![ctx.new_str(short(view)), ctx.new_str(&context)]
+            script.render_fn_with::<S>(id, version, dark, &draw, |ctx| {
+                vec![ctx.new_str(short(id)), ctx.new_str(&context)]
             })
         });
         // Nothing, if it wasn't drawn.
@@ -316,25 +345,36 @@ impl Plugins {
         seen.reads.ids.extend(look.reads.ids);
         seen.state = seen.reads.state(storage.document());
         el.map(|el| el.unwrap_or_else(rune::el))
-            .map_err(|error| plugin.fail(error.message))
+            .map_err(|error| fail(error.message))
     }
 
-    /// Runs an event of a view of this plugin, and returns what it asks for: nothing if it fails.
-    pub fn event(&self, plugin: &str, storage: &Storage, run: impl FnOnce()) -> Asked {
+    /// Runs an event of a view or a section of this plugin, and returns what it asks for, or why
+    /// it failed. Nothing stops then: which of them it came from isn't known.
+    pub fn event(
+        &self,
+        plugin: &str,
+        storage: &Storage,
+        run: impl FnOnce(),
+    ) -> Result<Asked, String> {
         let plugin = &self.enabled[plugin];
         plugin.logged.take();
         let ((), look) = plugin.look(storage, Some(Asked::default()), run);
         // Rune only logs the error of an event, so one written by the plugin counts too.
         if let Some(problem) = plugin.logged.take().or(look.refused) {
-            plugin.fail(problem);
-            return Asked::default();
+            plugin.restart();
+            return Err(problem);
         }
-        look.asked.unwrap_or_default()
+        Ok(look.asked.unwrap_or_default())
     }
 
-    /// Shows again the views of a plugin that stopped.
-    pub fn retry(&self, view: &str) {
-        self.enabled[owner(view)].problem.take();
+    /// Whether this view or section has stopped.
+    pub fn is_stopped(&self, id: &str) -> bool {
+        self.enabled[owner(id)].problems.borrow().contains_key(id)
+    }
+
+    /// Shows again a view or a section that stopped.
+    pub fn retry(&self, id: &str) {
+        self.enabled[owner(id)].problems.borrow_mut().remove(id);
     }
 }
 
@@ -360,12 +400,10 @@ impl Plugin {
         (answer, look)
     }
 
-    /// Keeps why it stopped, and starts the script again: it may not run otherwise, and its
-    /// variables can be wrong.
-    fn fail(&self, problem: String) -> String {
+    /// After a failure the script may not run otherwise, and its variables can be wrong. If this
+    /// fails, what needs the script next says so.
+    fn restart(&self) {
         self.script.reload(self.script.sources()).ok();
-        self.problem.replace(Some(problem.clone()));
-        problem
     }
 
     /// One undo step, with the name of the first command.
@@ -386,8 +424,7 @@ impl Plugin {
             (transaction, result)
         });
         if stopped {
-            // It can't run again otherwise. If this fails, the next command tries again.
-            self.script.reload(self.script.sources()).ok();
+            self.restart();
         }
         result
     }
@@ -457,7 +494,7 @@ fn query<const N: usize>(
     (answer.and_then(|answer| alive.map(|()| answer)), stopped)
 }
 
-/// The name of a command without its plugin.
+/// The id of a command, a view, or a section without its plugin.
 fn short(command: &str) -> &str {
     command.split_once('.').map_or(command, |(_, name)| name)
 }

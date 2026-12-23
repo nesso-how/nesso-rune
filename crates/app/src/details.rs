@@ -5,7 +5,7 @@ use crate::{
     explorer::{self, name},
     import::count,
     messages::Question,
-    search,
+    plugins, search,
     window::{Nesso, shortcut},
 };
 use nesso_core::{Document, Fields, Id, Record, Value, Visit};
@@ -45,6 +45,8 @@ pub struct Details {
     /// concepts are.
     pub projects: Vec<(Arc<Record>, usize)>,
     pub connections: Connections,
+    /// The ids of the sections of plugins that are closed.
+    pub closed: BTreeSet<String>,
 }
 
 impl Details {
@@ -60,6 +62,7 @@ impl Details {
             concepts: Vec::new(),
             projects: Vec::new(),
             connections: Connections::default(),
+            closed: BTreeSet::new(),
         }
     }
 
@@ -129,13 +132,18 @@ impl Details {
         self.subject().map(|it| &**it).filter(|it| is_concept(it))
     }
 
+    /// Those of this type among what the panel is about.
+    pub fn of_type(&self, type_name: &str) -> impl Iterator<Item = &Arc<Record>> {
+        let subjects = self.subjects.iter();
+        subjects.filter(move |record| *record.type_name == *type_name)
+    }
+
     fn selected_concepts(&self) -> impl Iterator<Item = &Arc<Record>> {
-        self.subjects.iter().filter(|record| is_concept(record))
+        self.of_type("concept")
     }
 
     pub fn selected_relations(&self) -> impl Iterator<Item = &Arc<Record>> {
-        let relations = self.subjects.iter();
-        relations.filter(|record| *record.type_name == *"relation")
+        self.of_type("relation")
     }
 
     /// What is selected, like "2 concepts and 1 relation".
@@ -363,6 +371,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<E
     if !(details.selected.is_empty() || several && has_relations) {
         sections.push(projects(nesso, theme).key("projects"));
     }
+    sections.extend(plugins::sections(nesso, theme));
     let content = col()
         // Another record starts from the top, with fields of its own.
         .key(details.subject().map_or("several", |record| &record.id))

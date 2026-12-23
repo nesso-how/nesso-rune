@@ -4,11 +4,12 @@ use super::*;
 use rune::{App, AppHandle, AppSpec, Cx, Env, Runtime};
 
 const CONCEPT: &str = "a0000000-0000-4000-8000-000000000000";
+const VIEW: &str = "tally.views.test";
 
 fn draw(nesso: &Nesso, _: &mut Cx<Nesso>) -> El {
     let view = nesso
         .plugins
-        .view::<Nesso>("tally.test", CONCEPT, &[], false, &nesso.storage);
+        .draw::<Nesso>(VIEW, Some(CONCEPT), &[], false, &nesso.storage);
     view.unwrap_or_else(rune::text)
 }
 
@@ -55,17 +56,17 @@ impl Window {
             .renders
     }
 
-    fn press(&mut self) -> Asked {
+    fn press(&mut self) -> Result<Asked, String> {
         self.0.pointer_move(50.0, 50.0);
         self.0.pointer_down(50.0, 50.0);
         self.0.pointer_up(50.0, 50.0);
         self.frame();
-        std::mem::take(&mut self.0.state.asked)
+        std::mem::replace(&mut self.0.state.asked, Ok(Asked::default()))
     }
 
     fn problem(&self) -> Option<String> {
         let plugin = &self.0.state.plugins.enabled["tally"];
-        plugin.problem.borrow().clone()
+        plugin.problems.borrow().get(VIEW).cloned()
     }
 }
 
@@ -129,7 +130,7 @@ fn a_view_is_drawn_again_only_when_what_it_read_changes() {
             assert_eq!(found, [drawn; 2], "{code}: {name}, change {i}");
         }
         // An event can change the variables of the plugin.
-        window.press();
+        window.press().unwrap();
         assert_eq!(window.frame(), drawn + 1);
     }
 }
@@ -143,7 +144,7 @@ fn an_event_reads_at_once_and_asks_for_the_rest() {
         nesso.select([], { rename: true });
         nesso.select([ctx.project, concept.id]);"#,
     );
-    let asked = window.press();
+    let asked = window.press().unwrap();
     let command = ("tally.test".into(), json!({ "name": "Memory" }));
     assert_eq!(asked.commands, [command]);
     // The last one counts.
@@ -156,51 +157,58 @@ fn an_event_reads_at_once_and_asks_for_the_rest() {
 
 #[test]
 fn a_view_that_fails_says_why_until_it_is_tried_again() {
-    for (draw, press, problem) in [
-        (r#"nesso.run("tally.test")"#, "", "run can't be used while"),
-        ("nesso.apply([])", "", "apply can't be used while"),
-        ("nesso.select([])", "", "select can't be used while"),
+    for (code, problem) in [
+        (r#"nesso.run("tally.test")"#, "run can't be used while"),
+        ("nesso.apply([])", "apply can't be used while"),
+        ("nesso.select([])", "select can't be used while"),
         (
             r#"nesso.list("relation", {}, ["type"])"#,
-            "",
             "No permission to read relation",
         ),
         (
             r#"nesso.get(ctx.project, ["title"])"#,
-            "",
             "no field title; it has name, note",
         ),
         (
             r#"nesso.list("concept", {}, "name")"#,
-            "",
             r#"a list of names, like ["name"]"#,
         ),
-        ("while (true) {}", "", "ran longer than"),
-        ("", r#"nesso.run("concept.create")"#, "only the commands of"),
-        (
-            "",
-            r#"nesso.run("tally.test"); try { nesso.run("concept.create") } catch (e) {}"#,
-            "only the commands of",
-        ),
-        ("", "nesso.apply([])", "by running a command"),
-        ("", "nesso.select([1])", "a list of ids"),
-        ("", "null.x", "init.js"),
-        ("", "while (true) {}", "ran longer than"),
+        ("while (true) {}", "ran longer than"),
     ] {
-        // What it asked for before failing is lost too.
-        let press = format!("nesso.select([]); {press}");
-        let mut window = Window::new(draw, &press);
-        assert_eq!(window.problem().is_some(), !draw.is_empty(), "{draw}");
-        assert_eq!(window.press(), Asked::default());
+        let mut window = Window::new(code, "");
         let found = window.problem().unwrap();
-        assert!(found.contains(problem), "{draw}{press}: {found}");
+        assert!(found.contains(problem), "{code}: {found}");
 
         // The rest of the plugin works, and nothing tries again alone.
         let before = window.frame();
         assert_eq!(window.drawn("tally.test", json!({})), before);
-        window.0.state.plugins.retry("tally.test");
-        assert_eq!(window.frame(), before + 1, "{draw}{press}");
-        assert_eq!(window.problem().is_some(), !draw.is_empty());
+        window.0.state.plugins.retry(VIEW);
+        assert_eq!(window.frame(), before + 1, "{code}");
+        assert_eq!(window.problem(), Some(found));
+    }
+}
+
+#[test]
+fn an_event_that_fails_says_why_and_stops_nothing() {
+    for (code, problem) in [
+        (r#"nesso.run("concept.create")"#, "only the commands of"),
+        (
+            r#"nesso.run("tally.test"); try { nesso.run("concept.create") } catch (e) {}"#,
+            "only the commands of",
+        ),
+        ("nesso.apply([])", "by running a command"),
+        ("nesso.select([1])", "a list of ids"),
+        ("null.x", "init.js"),
+        ("while (true) {}", "ran longer than"),
+    ] {
+        // What it asked for before failing is lost too.
+        let mut window = Window::new("", &format!("nesso.select([]); {code}"));
+        // The script starts again, and the view answers again.
+        for _ in 0..2 {
+            let found = window.press().unwrap_err();
+            assert!(found.contains(problem), "{code}: {found}");
+            assert_eq!(window.problem(), None, "{code}");
+        }
     }
 }
 

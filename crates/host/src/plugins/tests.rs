@@ -44,8 +44,8 @@ struct Nesso {
     storage: Storage,
     plugins: Plugins,
     folder: Folder,
-    /// What the last event of a view asked for.
-    asked: Asked,
+    /// What the last event of a view asked for, or why it failed.
+    asked: Result<Asked, String>,
 }
 
 fn plugins() -> Plugins {
@@ -67,7 +67,7 @@ impl Nesso {
             storage: folder.open().unwrap(),
             plugins: plugins(),
             folder,
-            asked: Asked::default(),
+            asked: Ok(Asked::default()),
         };
         let params = json!({ "id": *id('a'), "name": "Memory" });
         nesso
@@ -474,12 +474,19 @@ fn a_wrong_manifest_says_what_to_fix() {
         manifest
     };
     let count = "/types/count";
+    let section = |field: &str, value: Json| {
+        let mut section = json!({ "for": "concept", "label": "Studies", "view": "map" });
+        section[field] = value;
+        let mut manifest = changed("/sections", json!({ "studies": section }));
+        manifest["views"] = json!({ "map": { "label": "Map" } });
+        manifest
+    };
     for (manifest, problem) in [
         (json!([]), "nesso must be an object"),
         (changed("/api", json!("2.0")), "nesso.api must be \"0.1\""),
         (
-            changed("/sections", json!({})),
-            "remove nesso.sections; nesso can have api, commands, id",
+            changed("/panels", json!({})),
+            "remove nesso.panels; nesso can have api, commands, id",
         ),
         (
             changed("/id", json!("Tally")),
@@ -525,6 +532,26 @@ fn a_wrong_manifest_says_what_to_fix() {
             changed("/views", json!({ "map": { "label": 1 } })),
             "nesso.views.map.label must be",
         ),
+        (
+            section("label", Json::Null),
+            "nesso.sections.studies.label must be",
+        ),
+        (
+            section("for", json!("card")),
+            "nesso.sections.studies.for: there is no record type \"card\"",
+        ),
+        (
+            section("view", json!("graph")),
+            "nesso.sections.studies.view must be the name of a view in nesso.views, not \"graph\"",
+        ),
+        (
+            section("several", json!("yes")),
+            "nesso.sections.studies.several must be true or false",
+        ),
+        (
+            section("open", json!(true)),
+            "remove nesso.sections.studies.open",
+        ),
         // The core checks these.
         (
             changed(&format!("{count}/key"), json!(["times"])),
@@ -557,6 +584,10 @@ fn code_that_does_not_match_the_manifest_is_refused() {
         (
             "module.exports = { commands: { test() {} }, views: { test() {} } }",
             "views.test must be both",
+        ),
+        (
+            "module.exports = { commands: { test() {} }, sections: { test() {} } }",
+            "sections.test must be both",
         ),
         (
             r#"require("nesso").list("concept")"#,
@@ -602,7 +633,7 @@ fn records_outlive_their_plugin() {
         storage: folder.open().unwrap(),
         plugins: plugins(),
         folder,
-        asked: Asked::default(),
+        asked: Ok(Asked::default()),
     };
     assert_eq!(nesso.records(), before);
 
