@@ -2,8 +2,6 @@
 
 Where we want to go, and why. Current phase: **building milestone 1**.
 
-**Next step:** the window.
-
 How to read it: what is written here is decided, unless it is marked **Proposal**. The mark on a section covers all of it. When something is built, its description moves to [ARCHITECTURE.md](ARCHITECTURE.md), along with the reason when the choice isn't obvious. So this file gets shorter over time; past versions are in Git.
 
 ## 1. Goal
@@ -34,7 +32,7 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 | Search by name, over concepts and projects | nothing, but real data is unusable without it |
 | Import from the current Nesso | nothing, but it lets us try with real data |
 
-**Order:** saving, commands, components, window, plugins and the map, overview graph and import, then the trial week.
+**Order**, for what is left: the rest of the window, the map, the overview graph and the import, then the trial week.
 
 **Done when** the maintainer has used it for a week on real projects. If the old Nesso is still the one they go back to, we find out why before going on.
 
@@ -66,21 +64,18 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 | Host | Where is it saved, who connects? | storage, network, commands, plugin runtime, sync |
 | Core | What is valid? | records, operations, undo, references, permissions |
 
-- The core, and the storage and first commands of the host, are built: see `ARCHITECTURE.md`.
 - The **host** opens no window, but it links Rune, because the part of `rune-psychoscript` that runs scripts requires it.
 - **One program**, `nesso`, sits on the host. Started without a command it opens the window, with panels, note editor, and PDF; otherwise it is the CLI, MCP included. A separate CLI would be no lighter, since running plugins requires Rune.
 - The backend is not a host: it can't read the data, so it can use neither the core's rules nor plugins.
 
 ### Data
 
-The record types, references, keys, and rules of the core are in `ARCHITECTURE.md`.
-
 **Projects**
 
 - The project replaces the map as the container. Each project has **one map**, drawn by the Maps plugin.
 - The project says **which** concepts are there; the Maps plugin only says **where** they are and how they look. If a concept has no position yet, the plugin gives it one, unsaved because a view can't write. The first drag saves every missing position on that map in the same change, so nothing moves after a restart.
 - Whether a project is pinned is data, so it syncs.
-- Importing from the current Nesso is built in the host, except positions, colors, and curves: see `ARCHITECTURE.md`. The import adds those in the same batch once the record types of Maps exist. Its command, for the CLI and agents, comes with the CLI, on top of the same two functions the window uses.
+- The import will also bring positions, colors, and curves, in the same step, once the record types of Maps exist. Its command, for the CLI and agents, comes with the CLI, on top of the same two functions the window uses.
 
 **Relation types**
 
@@ -97,7 +92,7 @@ The interface combines the core's deletions so that concepts created by mistake 
 
 **Saving**
 
-Saving to disk, backups, restoring them, and the notice when saving fails are built: see `ARCHITECTURE.md`. Still to build, each with the part that needs it:
+Still to build, each with the part that needs it:
 
 - **When the document doesn't open**, the window says why; it will also offer the latest backup, with its date. Restoring is always the person's choice, because it can lose up to a day of work. Next to "Restore", "Start from empty" sets the file aside, if there is one, and creates a new document; the backups stay. Without it, a person with no backup would be stuck. For a document from a newer Nesso, it suggests updating instead.
 - **When a plugin brings a new version of its type**, the document opens as it is, and the records are converted when the plugin is enabled. If that fails, they stay as they were and only that plugin isn't enabled, which is what happens today whenever there are records.
@@ -113,7 +108,7 @@ The open project and the panel widths are remembered in `window.json`, in the da
 
 ### Commands
 
-Nesso's own and those of plugins are built in the host: see `ARCHITECTURE.md`. Still to build:
+Still to build:
 
 - **Creating a concept already related to another one** comes with the map, which has to save its position in the same step.
 - **A command that needs the window**, such as selecting a concept or opening a note, declares it and returns a clear error without one. All others work without a window.
@@ -124,7 +119,7 @@ Continuous gestures aren't commands: during a drag the preview stays in the plug
 
 Bundled plugins use the same API as everyone else's, with no private access. What they lack is added to the API for all plugins. Example: a map needs the width of a text, so every plugin can measure one.
 
-Each plugin's details are decided when that plugin is designed. The manifest, record types, permissions, commands, and the four functions to read and write are built in the host: see `ARCHITECTURE.md`. The API can change until others start writing plugins, when this app replaces the current Nesso.
+Each plugin's details are decided when that plugin is designed. The API can change until others start writing plugins, when this app replaces the current Nesso.
 
 **API**
 
@@ -201,7 +196,7 @@ A normal `npm publish` from the author's account, with no registry or package ma
 
 ### Interface
 
-The Explorer is built: see `ARCHITECTURE.md`. The navbar stays as in the current Nesso. Neither is extensible, apart from view tabs and menu commands. A plugin extends the window in two places:
+The navbar stays as in the current Nesso. Neither it nor the Explorer is extensible, apart from view tabs and menu commands. A plugin extends the window in two places:
 
 - **View:** fills the central content, with a tab in the navbar. The map is a view too. A view's controls live in the view.
 - **Section:** a block in the right panel. The app's sections come first. Plugin sections can be collapsed from the start; reordering and hiding them arrive when there are at least two.
@@ -245,16 +240,16 @@ A **project is opened**; everything else **is selected**. There is one selection
 
 **First launch**
 
-- With no data, the window offers import from the current Nesso next to "New project", which is built. The navbar and the right panel appear once there is something to show.
+- With no data, the window offers import from the current Nesso next to "New project". The navbar and the right panel appear once there is something to show.
 - A new project opens on its empty map.
 - **Import:** Nesso finds the latest backup by itself and shows its date and contents before importing; another file can be chosen. The dialog says that the current Nesso stays as it is, that later changes there won't arrive, that importing again adds a second copy, and what is left out. Then the graph opens, with a notification to undo the whole import. Once there is data, the import is still found by typing "import" in the search, the only command listed there for now.
 - **No guided introduction:** one short hint appears on the map when it helps, such as how to add the first concept, or how to connect two once they exist. The current Nesso has a four-step introduction with an example graph; hints are less to build and leave no example to delete.
 
 ### Components
 
-The theme, the components for the Explorer, the right panel, search, and messages, and the gallery are built: see `ARCHITECTURE.md`. Still to build:
+Still to build:
 
-- **The other components we use**, re-exported from Rune Kit, plus the few it lacks. They arrive when a screen needs them, not all at once. We adapt them first through the theme, and with our own code only where that isn't enough.
+- **The other components we use**, re-exported from Rune Kit, plus the few it lacks. They arrive when a screen needs them. We adapt them first through the theme, and with our own code only where that isn't enough.
 - **The same components for plugins**, as `ui.button` and so on: `@rune/ui` has only boxes and text, so each plugin would otherwise draw its own button.
 - **A web gallery**, perhaps, as a catalog for plugin authors.
 
@@ -274,8 +269,6 @@ Milestone 1 still needs these. "Rune Kit" means the component exists there, not 
 | Right panel | color picker, with the map | Rune Kit |
 | | note editor | Rune Kit's `TextArea`, with the Markdown styling tried in the spike |
 | Map | toolbar | Rune Kit |
-
-Tabs, tables, switches, and settings wait for a screen that needs them.
 
 ### Agents
 
@@ -351,7 +344,6 @@ Prefer configuration of existing tools over scripts of our own.
 | What | When |
 |---|---|
 | `nesso plugin check` on bundled plugins | with the CLI |
-| `cargo-fallow`, first as a report: unused public code, duplication, complexity. If it isn't reliable, `cargo-shear` for unused dependencies. A first try found little, and its reports on unused public code say nothing until the app uses that code | with `crates/app` |
 | `app`, a skill that opens the app or the gallery for a look | with `crates/app` |
 | An app to install, made on the maintainer's Mac with `rune bundle`, not signed by Apple. Not tried yet | for the trial week |
 | A release workflow for macOS, started by a `v*` tag: `rune bundle` signs the app and has Apple approve it. Updates wait for milestone 5 | after the trial week, if we go on |

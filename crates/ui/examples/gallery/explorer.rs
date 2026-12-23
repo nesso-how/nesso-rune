@@ -1,12 +1,11 @@
-//! The Explorer on made-up projects, to see the components together.
+//! The tree on made-up projects. The app has scenes of the whole Explorer.
 
 use nesso_ui::Theme;
 use nesso_ui::components::context_menu::{MenuItem, context_menu};
 use nesso_ui::components::icon_button::icon_button;
-use nesso_ui::components::panel_header::panel_header;
 use nesso_ui::components::tree::{self, DropMark, RowExtras, Tree, TreeItem, TreeModel, TreeRow};
 use nesso_ui::icons;
-use rune::{El, PointerPress, Tx, col};
+use rune::{El, PointerPress, Tx};
 
 use crate::Gallery;
 
@@ -18,7 +17,6 @@ pub struct Explorer {
     pub menu: Option<(String, PointerPress)>,
     /// The row under one being dragged.
     pub mark: Option<(&'static str, DropMark)>,
-    pub width: f32,
 }
 
 struct Item {
@@ -62,7 +60,6 @@ impl Explorer {
             open: "genetics".into(),
             menu: None,
             mark: None,
-            width: 260.0,
         }
     }
 
@@ -71,27 +68,6 @@ impl Explorer {
             self.projects.begin_edit(id, name);
         }
     }
-}
-
-pub fn view(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
-    let actions = [
-        icon_button(&icons::FOLDER_PLUS, "New group").build(theme),
-        icon_button(&icons::PLUS, "New project").build(theme),
-    ];
-    col()
-        .w(g.explorer.width)
-        .h_full()
-        .fill(theme.c.bg_deep)
-        .child(panel_header(theme, "", actions))
-        .child(
-            col()
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .px(8.0)
-                .py(12.0)
-                .child(tree(g, theme, overlays)),
-        )
 }
 
 pub fn tree(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>) -> El {

@@ -42,7 +42,7 @@ struct Gallery {
 impl Gallery {
     fn new() -> Self {
         Self {
-            scene: explorer::view,
+            scene: explorer::tree,
             listed: true,
             dark: None,
             explorer: explorer::Explorer::new(),
@@ -124,19 +124,6 @@ const SCENES: &[(&str, Open)] = &[
     ("right-panel-narrow", |g| {
         g.show(right_panel::view);
         g.right.pane.set_width(200.0);
-    }),
-    ("explorer", |g| g.show(explorer::view)),
-    ("explorer-narrow", |g| {
-        g.show(explorer::view);
-        g.explorer.width = 200.0;
-    }),
-    ("explorer-rename", |g| {
-        g.show(explorer::view);
-        g.explorer.rename("cells");
-    }),
-    ("explorer-menu", |g| {
-        g.show(explorer::view);
-        g.explorer.menu = Some(("cells".into(), PointerPress { x: 120.0, y: 190.0 }));
     }),
 ];
 

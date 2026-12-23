@@ -157,10 +157,13 @@ impl Explorer {
 
     pub fn rename(&mut self, row: &str, tx: &mut Tx) {
         self.rows.reveal(row, tx);
-        let record = self.rows.get(row).and_then(|row| row.record.clone());
-        if let Some(record) = record {
+        if let Some(record) = self.record(row).cloned() {
             self.rows.begin_edit(row, name(&record));
         }
+    }
+
+    fn record(&self, row: &str) -> Option<&Arc<Record>> {
+        self.rows.get(row)?.record.as_ref()
     }
 
     /// The groups, or the projects in the same place. None for a pinned row, which has no order of
@@ -172,8 +175,7 @@ impl Explorer {
     }
 
     fn is_movable(&self, row: &str) -> bool {
-        let shown = self.rows.get(row);
-        shown.is_some_and(|row| row.record.is_some()) && !row.starts_with(PINNED_ROW)
+        self.record(row).is_some() && !row.starts_with(PINNED_ROW)
     }
 
     /// Where `dragged` goes if dropped on this half of a row.
@@ -217,10 +219,7 @@ impl Explorer {
 }
 
 fn name(record: &Record) -> &str {
-    match record.fields.get("name") {
-        Some(Value::Text(name)) => name,
-        _ => "",
-    }
+    record.text("name").unwrap_or_default()
 }
 
 fn pinned(record: &Record) -> bool {
@@ -242,8 +241,7 @@ fn new_project(nesso: &mut Nesso, tx: &mut Tx) {
 }
 
 fn update(nesso: &mut Nesso, row: &str, field: &str, value: impl Into<serde_json::Value>) {
-    let row = nesso.explorer.rows.get(row);
-    if let Some(record) = row.and_then(|row| row.record.clone()) {
+    if let Some(record) = nesso.explorer.record(row).cloned() {
         let command = format!("{}.update", record.type_name);
         nesso.run(&command, json!({ "id": &*record.id, field: value.into() }));
     }
@@ -251,12 +249,7 @@ fn update(nesso: &mut Nesso, row: &str, field: &str, value: impl Into<serde_json
 
 /// Puts it before another, or last. `group` is for projects only.
 fn move_to(nesso: &mut Nesso, row: &str, group: Option<&str>, before: Option<&str>) {
-    let Some(record) = nesso
-        .explorer
-        .rows
-        .get(row)
-        .and_then(|row| row.record.as_ref())
-    else {
+    let Some(record) = nesso.explorer.record(row) else {
         return;
     };
     let mut params = json!({ "id": &*record.id, "before": before });
@@ -399,8 +392,7 @@ fn rows(nesso: &Nesso, theme: &'static Theme) -> El {
 }
 
 fn open_menu(nesso: &mut Nesso, row: &str, at: PointerPress) {
-    let shown = nesso.explorer.rows.get(row);
-    if shown.is_some_and(|row| row.record.is_some()) {
+    if nesso.explorer.record(row).is_some() {
         nesso.explorer.menu = Some((row.to_owned(), at));
         nesso.explorer.groups_open = false;
     }
@@ -485,8 +477,7 @@ fn menu(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
 
 fn groups(explorer: &Explorer, row: &str, current: Option<&str>) -> Vec<MenuEntry> {
     let new = item(row, &icons::FOLDER_PLUS, "New group", |nesso, row, tx| {
-        let shown = nesso.explorer.rows.get(row);
-        let Some(project) = shown.and_then(|row| row.record.clone()) else {
+        let Some(project) = nesso.explorer.record(row).cloned() else {
             return;
         };
         let group = nesso.change(|storage, person| {

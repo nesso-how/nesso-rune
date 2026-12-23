@@ -35,22 +35,14 @@ pub enum Author {
     Agent(Name),
 }
 
-/// Operations that pass in full or not at all, and are undone together.
-#[derive(Clone, Debug)]
-pub struct Batch {
-    pub author: Author,
-    /// The name of the command that makes the change, for the undo step.
-    pub command: Name,
-    pub operations: Vec<Operation>,
-}
-
-/// The records a batch changed, as they are on the other side of the step; `None` if missing there.
+/// The records a step changed, as they are on its other side; `None` if missing there.
 type Changes = BTreeMap<Id, Option<Arc<Record>>>;
 
 /// One entry of undo or redo.
 #[derive(Debug)]
 pub struct Step {
     pub author: Author,
+    /// The name of the command that made the change.
     pub command: Name,
     changes: Changes,
 }
@@ -187,23 +179,8 @@ impl Document {
         self.revisions.get(type_name).copied().unwrap_or_default()
     }
 
-    /// Applies a batch in full, as one undo step, or not at all, and returns the step, if anything
-    /// changed. [`Transaction::apply`] says what is checked.
-    pub fn apply(
-        &mut self,
-        batch: Batch,
-        permissions: &Permissions,
-    ) -> Result<Option<&Step>, Error> {
-        let change = |mut transaction: Transaction| {
-            let result = transaction.apply(batch.operations, permissions);
-            (transaction, result)
-        };
-        let ((), step) = self.transaction(batch.author, batch.command, change)?;
-        Ok(step)
-    }
-
-    /// Makes several changes as one undo step, or none of them if `change` fails. Returns what
-    /// `change` returned, and the step, if anything changed.
+    /// The only way to change records: as one undo step, or not at all if `change` fails. Returns
+    /// what `change` returned, and the step, if anything changed.
     ///
     /// `change` owns the transaction, with the document in it, and gives it back: a script's
     /// functions can't borrow it.
@@ -257,7 +234,7 @@ impl Document {
         self.redo.last()
     }
 
-    /// Takes back the last batch and returns its step, if there was one.
+    /// Takes back the last step and returns its step, if there was one.
     pub fn undo(&mut self) -> Option<&Step> {
         let step = self.undo.pop()?;
         let step = self.reverse(step);
@@ -265,7 +242,7 @@ impl Document {
         self.redo.last()
     }
 
-    /// Applies the last undone batch again and returns its step, if there was one.
+    /// Applies the last undone step again and returns its step, if there was one.
     pub fn redo(&mut self) -> Option<&Step> {
         let step = self.redo.pop()?;
         let step = self.reverse(step);

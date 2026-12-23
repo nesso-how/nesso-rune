@@ -2,13 +2,12 @@
 
 use crate::{
     Caller, Error, ErrorCode,
-    commands::{add_concept, new_id, relation_type},
-    order::place,
+    commands::{create, new_id, relation_type},
     storage::Storage,
 };
-use nesso_core::{Batch, Fields, Id, Operation, Value};
+use nesso_core::{Id, Value};
 use rusqlite::Connection;
-use serde_json::Value as Json;
+use serde_json::{Value as Json, json};
 use std::{
     collections::{BTreeMap, btree_map::Entry},
     fs, io,
@@ -36,8 +35,7 @@ const VOCABULARY: [(&str, &str, [&str; 3]); 10] = [
     ("urn:uuid:2f232a4b-1ea4-55fc-a2df-eafad150c655", "precedes", ["precedes", "precede", "先于"]),
 ];
 
-/// What a backup would add, already checked. The new ids are in it, so each reading can be
-/// imported once.
+/// What a backup would add, already checked.
 #[derive(Debug)]
 pub struct Import {
     /// When the backup was made, in milliseconds since 1970 UTC.
@@ -50,8 +48,8 @@ pub struct Import {
     pub self_relations: usize,
     /// Left out because their types have the same name, so another one says the same.
     pub identical_relations: usize,
-    /// Everything but relations and their types, which depend on the types already there.
-    operations: Vec<Operation>,
+    /// What creates everything but the relations and their types.
+    commands: Vec<(&'static str, Json)>,
     types: Types,
 }
 
@@ -129,7 +127,7 @@ pub fn read(file: &Path) -> Result<Import, Error> {
         relations: 0,
         self_relations: 0,
         identical_relations: 0,
-        operations: Vec::new(),
+        commands: Vec::new(),
         types: Types::new(),
     };
     let (graph, workspace) = (&document["graph"], &document["workspace"]);
@@ -160,9 +158,10 @@ impl Import {
             let (id, name) = (text(entry, "@id")?, text(entry, "rdfs:label")?);
             match entry.get("@type").map(Json::as_str) {
                 None => {
-                    let fields = named(name, optional_text(entry, "rdfs:comment")?);
-                    self.operations
-                        .push(create("concept", add(&mut concepts, id)?, fields));
+                    let id = add(&mut concepts, id)?;
+                    let note = optional_text(entry, "rdfs:comment")?;
+                    let params = json!({ "id": *id, "name": name, "note": note });
+                    self.commands.push(("concept.create", params));
                 }
                 Some(Some("rdf:Property")) => {
                     let name = shown_name(id, name, language).trim();
@@ -212,8 +211,8 @@ impl Import {
         let mut groups = Ids::new();
         for group in list(workspace, "mapGroups")? {
             let id = add(&mut groups, text(group, "id")?)?;
-            self.operations
-                .push(create("group", id, named(text(group, "name")?, None)));
+            let params = json!({ "id": *id, "name": text(group, "name")? });
+            self.commands.push(("group.create", params));
         }
         self.groups = groups.len();
 
@@ -222,18 +221,21 @@ impl Import {
         for map in list(workspace, "maps")? {
             let old = text(map, "id")?;
             let project = add(&mut projects, old)?;
-            let mut fields = named(text(map, "name")?, optional_text(map, "notes")?);
-            if let Some(group) = optional_text(map, "groupId")? {
-                fields.insert("group".into(), Value::Ref(find(&groups, group)?));
-            }
-            if pinned.iter().any(|id| id == old) {
-                fields.insert("pinned".into(), Value::Bool(true));
-            }
-            self.operations
-                .push(create("project", project.clone(), fields));
+            let group = optional_text(map, "groupId")?;
+            let group = group.map(|group| find(&groups, group)).transpose()?;
+            let is_pinned = pinned.iter().any(|id| id == old);
+            let params = json!({
+                "id": *project,
+                "name": text(map, "name")?,
+                "note": optional_text(map, "notes")?,
+                "group": group.as_deref(),
+                "pinned": is_pinned.then_some(true),
+            });
+            self.commands.push(("project.create", params));
             for member in list(map, "members")? {
                 let concept = find(concepts, text(member, "id")?)?;
-                self.operations.push(add_concept(project.clone(), concept));
+                let params = json!({ "project": *project, "concept": *concept });
+                self.commands.push(("project.add-concept", params));
             }
         }
         self.projects = projects.len();
@@ -246,51 +248,25 @@ impl Storage {
     /// relation types with the same name are reused. Groups and projects go last, in the order they
     /// have in the backup.
     pub fn import(&mut self, import: Import, caller: &Caller) -> Result<(), Error> {
-        let mut operations = Vec::new();
-        let mut last = BTreeMap::new();
-        for mut operation in import.operations {
-            if let Operation::Create {
-                type_name, fields, ..
-            } = &mut operation
-                && ["group", "project"].contains(&&**type_name)
-            {
-                let group = match fields.get("group") {
-                    Some(Value::Ref(id)) => Some(id.clone()),
-                    _ => None,
-                };
-                let is_new = group.is_some();
-                let list = (type_name.clone(), group);
-                let order = last.entry(list).or_insert_with(|| {
-                    if is_new {
-                        return Some(Value::Number(1.0));
-                    }
-                    place(self.document(), type_name, "", None, None, &mut operations).flatten()
-                });
-                if let Some(Value::Number(order)) = order {
-                    fields.insert("order".into(), Value::Number(*order));
-                    *order += 1.0;
+        self.transaction("import", caller, |commands| {
+            for (command, params) in import.commands {
+                commands.run(command, params)?;
+            }
+            // In one batch, because the core checks all the relations of a concept each time.
+            let mut operations = Vec::new();
+            let permissions = &caller.permissions;
+            for (name, relations) in import.types.into_values() {
+                let kind = relation_type(&name, commands.document(), permissions, &mut operations)?;
+                for ((source, target), id) in relations {
+                    let ends = [("source", source), ("target", target)].into_iter();
+                    let ends = ends.chain(kind.clone().map(|kind| ("type", kind)));
+                    let fields = ends.map(|(name, id)| (name.into(), Value::Ref(id)));
+                    operations.push(create("relation", id, fields.collect()));
                 }
             }
-            operations.push(operation);
-        }
-        for (name, relations) in import.types.into_values() {
-            let permissions = &caller.permissions;
-            let type_id = relation_type(&name, self.document(), permissions, &mut operations)?;
-            for ((source, target), id) in relations {
-                let mut fields = Fields::from([
-                    ("source".into(), Value::Ref(source)),
-                    ("target".into(), Value::Ref(target)),
-                ]);
-                fields.extend(type_id.clone().map(|id| ("type".into(), Value::Ref(id))));
-                operations.push(create("relation", id, fields));
-            }
-        }
-        let batch = Batch {
-            author: caller.author.clone(),
-            command: "import".into(),
-            operations,
-        };
-        Ok(self.apply(batch, &caller.permissions)?)
+            commands.changes.apply(operations, permissions)?;
+            Ok(())
+        })
     }
 }
 
@@ -305,20 +281,6 @@ fn shown_name<'a>(id: &str, name: &'a str, language: Option<&str>) -> &'a str {
         Some("zh-CN") => names[2],
         _ => names[0],
     }
-}
-
-fn create(type_name: &str, id: Id, fields: Fields) -> Operation {
-    Operation::Create {
-        type_name: type_name.into(),
-        id: Some(id),
-        fields,
-    }
-}
-
-fn named(name: &str, note: Option<&str>) -> Fields {
-    let mut fields = Fields::from([("name".into(), Value::Text(name.into()))]);
-    fields.extend(note.map(|note| ("note".into(), Value::Text(note.into()))));
-    fields
 }
 
 fn add<'a>(ids: &mut Ids<'a>, old: &'a str) -> Result<Id, Error> {

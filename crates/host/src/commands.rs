@@ -2,7 +2,7 @@
 
 use crate::{Error, ErrorCode, order::place, storage::Storage};
 use nesso_core::{
-    Author, Document, Field, FieldKind, Fields, Id, Name, Operation, Permissions, Value,
+    Author, Document, Field, FieldKind, Fields, Id, Name, Operation, Permissions, Record, Value,
     nesso_types,
 };
 use rusqlite::Connection;
@@ -298,12 +298,8 @@ impl Transaction {
                     let last = place(document, type_name, &id, group, None, &mut operations);
                     params.insert("order".into(), last.flatten());
                 }
-                let fields = params.into_iter();
-                operations.push(Operation::Create {
-                    type_name: type_name.into(),
-                    id: Some(id.clone()),
-                    fields: fields.filter_map(|(k, v)| Some((k, v?))).collect(),
-                });
+                let fields = params.into_iter().filter_map(|(k, v)| Some((k, v?)));
+                operations.push(create(type_name, id.clone(), fields.collect()));
                 if let Some(project) = project {
                     operations.push(add_concept(project, id.clone()));
                 }
@@ -442,36 +438,32 @@ pub(crate) fn relation_type(
     }
     // Otherwise the answer would tell which names exist.
     permissions.check_read("relation-type")?;
-    let types = document.list("relation-type", &Fields::new())?;
-    let find = |same: &dyn Fn(&str) -> bool| {
-        let mut types = types.iter();
-        types.find(|found| matches!(&found.fields["name"], Value::Text(name) if same(name.trim())))
-    };
-    // The list is in order of id, so the choice is always the same.
-    let found = find(&|other| other == name)
-        .or_else(|| find(&|other| other.to_lowercase() == name.to_lowercase()));
-    if let Some(found) = found {
+    let mut types = document.list("relation-type", &Fields::new())?;
+    let written = |found: &Record| found.text("name").unwrap_or_default().trim().to_owned();
+    types.retain(|found| written(found).to_lowercase() == name.to_lowercase());
+    // The first one, by id, if none is written the same: so the choice never changes.
+    if let Some(found) = types.iter().min_by_key(|found| written(found) != name) {
         return Ok(Some(found.id.clone()));
     }
     let id = new_id()?;
-    operations.push(Operation::Create {
-        type_name: "relation-type".into(),
-        id: Some(id.clone()),
-        fields: [("name".into(), Value::Text(name.into()))].into(),
-    });
+    let fields = [("name".into(), Value::Text(name.into()))].into();
+    operations.push(create("relation-type", id.clone(), fields));
     Ok(Some(id))
 }
 
-pub(crate) fn add_concept(project: Id, concept: Id) -> Operation {
+pub(crate) fn create(type_name: &str, id: Id, fields: Fields) -> Operation {
     Operation::Create {
-        type_name: "membership".into(),
-        id: None,
-        fields: [
-            ("project".into(), Value::Ref(project)),
-            ("concept".into(), Value::Ref(concept)),
-        ]
-        .into(),
+        type_name: type_name.into(),
+        id: Some(id),
+        fields,
     }
+}
+
+fn add_concept(project: Id, concept: Id) -> Operation {
+    let id = membership(&project, &concept);
+    let ends = [("project", project), ("concept", concept)];
+    let ends = ends.map(|(name, id)| (name.into(), Value::Ref(id)));
+    create("membership", id, ends.into())
 }
 
 /// The id the core derives from the key.

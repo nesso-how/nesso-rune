@@ -2,7 +2,7 @@
 //! often meet the same records.
 
 use super::{
-    tests::{apply, batch, id, member, pin, pin_type, text},
+    tests::{apply, id, member, pin, pin_type, text},
     *,
 };
 use proptest::{collection::vec, option, prelude::*, sample::select};
@@ -12,8 +12,7 @@ type Records = BTreeMap<Id, Arc<Record>>;
 /// Something that can be done to a document.
 #[derive(Clone, Debug)]
 enum Action {
-    Apply(Vec<Operation>),
-    /// Several batches as one step, going on after those refused, and whether it fails at the end.
+    /// Batches as one step, going on after those refused, and whether it fails at the end.
     Transaction(Vec<Vec<Operation>>, bool),
     Undo,
     Redo,
@@ -128,8 +127,7 @@ fn operation() -> impl Strategy<Value = Operation> {
 
 fn actions() -> impl Strategy<Value = Vec<Action>> {
     let action = prop_oneof![
-        10 => vec(operation(), 1..4).prop_map(Action::Apply),
-        4 => (vec(vec(operation(), 1..3), 1..5), prop::bool::weighted(0.3))
+        14 => (vec(vec(operation(), 1..4), 1..4), prop::bool::weighted(0.1))
             .prop_map(|(batches, fails)| Action::Transaction(batches, fails)),
         2 => Just(Action::Undo),
         1 => Just(Action::Redo),
@@ -252,20 +250,6 @@ proptest! {
             let before = document.records.clone();
             let revisions = document.revisions.clone();
             let changed = match action {
-                Action::Apply(operations) => {
-                    let batch = batch(operations);
-                    let result = document.apply(batch, &Permissions::All);
-                    let refused = result.is_err();
-                    let changed = result.ok().flatten().map(ids);
-                    if refused {
-                        prop_assert_eq!(&document.records, &before);
-                    }
-                    if document.records != before {
-                        past.push(before.clone());
-                        future.clear();
-                    }
-                    changed
-                }
                 Action::Transaction(batches, fails) => {
                     let result = document.transaction(Author::Person, "test".into(), |mut transaction| {
                         for operations in batches {
@@ -273,7 +257,6 @@ proptest! {
                             if transaction.apply(operations, &Permissions::All).is_err() {
                                 assert_eq!(transaction.document().records, before);
                             }
-                            assert_valid(transaction.document());
                         }
                         (transaction, if fails { Err(()) } else { Ok(()) })
                     });

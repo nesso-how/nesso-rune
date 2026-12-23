@@ -8,10 +8,7 @@ use crate::Error;
 use rusqlite::Connection;
 use std::{
     path::PathBuf,
-    sync::{
-        Arc, Mutex,
-        mpsc::{Receiver, Sender},
-    },
+    sync::mpsc::{Receiver, Sender},
 };
 
 pub enum Message {
@@ -39,7 +36,7 @@ pub struct Writer {
     pub owned: Owned,
     pub folder: PathBuf,
     pub clock: Box<dyn Fn() -> i64 + Send>,
-    pub problems: Arc<Mutex<Problems>>,
+    pub problems: Problems,
     pub on_problems: Box<dyn Fn(&Problems) + Send>,
 }
 
@@ -85,8 +82,7 @@ impl Writer {
                 answer.send(saved.clone()).ok();
             }
             let due = changed && day((self.clock)()) != backup_day;
-            let failed = || self.problems.lock().expect(LOCK).backup.is_some();
-            if saved.is_ok() && (due || retry && failed()) {
+            if saved.is_ok() && (due || retry && self.problems.backup.is_some()) {
                 backup_day = self.back_up();
             }
         }
@@ -96,24 +92,18 @@ impl Writer {
     }
 
     /// Returns the day it was tried.
-    fn back_up(&self) -> i64 {
+    fn back_up(&mut self) -> i64 {
         let now = (self.clock)();
         let error = back_up(&self.db, &self.folder, now).err();
         self.report(|problems| problems.backup = error);
         day(now)
     }
 
-    fn report(&self, change: impl FnOnce(&mut Problems)) {
-        let mut problems = self.problems.lock().expect(LOCK);
-        let before = problems.clone();
-        change(&mut problems);
-        let after = problems.clone();
-        // The caller can ask for the problems while it is told about them.
-        drop(problems);
-        if after != before {
-            (self.on_problems)(&after);
+    fn report(&mut self, change: impl FnOnce(&mut Problems)) {
+        let before = self.problems.clone();
+        change(&mut self.problems);
+        if self.problems != before {
+            (self.on_problems)(&self.problems);
         }
     }
 }
-
-pub const LOCK: &str = "nothing panics while holding this lock";

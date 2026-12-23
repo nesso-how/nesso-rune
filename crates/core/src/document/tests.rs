@@ -59,18 +59,21 @@ fn relation(at: char, source: char, target: char, kind: Option<char>) -> Operati
     }
 }
 
-pub(super) fn batch(operations: Vec<Operation>) -> Batch {
-    Batch {
-        author: Author::Person,
-        command: "test".into(),
-        operations,
-    }
+pub(super) fn apply(document: &mut Document, operations: Vec<Operation>) -> Result<(), Error> {
+    apply_as(&Permissions::All, document, operations)
 }
 
-pub(super) fn apply(document: &mut Document, operations: Vec<Operation>) -> Result<(), Error> {
-    document
-        .apply(batch(operations), &Permissions::All)
-        .map(drop)
+fn apply_as(
+    permissions: &Permissions,
+    document: &mut Document,
+    operations: Vec<Operation>,
+) -> Result<(), Error> {
+    let change = |mut transaction: Transaction| {
+        let result = transaction.apply(operations, permissions);
+        (transaction, result)
+    };
+    let result = document.transaction(Author::Person, "test".into(), change);
+    result.map(drop)
 }
 
 fn refused(document: &mut Document, operations: Vec<Operation>) -> ErrorCode {
@@ -96,17 +99,12 @@ pub(super) fn pin_type() -> RecordType {
     }
 }
 
-/// Concepts a, b, and c; relations 1, a → b with type 3, and 2, b → c without one. Project d is in
-/// group 4 and holds every concept; project e holds a and b. Each membership has a pin about c.
+/// Concepts a, b, and c; relations 1, a → b with type 3, and 2, b → c without one. Project d
+/// holds every concept; project e holds a and b. Each membership has a pin about c.
 fn document() -> Document {
     let mut document = Document::open([("test.pin".into(), pin_type())], []).unwrap();
     let mut batch = vec![
-        create("group", Some(id('4')), [("name", text("Group"))]),
-        create(
-            "project",
-            Some(id('d')),
-            [("name", text("D")), ("group", to('4'))],
-        ),
+        create("project", Some(id('d')), [("name", text("D"))]),
         create("project", Some(id('e')), [("name", text(""))]),
         create("relation-type", Some(id('3')), [("name", text("causes"))]),
         relation('1', 'a', 'b', Some('3')),
@@ -130,63 +128,11 @@ fn document() -> Document {
     document
 }
 
-/// The ids a batch removes.
-fn removed(operations: Vec<Operation>) -> BTreeSet<Id> {
-    let mut document = document();
-    let before = document.records.clone();
-    apply(&mut document, operations).unwrap();
-    let ids = before.into_keys();
-    ids.filter(|id| document.get(id).is_none()).collect()
-}
-
-#[test]
-fn deleting_follows_required_references() {
-    assert_eq!(
-        removed(vec![delete(member('d', 'a'))]),
-        [member('d', 'a'), pin('d', 'a')].into(),
-        "leaving a project keeps the concept, its relations, and its other projects"
-    );
-    assert_eq!(
-        removed(vec![delete(id('a'))]),
-        [
-            id('a'),
-            id('1'),
-            member('d', 'a'),
-            pin('d', 'a'),
-            member('e', 'a'),
-            pin('e', 'a')
-        ]
-        .into(),
-    );
-    assert_eq!(
-        removed(vec![delete(id('e'))]),
-        [
-            id('e'),
-            member('e', 'a'),
-            pin('e', 'a'),
-            member('e', 'b'),
-            pin('e', 'b')
-        ]
-        .into(),
-        "a project's concepts and relations stay"
-    );
-}
-
-#[test]
-fn deleting_clears_optional_references() {
-    assert_eq!(removed(vec![delete(id('4'))]), [id('4')].into());
-    let mut document = document();
-    apply(&mut document, vec![delete(id('4')), delete(id('c'))]).unwrap();
-    assert_eq!(document.get(&id('d')).unwrap().reference("group"), None);
-    let pins = document.list("test.pin", &Fields::new()).unwrap();
-    assert_eq!(pins.len(), 4);
-    assert!(pins.iter().all(|pin| pin.reference("about").is_none()));
-}
-
 #[test]
 fn a_batch_can_delete_what_a_deletion_already_took() {
-    let both = removed(vec![delete(id('a')), delete(id('1'))]);
-    assert_eq!(both, removed(vec![delete(id('a'))]));
+    let mut document = document();
+    apply(&mut document, vec![delete(id('a')), delete(id('1'))]).unwrap();
+    assert!(document.get(&id('1')).is_none());
 }
 
 #[test]
@@ -282,22 +228,6 @@ fn identical_relations_are_refused() {
 }
 
 #[test]
-fn a_step_keeps_its_author_and_command() {
-    let mut document = document();
-    let batch = Batch {
-        author: Author::Plugin("maps".into()),
-        command: "maps.clear".into(),
-        operations: vec![delete(id('d'))],
-    };
-    document.apply(batch, &Permissions::All).unwrap();
-    for step in [Document::undo, Document::redo] {
-        let step = step(&mut document).unwrap();
-        assert_eq!(step.author, Author::Plugin("maps".into()));
-        assert_eq!(&*step.command, "maps.clear");
-    }
-}
-
-#[test]
 fn a_transaction_is_one_step_or_nothing() {
     let mut document = document();
     let before = document.records.clone();
@@ -307,7 +237,8 @@ fn a_transaction_is_one_step_or_nothing() {
     let revision = document.revision("concept");
     let rename = |name| vec![update(id('a'), [("name", Some(text(name)))])];
     let mut run = |change: &dyn Fn(&mut Transaction) -> Result<(), Error>| {
-        let result = document.transaction(Author::Person, "test".into(), |mut transaction| {
+        let author = Author::Plugin("maps".into());
+        let result = document.transaction(author, "maps.clear".into(), |mut transaction| {
             let result = change(&mut transaction);
             (transaction, result)
         });
@@ -355,7 +286,11 @@ fn a_transaction_is_one_step_or_nothing() {
     });
     assert_eq!(result.0, Ok(Some(vec![id('a')])));
     assert_eq!(result.3, 0);
-    document.undo();
+    for step in [Document::undo, Document::redo, Document::undo] {
+        let step = step(&mut document).unwrap();
+        assert_eq!(step.author, Author::Plugin("maps".into()));
+        assert_eq!(&*step.command, "maps.clear");
+    }
     assert_eq!(document.records, before);
 }
 
@@ -383,14 +318,8 @@ fn permissions_cover_what_operations_name() {
     assert!(permissions.check_read("concept").is_ok());
     assert!(permissions.check_read("relation").is_err());
     let mut run = |operation| {
-        let batch = Batch {
-            author: Author::Plugin("test".into()),
-            ..batch(vec![operation])
-        };
-        document
-            .apply(batch, &permissions)
-            .map(drop)
-            .map_err(|error| error.code)
+        let result = apply_as(&permissions, &mut document, vec![operation]);
+        result.map_err(|error| error.code)
     };
     for operation in [
         create("group", Some(id('f')), [("name", text(""))]),

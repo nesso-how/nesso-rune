@@ -71,6 +71,13 @@ pub struct Record {
 }
 
 impl Record {
+    pub fn text(&self, field: &str) -> Option<&str> {
+        match self.fields.get(field) {
+            Some(Value::Text(text)) => Some(text),
+            _ => None,
+        }
+    }
+
     pub fn reference(&self, field: &str) -> Option<&Id> {
         match self.fields.get(field) {
             Some(Value::Ref(id)) => Some(id),

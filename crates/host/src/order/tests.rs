@@ -2,8 +2,9 @@ use super::*;
 use crate::{
     ErrorCode,
     commands::tests::{Nesso, agent, person},
+    storage::tests::apply,
 };
-use nesso_core::{Author, ErrorCode as Core, Permissions};
+use nesso_core::ErrorCode as Core;
 use serde_json::json;
 
 impl Nesso {
@@ -17,15 +18,11 @@ impl Nesso {
 
     /// Writes an order, or none, as a document from elsewhere could have.
     fn set_order(&mut self, id: &str, order: Option<f64>) {
-        let batch = nesso_core::Batch {
-            author: Author::Person,
-            command: "test".into(),
-            operations: vec![Operation::Update {
-                id: id.into(),
-                fields: [("order".into(), order.map(Value::Number))].into(),
-            }],
+        let operation = Operation::Update {
+            id: id.into(),
+            fields: [("order".into(), order.map(Value::Number))].into(),
         };
-        self.storage.apply(batch, &Permissions::All).unwrap();
+        apply(&mut self.storage, vec![operation]).unwrap();
     }
 
     /// The names of the groups, or of the projects in a group, in order.
@@ -34,10 +31,7 @@ impl Nesso {
         let inside = records
             .iter()
             .filter(|record| record.reference("group").map(|id| &**id) == group);
-        let names = inside.map(|record| match &record.fields["name"] {
-            Value::Text(name) => name.to_string(),
-            name => panic!("{name:?}"),
-        });
+        let names = inside.map(|record| record.text("name").unwrap());
         names.collect::<Vec<_>>().join(" ")
     }
 

@@ -1,6 +1,8 @@
 use super::*;
 use crate::storage::backup::database_path;
-use nesso_core::{Author, Field, FieldKind, Fields, Id, Operation, Record, Value, nesso_types};
+use nesso_core::{
+    Author, Field, FieldKind, Fields, Id, Operation, Permissions, Record, Value, nesso_types,
+};
 use rusqlite::{Connection, OpenFlags};
 use std::{
     collections::BTreeMap,
@@ -8,6 +10,7 @@ use std::{
     path::PathBuf,
     process::{Command, Stdio},
     sync::{
+        Arc,
         atomic::{AtomicI64, AtomicU32, Ordering},
         mpsc::Receiver,
     },
@@ -56,6 +59,14 @@ impl Folder {
 
     fn refused(&self) -> ErrorCode {
         self.open().err().expect("it must not open").code
+    }
+
+    /// Also checks that nothing on disk changed.
+    fn refused_untouched(&self) -> ErrorCode {
+        let before = self.files();
+        let code = self.refused();
+        assert_eq!(self.files(), before);
+        code
     }
 
     /// Without the lock or anything else the host does.
@@ -141,11 +152,11 @@ pub(crate) fn id(digit: char) -> Id {
     format!("{digit}0000000-0000-4000-8000-000000000000").into()
 }
 
-pub(super) fn text(value: &str) -> Value {
+pub(crate) fn text(value: &str) -> Value {
     Value::Text(value.into())
 }
 
-pub(super) fn fields<const N: usize>(fields: [(&str, Value); N]) -> Fields {
+pub(crate) fn fields<const N: usize>(fields: [(&str, Value); N]) -> Fields {
     fields.map(|(name, value)| (name.into(), value)).into()
 }
 
@@ -172,12 +183,10 @@ pub(crate) fn apply(
     storage: &mut Storage,
     operations: Vec<Operation>,
 ) -> Result<(), nesso_core::Error> {
-    let batch = Batch {
-        author: Author::Person,
-        command: "test".into(),
-        operations,
-    };
-    storage.apply(batch, &Permissions::All)
+    storage.change(Author::Person, "test".into(), |mut transaction| {
+        let result = transaction.apply(operations, &Permissions::All);
+        (transaction, result)
+    })
 }
 
 pub(super) fn node_type() -> RecordType {
@@ -207,11 +216,8 @@ pub(crate) fn content(document: &Document) -> (Vec<Arc<Record>>, Option<RecordTy
 
 fn names(document: &Document) -> Vec<String> {
     let concepts = document.list("concept", &Fields::new()).unwrap();
-    let name = |concept: &Arc<Record>| match &concept.fields["name"] {
-        Value::Text(name) => name.to_string(),
-        value => panic!("{value:?}"),
-    };
-    concepts.iter().map(name).collect()
+    let names = concepts.iter().map(|concept| concept.text("name").unwrap());
+    names.map(str::to_owned).collect()
 }
 
 /// A closed document with one concept, "saved", and no backup.
@@ -371,7 +377,6 @@ fn a_failed_write_is_tried_again() {
     .unwrap();
     let problems = heard.recv_timeout(SOON).unwrap();
     assert_eq!(problems.save.as_ref().unwrap().code, ErrorCode::Disk);
-    assert_eq!(storage.problems(), problems);
 
     // The document still works, and the disk has the state before.
     apply(&mut storage, vec![rename(id('b'), &format!("{long}2"))]).unwrap();
@@ -390,7 +395,6 @@ fn a_failed_write_is_tried_again() {
     storage.limit(1_000);
     apply(&mut storage, vec![Operation::Delete { id: id('a') }]).unwrap();
     assert_eq!(heard.recv_timeout(SOON).unwrap(), Problems::default());
-    assert_eq!(storage.problems(), Problems::default());
 
     // Or the caller asks.
     storage.limit(0);
@@ -482,9 +486,7 @@ fn a_damaged_document_does_not_open_and_stays_as_it_is() {
         let folder = Folder::new();
         saved(&folder);
         damage(&folder);
-        let before = folder.files();
-        assert_eq!(folder.refused(), ErrorCode::Damaged, "{at}");
-        assert_eq!(folder.files(), before, "{at}");
+        assert_eq!(folder.refused_untouched(), ErrorCode::Damaged, "{at}");
     }
 }
 
@@ -498,9 +500,7 @@ fn a_newer_document_stays_as_it_is() {
              UPDATE sqlite_schema SET sql = 'CREATE TABLE records IN A NEW WAY' WHERE name = 'records'",
         )
         .unwrap();
-    let before = folder.files();
-    assert_eq!(folder.refused(), ErrorCode::NewerFormat);
-    assert_eq!(folder.files(), before);
+    assert_eq!(folder.refused_untouched(), ErrorCode::NewerFormat);
 
     // With a log left by a crash, and the newer version only in there.
     let folder = Folder::new();
@@ -509,10 +509,8 @@ fn a_newer_document_stays_as_it_is() {
     let db = database::connect(&folder.database(), OpenFlags::default()).unwrap();
     db.pragma_update(None, "user_version", 2).unwrap();
     drop(db);
-    let before = folder.files();
-    assert_eq!(before.len(), 2, "the document and its log");
-    assert_eq!(folder.refused(), ErrorCode::NewerFormat);
-    assert_eq!(folder.files(), before);
+    assert_eq!(folder.files().len(), 2, "the document and its log");
+    assert_eq!(folder.refused_untouched(), ErrorCode::NewerFormat);
 }
 
 #[test]
@@ -526,7 +524,7 @@ fn a_restored_backup_replaces_the_document() {
     bytes[..16].fill(0);
     fs::write(folder.database(), bytes).unwrap();
     let before = folder.files();
-    assert_eq!(folder.refused(), ErrorCode::Damaged);
+    assert_eq!(folder.refused_untouched(), ErrorCode::Damaged);
 
     let backup = backups(&folder.0).unwrap().remove(0);
     assert_eq!(backup.date, NOW);
@@ -561,9 +559,7 @@ fn a_missing_document_is_not_replaced_by_an_empty_one() {
         if empty {
             fs::write(folder.database(), "").unwrap();
         }
-        let before = folder.files();
-        assert_eq!(folder.refused(), ErrorCode::Missing);
-        assert_eq!(folder.files(), before);
+        assert_eq!(folder.refused_untouched(), ErrorCode::Missing);
         let backup = backups(&folder.0).unwrap().remove(0);
         restore(&folder.0, &backup.path, NOW + i64::from(empty) * 1_000).unwrap();
         let storage = folder.open().unwrap();
@@ -575,9 +571,7 @@ fn a_missing_document_is_not_replaced_by_an_empty_one() {
     fs::remove_dir_all(folder.0.join("backups")).unwrap();
     crash_after_saving(&folder);
     fs::remove_file(folder.database()).unwrap();
-    let before = folder.files();
-    assert_eq!(folder.refused(), ErrorCode::Missing);
-    assert_eq!(folder.files(), before);
+    assert_eq!(folder.refused_untouched(), ErrorCode::Missing);
 }
 
 #[test]
@@ -615,11 +609,11 @@ fn a_day_without_changes_has_no_backup() {
     saved(&folder);
     // Opens the document on this day, and returns the days with a backup.
     let open = |day: i64, change: fn(&mut Storage)| {
-        let mut storage = Storage::open(&folder.0, move || NOW + day * DAY, |_| {}).unwrap();
+        let clock = move || NOW + day * DAY;
+        let mut storage = Storage::open(&folder.0, clock, |told| panic!("{told:?}")).unwrap();
         storage.settle();
         change(&mut storage);
         storage.settle();
-        assert_eq!(storage.problems(), Problems::default());
         storage.close_well();
         assert!(!folder.0.join("backups/nesso.part").exists());
         folder.backup_days()
@@ -685,7 +679,7 @@ fn a_failed_backup_leaves_the_older_ones() {
     for _ in 0..2 {
         storage.retry();
         storage.settle();
-        assert!(storage.problems().backup.is_some(), "one is too many");
+        assert!(heard.try_recv().is_err(), "still one too many");
         assert_eq!(backups(&folder.0).unwrap()[0].date, NOW);
     }
 
