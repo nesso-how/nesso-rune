@@ -10,6 +10,7 @@ use std::{
 };
 
 mod connections;
+mod measure;
 mod note;
 mod recovery;
 mod remembered;
