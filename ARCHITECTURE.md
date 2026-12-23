@@ -218,7 +218,7 @@ Settings, from a trial that killed the process, filled the disk, and pulled it o
 
 ### Files
 
-The data folder is `nesso-rune`, in `~/Library/Application Support` on macOS and `~/.local/share` elsewhere: the current Nesso already uses `nesso`. `NESSO_DATA` names another one, for example to try something without touching real data. `data_folder` gives the answer to whoever opens the document.
+The data folder is `nesso-rune`, in `~/Library/Application Support` on macOS and `~/.local/share` elsewhere: the current Nesso already uses `nesso`. `NESSO_DATA` names another one, for example to try something without touching real data. A debug build opens only that one, and otherwise says to set it: agents run such builds all the time, and must not reach the real document by mistake. `data_folder` gives the answer to whoever opens the document.
 
 ```
 nesso.db                                      the document

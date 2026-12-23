@@ -498,6 +498,9 @@ pub fn paste_link(edit: &mut TextEdit, pasted: &str) -> bool {
 }
 
 #[cfg(test)]
+mod properties;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
