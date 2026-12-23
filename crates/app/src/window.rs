@@ -8,7 +8,7 @@ use crate::{
 };
 use nesso_core::{Author, Permissions};
 use nesso_host::{
-    Caller, Error,
+    Caller, Error, ErrorCode,
     storage::{Problems, Storage},
 };
 use nesso_ui::components::panel_header::{title, window_header};
@@ -189,7 +189,13 @@ impl Nesso {
                 Some(answer)
             }
             Err(error) => {
-                self.refused = Some(error.message);
+                // The host's message is about ids.
+                let twin = nesso_core::ErrorCode::IdenticalRelations;
+                self.refused = Some(if error.code == ErrorCode::Core(twin) {
+                    "These concepts already have a relation like this; choose another type".into()
+                } else {
+                    error.message
+                });
                 None
             }
         }

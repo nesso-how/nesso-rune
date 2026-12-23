@@ -9,6 +9,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod connections;
+
 struct Window {
     ui: Runtime<Nesso>,
     time: f64,

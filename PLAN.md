@@ -79,7 +79,7 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 
 **Relation types**
 
-Always write "record type" in full: **relation types**, such as "causes", are content chosen by the person studying. A type no relation uses is hidden from the list, not deleted: with sync, another device could be creating a relation with it, which would then be lost. Typing its name again brings it back. How to merge two identical relations created on separate devices is decided with sync.
+Always write "record type" in full: **relation types**, such as "causes", are content chosen by the person studying. How to merge two identical relations created on separate devices is decided with sync.
 
 A new arrow has no label until it gets a name. The current Nesso does this with a hidden default type.
 
@@ -167,6 +167,7 @@ Still to add to the one in `ARCHITECTURE.md`; until they work, declaring them is
 
 - One node per membership, and one curve per relation in each project: those references are their keys. A curve's `source` and `target` are not part of its key, because a relation can be inverted or moved to another concept.
 - **Shared arrows:** relations of the same type that leave or reach the same concept on the same side share one labeled segment that branches, as today. The map works this out while drawing: nothing is stored, and there is no switch. Clicking the segment selects them all; clicking a branch selects that relation. Relations without a type share a segment without a label, and a relation bent by hand stays on its own.
+- **Creating a connection** happens here, not in the right panel, which is for moving around. It must also work from the keyboard: how is decided with the map. The other concept can come from another project, or be new: it joins the open project in the same undo step.
 - A curve also points to memberships, so removing a concept from the project removes its curves too, and undo brings them back, without any code for it.
 - `bend` is measured from the curve's own `source` to its `target`, not along the relation. So inverting a relation keeps the shape and flips only the arrowhead, without writing to the curve; the current Nesso straightens it instead.
 - If a relation moves to another concept, its curve no longer matches and is ignored: the arrow goes back to automatic, as today. Bending it again updates the same record.
@@ -200,8 +201,7 @@ The app sections in this table are those still to build. A section declares whic
 
 | Selection | App sections | Plugin sections |
 |---|---|---|
-| Concept | connections | Maps: color and style, only in the map view. Review: next date. Reading: linked excerpts |
-| Relation | type, concepts it connects, direction, and the other projects it appears in, since changes apply there too | |
+| Concept | | Maps: color and style, only in the map view. Review: next date. Reading: linked excerpts |
 | Excerpt | | Reading: text, source, create concept |
 | Nothing | | Reading: project sources |
 
@@ -210,19 +210,16 @@ Each "…" menu acts on what it sits next to:
 | Menu | Acts on | Contains |
 |---|---|---|
 | Navbar | the open project | plugin commands only, as today |
-| Top of the right panel | the selected relation | delete relation |
 
-- **Add connection**, among a concept's connections, asks for the other concept and then the type. The concept can also come from another project, or be new: it joins the open project in the same undo step. It works from the keyboard and in any view, so it stays once the map can draw arrows.
-- **Clicking a connection** opens the other concept, the most frequent step while studying. A "…" on its row edits or deletes the relation.
 - **Add to project**, among a concept's projects, comes with search, which finds the project.
 - The right panel can shrink to 200 px, as today, and every section has to fit. So Maps shows the color as one swatch that opens the presets and a custom color, not as a row of presets.
-- Search results and the connections list show no colors: a color belongs to a concept on one project's map, and to the Maps plugin.
+- Search results show no colors, as the connections list: a color belongs to a concept on one project's map, and to the Maps plugin.
 
 **Selection**
 
-There is one selection for the whole window: views read and change it, so plugins work together without knowing each other. Today it is one concept; still to build:
+There is one selection for the whole window: views read and change it, so plugins work together without knowing each other. Today it is one concept or one relation; still to build:
 
-- **What:** relations, and the records a plugin makes selectable, such as an excerpt or a source. Not groups, nor internal records such as nodes and answers.
+- **What:** also the records a plugin makes selectable, such as an excerpt or a source. Not groups, nor internal records such as nodes and answers.
 - **How:** also a click in a view, a search result, or a command.
 - **Back to the project:** also a click on the empty space of a view.
 - **Switching view** keeps it.
