@@ -5,7 +5,8 @@ use nesso_core::Value;
 use nesso_host::Sources;
 
 /// The names of a view and of three sections, each of which stops when what it is about has its
-/// name. The first two are about concepts, the third about relations.
+/// name, or draws a scene if that is "Scene". The first two are about concepts, the third about
+/// relations.
 const PARTS: [&str; 4] = ["Center", "One", "Any", "Lines"];
 
 fn with_sections(scene: &str) -> Window {
@@ -25,6 +26,8 @@ fn with_sections(scene: &str) -> Window {
         const [ui, nesso] = [require("@rune/ui"), require("nesso")];
         const part = (name) => (view, { project, selection }) => {
             if (selection.some((id) => nesso.get(id).fields.name === name)) throw new Error("no");
+            const scene = selection.some((id) => nesso.get(id).fields.name === "Scene");
+            if (scene) return ui.scene({ layers: [] });
             const label = `${name} ${selection.length} ${project ? "here" : "anywhere"}`;
             const onPress = () => nesso.select([]);
             return ui.button({ icon: "bold", label, pressed: false, onPress });
@@ -97,6 +100,17 @@ fn a_part_that_fails_leaves_the_others_working() {
     window.scroll_down();
     window.click("Try again");
     assert_eq!(window.parts("1 here"), ["Center", "One", "Any"]);
+}
+
+/// It would share the camera of the view, and move it.
+#[test]
+fn only_a_view_can_have_a_scene() {
+    let mut window = with_sections("concept");
+    window.rename("Scene");
+    assert_eq!(window.stopped(), ["One", "Any"]);
+    assert!(window.shows(plugins::SHOW_ALL, BUTTONS));
+    let problem = "ui.scene: only a view can have one, not a section or a list";
+    assert!(window.ui.accessibility_json().to_string().contains(problem));
 }
 
 #[test]

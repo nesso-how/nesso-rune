@@ -351,7 +351,7 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 **Plugins.** Maps, the one that comes with the program, is inside it, and is enabled each time a document opens, through the same function as any other. If it can't be, a notice says why. The app gives views and sections three things:
 
 - **Colors** by name, `background`, `surface`, `text`, `muted`, `border`, `line`, and `primary`, so that they follow the theme. `line` is for lines, on which `border` would be too faint. For what a person colors there are also eight presets, `neutral`, `sand`, `peach`, `rose`, `sage`, `mint`, `sky`, and `lavender`, which follow the theme too, and any `"#rrggbb"`, the same in both themes.
-- **`ui.scene`**, the scene of `crates/ui`. One camera serves the window, because only one scene is shown at a time.
+- **`ui.scene`**, the scene of `crates/ui`. One camera serves the window, because only one scene is shown at a time. So only a view can have one: a scene in a section would move the map too, so it is an error there, and in the rows of a `ui.virtualList`, which are drawn after the view has returned.
 - **`ui.button({ icon, label, pressed, onPress })`**, a button with an icon, `bold`, `italic`, or `strikethrough`, and its label as a tooltip. `pressed` is `true`, `false`, or `"mixed"`, for what only some of the selected records have: then it has an edge, and the tooltip adds "(only some)". Another value is an error. More icons, and buttons that aren't on or off, come with the first plugin that needs them.
 
 ```js

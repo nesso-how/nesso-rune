@@ -32,7 +32,11 @@ const bytes = (points) =>
   Array.isArray(points) && points.every(Number.isFinite)
     ? new Uint8Array(new Float32Array(points).buffer)
     : undefined;
+
+// A section is drawn along with a view, and the window has one camera for the scenes of both.
+let inView = false;
 ui.scene = ({ layers = [], whole, ...props }) => {
+  if (!inView) throw new Error("ui.scene: only a view can have one, not a section or a list");
   const packed = layers.map((layer) => ({ ...layer, points: bytes(layer?.points) }));
   return scene({ ...props, layers: packed, whole: [] });
 };
@@ -59,6 +63,11 @@ module.exports = {
   // `id` is like `views.map`.
   draw: (view, id, context) => {
     const [kind, name] = id.split(".");
-    return plugin[kind][name](view, JSON.parse(context));
+    inView = kind === "views";
+    try {
+      return plugin[kind][name](view, JSON.parse(context));
+    } finally {
+      inView = false;
+    }
   },
 };
