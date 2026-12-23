@@ -2,8 +2,10 @@
 
 use super::Gallery;
 use nesso_ui::Theme;
-use nesso_ui::components::scene::{Action, Camera, DragPhase, Layer, SceneEvent, Targets, scene};
-use rune::{El, el};
+use nesso_ui::components::scene::{
+    Action, Camera, DragPhase, Layer, SceneEvent, Targets, scene, with_controls,
+};
+use rune::El;
 use std::rc::Rc;
 
 pub struct Plane {
@@ -107,5 +109,5 @@ pub fn view(g: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
         None,
         on_event,
     );
-    el().w_full().h_full().child(scene)
+    with_controls::<Gallery>(theme, &g.plane.camera, "Show everything", scene)
 }

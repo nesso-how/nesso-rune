@@ -1,10 +1,11 @@
 //! Rectangles, curves, and texts on a plane without edges, which the person moves and zooms. The
 //! wheel and two fingers zoom around the pointer; dragging the empty space moves the plane.
 
-use crate::Theme;
+use super::icon_button::icon_button;
+use crate::{Theme, icons};
 use rune::{
-    Align, Color, Drag, El, LineCap, Live, Path, Phase, Pixels, Shape, TextStyle, Tx, canvas, el,
-    text,
+    Align, Color, Drag, El, LineCap, Live, LiveText, Path, Phase, Pixels, Shape, TextStyle, Tx,
+    canvas, el, text,
 };
 use rune_kit::headless::{
     node_graph::distance_to_path,
@@ -98,6 +99,10 @@ pub struct Camera {
     /// The scale of the texts with an edge, over that of the plane.
     edged: Live<f32>,
     offset: Live<[f32; 2]>,
+    /// The scale as a percentage.
+    zoom: LiveText,
+    /// Around every rectangle with an id.
+    all: Cell<[f32; 4]>,
     /// Of the element.
     size: Cell<[f32; 2]>,
     fitted: RefCell<String>,
@@ -161,6 +166,8 @@ impl Default for Camera {
             small: Live::new(1.0),
             edged: Live::new(1.0),
             offset: Live::new([0.0; 2]),
+            zoom: LiveText::new("100%"),
+            all: Cell::default(),
             size: Cell::default(),
             fitted: RefCell::default(),
             fitting: Cell::default(),
@@ -188,11 +195,19 @@ impl Camera {
         self.moved.set(false);
     }
 
+    /// The same at once, without drawing the scene.
+    pub fn show_all(&self) {
+        self.moved.set(false);
+        self.fitting.set(Some(self.all.get()));
+        self.fit();
+    }
+
     fn set(&self, scale: f32, offset: [f32; 2]) {
         self.scale.set(scale);
         self.small.set(if scale < READABLE { 0.0 } else { 1.0 });
         self.edged.set(scale.recip().min(1.0));
         self.offset.set(offset);
+        self.zoom.set(format!("{:.0}%", scale * 100.0));
     }
 
     fn fit(&self) {
@@ -398,7 +413,7 @@ pub fn scene<S: 'static>(
     }
 
     let all = boxes.iter().map(|(rect, _)| *rect).reduce(around);
-    let all = Some(all.unwrap_or_default());
+    camera.all.set(all.unwrap_or_default());
     let fits = if camera.follows {
         !camera.moved.get()
     } else {
@@ -406,8 +421,7 @@ pub fn scene<S: 'static>(
     };
     if fits {
         camera.fitted.replace(fit.into());
-        camera.fitting.set(all);
-        camera.fit();
+        camera.show_all();
     } else if let Some(rect) = reveal.filter(|_| camera.revealed.get() != reveal) {
         camera.reveal(rect);
     }
@@ -449,7 +463,7 @@ pub fn scene<S: 'static>(
             }
             // It can come back as it was, without this function being called.
             left.fitted.take();
-            left.fitting.set(all);
+            left.fitting.set(Some(left.all.get()));
             left.size.take();
         })
         .on_wheel_any(move |wheel, tx| {
@@ -485,6 +499,39 @@ pub fn scene<S: 'static>(
                         .map(|(at, (colors, shape))| shape.key(format!("{at} {colors:?}"))),
                 ),
         )
+}
+
+/// A scene with a button over it, called `show_all`, that shows every rectangle again, and the zoom.
+/// The caller also gives the button's shortcut, F, to [`Camera::show_all`].
+pub fn with_controls<S: 'static>(
+    theme: &Theme,
+    camera: &Rc<Camera>,
+    show_all: &str,
+    scene: El,
+) -> El {
+    let shown = camera.clone();
+    let button = icon_button(&icons::MAXIMIZE, show_all).shortcut("F");
+    let button = button.on_press(move |_: &mut S, tx: &mut Tx| {
+        shown.show_all();
+        tx.live_only();
+    });
+    let button = el()
+        .pin(Some(12.0), None, None, Some(12.0))
+        .radius(theme.radius.md)
+        .fill(theme.c.bg_base)
+        .child(button.build(theme));
+    let zoom = text(&*camera.zoom.get())
+        .font(theme.ty.small)
+        .color(theme.c.text_muted)
+        .align(Align::End)
+        .size(40.0, theme.ty.small.line_px())
+        .live_text(&camera.zoom)
+        .pin(None, None, Some(16.0), Some(18.0));
+    el().w_full()
+        .h_full()
+        .child(scene)
+        .child(button)
+        .child(zoom)
 }
 
 /// Reports what is under the pointer only when it changes, so nothing else is drawn again.

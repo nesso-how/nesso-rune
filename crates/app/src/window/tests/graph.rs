@@ -68,6 +68,22 @@ fn a_click_selects_a_concept_and_a_double_click_opens_its_project() {
 }
 
 #[test]
+fn f_shows_every_concept() {
+    let mut window = Window::graph();
+    window.press(Key::Text("f".into()));
+    window.frame();
+    let fitted = window.place("Sleep 1");
+    let (x, y) = window.bubble("Memory 0");
+    let wheel = rune::WheelEvent::new(0.0, -200.0).at(x, y);
+    window.ui.wheel_event(wheel);
+    window.frame();
+    assert!(!map::near(window.place("Sleep 1"), fitted));
+    window.press(Key::Text("f".into()));
+    window.frame();
+    assert!(map::near(window.place("Sleep 1"), fitted));
+}
+
+#[test]
 fn the_types_show_only_under_the_pointer() {
     let mut window = Window::graph();
     let (x, y) = window.bubble("Memory 0");

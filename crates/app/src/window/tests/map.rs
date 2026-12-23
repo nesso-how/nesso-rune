@@ -1,5 +1,6 @@
 use super::*;
 use nesso_host::Sources;
+use rune::PointerPress;
 
 /// On the empty space of the map.
 const EMPTY: (f32, f32) = (420.0, 200.0);
@@ -53,7 +54,7 @@ impl Window {
     }
 }
 
-fn near(a: (f32, f32), b: (f32, f32)) -> bool {
+pub fn near(a: (f32, f32), b: (f32, f32)) -> bool {
     (a.0 - b.0).abs() < 1.0 && (a.1 - b.1).abs() < 1.0
 }
 
@@ -111,6 +112,52 @@ fn a_concept_deleted_while_it_is_dragged_leaves_the_map_working() {
     window.release(end);
     window.place("Forgetting curve");
     assert_eq!((window.names("concept").len(), window.nodes()), (2, 0));
+}
+
+#[test]
+fn f_shows_everything_unless_something_else_takes_the_keys() {
+    type Focus = fn(&mut Window);
+    let elsewhere: [(&str, Focus); 5] = [
+        ("a text", |w| w.click_on("multiline-text-input", "Note")),
+        ("the menu of a concept", |w| {
+            let at = Some(PointerPress { x: 800.0, y: 28.0 });
+            w.update(move |nesso| nesso.details.menu = at);
+        }),
+        ("the menu of a project", |w| {
+            w.update(|nesso| {
+                let project = nesso.explorer.open.clone().unwrap();
+                nesso.explorer.menu = Some((project, PointerPress { x: 140.0, y: 250.0 }));
+            });
+        }),
+        ("the search", |w| w.shortcut('k')),
+        ("a question", |w| {
+            w.update(|nesso| nesso.question = Some(messages::Question::Unsaved("".into())));
+        }),
+    ];
+    let mut window = Window::scene("concept");
+    let fitted = window.place("Working memory");
+    let zoom = |window: &mut Window| {
+        let wheel = rune::WheelEvent::new(0.0, -200.0).at(EMPTY.0, EMPTY.1);
+        window.ui.wheel_event(wheel);
+        window.frame();
+        window.place("Working memory")
+    };
+    assert!(!near(zoom(&mut window), fitted));
+    window.press(Key::Text("f".into()));
+    assert!(near(window.place("Working memory"), fitted));
+    zoom(&mut window);
+    window.click("Show everything");
+    assert!(near(window.place("Working memory"), fitted));
+
+    for (name, focus) in elsewhere {
+        let mut window = Window::scene("concept");
+        let zoomed = zoom(&mut window);
+        focus(&mut window);
+        window.press(Key::Text("f".into()));
+        // Closes what covers the map.
+        window.press(Key::Escape);
+        assert!(near(window.place("Working memory"), zoomed), "{name}");
+    }
 }
 
 #[test]
@@ -504,7 +551,7 @@ fn with_view(code: &str) -> Window {
         .with("package.json", package.to_string())
         .with("init.js", code);
     window.update(move |nesso| {
-        let mut plugins = plugins::none();
+        let mut plugins = plugins::none(Rc::default());
         let Phase::Open(storage) = &mut nesso.phase else {
             panic!("the scene is open");
         };

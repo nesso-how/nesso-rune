@@ -5,12 +5,15 @@ use crate::{
     details::{self, Details},
     explorer::name,
     layout::{Layout, Shape},
+    plugins::SHOW_ALL,
     search,
     window::Nesso,
 };
 use nesso_core::{Document, Fields, Id, Record};
 use nesso_ui::Theme;
-use nesso_ui::components::scene::{Action, Camera, DragPhase, Layer, SceneEvent, Targets, scene};
+use nesso_ui::components::scene::{
+    Action, Camera, DragPhase, Layer, SceneEvent, Targets, scene, with_controls,
+};
 use rune::{Color, El, TextStyle, Tx};
 use std::{collections::BTreeMap, rc::Rc, sync::Arc, time::Duration};
 
@@ -276,7 +279,8 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
     });
     let on_hover = |nesso: &mut Nesso, id| nesso.graph.hovered = id;
     let camera = &nesso.graph.camera;
-    scene(theme, camera, layers, "", None, Some(on_hover), on_event)
+    let scene = scene(theme, camera, layers, "", None, Some(on_hover), on_event);
+    with_controls::<Nesso>(theme, camera, SHOW_ALL, scene)
 }
 
 /// A line from the first bubble to the edge of the second, and its tip. None if they touch.

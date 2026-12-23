@@ -16,11 +16,13 @@ use nesso_host::{
     storage::{Problems, Recovery, Storage, recovery, restore, start_from_empty},
 };
 use nesso_ui::components::panel_header::{title, window_header};
+use nesso_ui::components::scene::Camera;
 use nesso_ui::components::split_view::{PaneState, pane, split_view};
 use nesso_ui::{root, theme, tooltips};
 use rune::machine::Effects;
 use rune::{
-    AppHandle, ColorScheme, Cx, El, KeyEvent, QuitReason, QuitResponse, Tx, WindowPlacement, col,
+    AppHandle, ColorScheme, Cx, El, Key, KeyEvent, QuitReason, QuitResponse, Tx, WindowPlacement,
+    col,
 };
 use serde_json::{Value as Json, json};
 use std::{
@@ -37,6 +39,8 @@ pub struct Nesso {
     pub sidebar: PaneState,
     pub details: Details,
     pub graph: Graph,
+    /// Of the map.
+    pub camera: Rc<Camera>,
     pub question: Option<Question>,
     pub search: Search,
     pub import: Importing,
@@ -119,6 +123,7 @@ fn step(phase: &mut Phase, event: Event) -> Effects<Effect> {
 
 impl Nesso {
     pub fn new(handle: AppHandle<Self>) -> Self {
+        let camera = Rc::<Camera>::default();
         Self {
             phase: Phase::Opening,
             handle,
@@ -130,7 +135,8 @@ impl Nesso {
             search: Search::default(),
             import: Importing::default(),
             problems: Problems::default(),
-            plugins: Rc::new(plugins::none()),
+            plugins: Rc::new(plugins::none(camera.clone())),
+            camera,
             refused: None,
             folder: None,
             scene: None,
@@ -300,7 +306,7 @@ impl Nesso {
     /// Enables the plugins in the document just opened, and shows it.
     pub fn start(&mut self) {
         if let Phase::Open(storage) = &mut self.phase {
-            let mut plugins = plugins::none();
+            let mut plugins = plugins::none(self.camera.clone());
             if let Err(error) = plugins.enable(plugins::bundled(), storage) {
                 self.refused = Some(error.message);
             }
@@ -380,6 +386,16 @@ pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, _: &mut Tx) -> bool {
         nesso.run(command, json!({}));
         return true;
     }
+    // A menu leaves the letters that none of its items starts with.
+    let menu = nesso.details.menu.is_some() || nesso.explorer.menu.is_some();
+    if !menu && matches!(&key.key, Key::Text(text) if text.eq_ignore_ascii_case("f")) {
+        let camera = match nesso.explorer.open {
+            Some(_) => &nesso.camera,
+            None => &nesso.graph.camera,
+        };
+        camera.show_all();
+        return true;
+    }
     details::on_key(nesso, &key.key)
 }
 
@@ -404,45 +420,47 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
         Some(_) => "project",
         None => "graph",
     };
-    let main = |(start, end), name, action: Option<El>, content: Option<El>| {
+    let main = |(start, end), name, actions: Vec<El>, content: Option<El>| {
         col()
             .w_full()
             .h_full()
+            // Between two wide panels there can be less room than the header needs.
+            .clip_rounded(0.0)
             .child(window_header(
                 theme,
                 (start, end),
                 title(theme, name),
-                action,
+                actions,
             ))
             .children(messages::notices(nesso, theme))
             .children(content.map(|content| content.key(key).grow(1.0).min_h(0.0)))
     };
     messages::question(nesso, theme, &mut overlays);
     let window = match &nesso.phase {
-        Phase::Opening => main((system.leading, system.trailing), "", None, None),
+        Phase::Opening => main((system.leading, system.trailing), "", Vec::new(), None),
         Phase::NotOpen(why) => {
             let why = messages::not_open(theme, why);
-            main((system.leading, system.trailing), "", None, Some(why))
+            main((system.leading, system.trailing), "", Vec::new(), Some(why))
         }
         Phase::Open(_) | Phase::Closing => {
             search::view(nesso, theme, &mut overlays);
             import::view(nesso, theme, &mut overlays);
             let side = explorer::view(nesso, dark, system.leading, &mut overlays);
             let panel = details::view(nesso, theme, system.trailing, &mut overlays);
-            let (action, content) = if nesso.explorer.open.is_some() {
-                let view = center::view(nesso, dark);
-                (Some(center::action(theme)), view)
+            let (actions, content) = if nesso.explorer.open.is_some() {
+                (center::actions(nesso, theme), center::view(nesso, dark))
             } else if nesso.explorer.empty {
-                (None, Some(explorer::first_launch(theme)))
+                (Vec::new(), Some(explorer::first_launch(theme)))
             } else {
-                (None, Some(graph::view(nesso, theme)))
+                let graph = graph::view(nesso, theme);
+                (center::actions(nesso, theme), Some(graph))
             };
             let end = if panel.is_some() {
                 0.0
             } else {
                 system.trailing
             };
-            let center = main((0.0, end), explorer::title(nesso), action, content);
+            let center = main((0.0, end), explorer::title(nesso), actions, content);
             let mut split = split_view(center)
                 .sidebar(&nesso.sidebar, |nesso: &mut Nesso| &mut nesso.sidebar, side)
                 .region_labels("Explorer", "Details")
