@@ -3,7 +3,9 @@
 use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::checkbox::Checkbox;
 use nesso_ui::components::confirmation::confirmation;
+use nesso_ui::components::dialog::dialog;
 use nesso_ui::components::empty_state::empty_state;
+use nesso_ui::components::link::link;
 use nesso_ui::components::notice::notice;
 use nesso_ui::components::search::{Fold, ResultGroup, Search, SearchResult, open, search};
 use nesso_ui::components::toast::{toast, toasts};
@@ -107,6 +109,27 @@ pub fn confirm(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>) -> El
     .on_close(close)
     .build(theme, overlays);
     open_message(theme, "Delete project")
+}
+
+pub fn choose_file(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
+    let close = |g: &mut Gallery| g.message = false;
+    let another = link(theme, "Choose another file…").on_press(close);
+    let button = |name, variant| Button::new(name).variant(variant).on_press(close);
+    let buttons = [
+        button("Cancel", ButtonVariant::Outline),
+        button("Import", ButtonVariant::Submit),
+    ];
+    dialog(
+        "import",
+        "Import a file",
+        row().child(another.build(theme)),
+        buttons.map(|button| button.build(theme)),
+    )
+    .open(g.message)
+    .focus_return("open-message")
+    .on_close(close)
+    .build(theme, overlays);
+    open_message(theme, "Import")
 }
 
 pub fn notification(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>) -> El {

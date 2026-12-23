@@ -26,9 +26,30 @@ use writer::{Message, Writer};
 /// Where the document is, unless `NESSO_DATA` names another folder. A debug build has only that
 /// one, so work on the app never opens a real document by mistake.
 pub fn data_folder() -> Result<PathBuf, Error> {
-    if let Some(folder) = env::var_os("NESSO_DATA").filter(|folder| !folder.is_empty()) {
-        return Ok(folder.into());
-    }
+    // The current Nesso already uses `nesso`.
+    let real = || {
+        real_folder(
+            "Library/Application Support/nesso-rune",
+            ".local/share/nesso-rune",
+        )
+    };
+    chosen_folder().map_or_else(real, Ok)
+}
+
+/// Where the previous Nesso keeps its settings, unless `NESSO_DATA` names a folder: then it is
+/// `previous` in that one, so trying the import never finds real data by itself.
+pub fn previous_folder() -> Result<PathBuf, Error> {
+    let real = || real_folder("Library/Application Support/nesso", ".config/nesso");
+    chosen_folder().map_or_else(real, |folder| Ok(folder.join("previous")))
+}
+
+fn chosen_folder() -> Option<PathBuf> {
+    let folder = env::var_os("NESSO_DATA").filter(|folder| !folder.is_empty());
+    folder.map(PathBuf::from)
+}
+
+/// A folder in the home, on macOS and elsewhere.
+fn real_folder(macos: &str, elsewhere: &str) -> Result<PathBuf, Error> {
     if cfg!(debug_assertions) {
         let message = "A debug build doesn't open the real document; set NESSO_DATA to another folder, or use --scene";
         return Err(Error::new(ErrorCode::Disk, message));
@@ -37,13 +58,11 @@ pub fn data_folder() -> Result<PathBuf, Error> {
         let message = "There is no home folder to keep the document in; set NESSO_DATA to a folder";
         Error::new(ErrorCode::Disk, message)
     })?;
-    let data = if cfg!(target_os = "macos") {
-        "Library/Application Support"
+    Ok(home.join(if cfg!(target_os = "macos") {
+        macos
     } else {
-        ".local/share"
-    };
-    // The current Nesso already uses `nesso`.
-    Ok(home.join(data).join("nesso-rune"))
+        elsewhere
+    }))
 }
 
 /// An open document, which nobody else can open. Changes are made in memory first, so only

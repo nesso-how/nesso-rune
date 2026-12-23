@@ -1,6 +1,6 @@
 //! The groups and projects on the left, and what a person can do to them.
 
-use crate::{details, messages::Question, search, window::Nesso};
+use crate::{details, import, messages::Question, search, window::Nesso};
 use nesso_core::{Document, Record, Value};
 use nesso_host::{ordered, orphans};
 use nesso_ui::components::button::{Button, ButtonVariant};
@@ -568,10 +568,15 @@ pub fn first_launch(theme: &'static Theme) -> El {
         .variant(ButtonVariant::Submit)
         .icon(&icons::PLUS)
         .on_press(new_project);
+    let import = Button::new(import::NAME)
+        .variant(ButtonVariant::Outline)
+        .icon(&icons::DOWNLOAD)
+        .on_press(import::open);
+    let import = import.build(theme).key(import::KEY);
     empty_state(
         theme,
         "What are you studying?",
         "A project holds the concepts of one subject and how they connect.",
-        Some(new.build(theme)),
+        Some(col().gap(8.0).child(new.build(theme)).child(import)),
     )
 }

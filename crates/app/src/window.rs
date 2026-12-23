@@ -4,6 +4,7 @@ use crate::{
     center,
     details::{self, Details},
     explorer::{self, Explorer},
+    import::{self, Importing},
     messages::{self, Question},
     plugins, remembered,
     search::{self, Search},
@@ -34,6 +35,7 @@ pub struct Nesso {
     pub details: Details,
     pub question: Option<Question>,
     pub search: Search,
+    pub import: Importing,
     pub problems: Problems,
     /// Those of the open document. Shared, because a command of theirs changes the rest of this.
     pub plugins: Rc<Plugins>,
@@ -119,6 +121,7 @@ impl Nesso {
             details: Details::new(),
             question: None,
             search: Search::default(),
+            import: Importing::default(),
             problems: Problems::default(),
             plugins: Rc::new(plugins::none()),
             refused: None,
@@ -144,22 +147,28 @@ impl Nesso {
 
     fn load(&self, folder: Result<PathBuf, Error>, start: Start) {
         let handle = self.handle.clone();
-        self.work("open document", move || {
+        let open = move || {
             let on_problems = move |problems: &Problems| {
                 let problems = problems.clone();
                 handle.update(|nesso, _| nesso.problems = problems);
             };
             let folder = folder.map_err(|error| (error, None));
             Event::Opened(folder.and_then(|folder| load(&folder, start, on_problems)))
-        });
+        };
+        self.work("open document", open, Self::handle);
     }
 
     /// Does it off the UI thread, and then handles its event.
-    fn work(&self, name: &str, work: impl FnOnce() -> Event + Send + 'static) {
+    pub fn work<E: Send + 'static>(
+        &self,
+        name: &str,
+        work: impl FnOnce() -> E + Send + 'static,
+        handle_event: fn(&mut Self, E, &mut Tx),
+    ) {
         let handle = self.handle.clone();
         let task = move || {
             let event = work();
-            handle.update(|nesso, tx| nesso.handle(event, tx));
+            handle.update(move |nesso, tx| handle_event(nesso, event, tx));
         };
         rune::task::spawn(name, task).expect("the system has a thread to give");
     }
@@ -175,7 +184,7 @@ impl Nesso {
             Effect::Open(folder, start) => self.load(Ok(folder), start),
             Effect::Show => self.start(),
             Effect::Save(storage) => {
-                self.work("close document", self.closing(storage));
+                self.work("close document", self.closing(storage), Self::handle);
             }
             Effect::WarnUnsaved(error) => {
                 self.question = Some(Question::Unsaved(error.message));
@@ -252,6 +261,8 @@ impl Nesso {
         match change(storage, &person) {
             Ok(answer) => {
                 self.refused = None;
+                // Its "Undo" would now undo this change.
+                self.import.toast = None;
                 self.show();
                 Some(answer)
             }
@@ -322,7 +333,8 @@ fn now() -> i64 {
 
 pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, _: &mut Tx) -> bool {
     // A dialog keeps the keys for itself.
-    let dialog = nesso.question.is_some() || nesso.search.list.is_open();
+    let dialog =
+        nesso.question.is_some() || nesso.search.list.is_open() || nesso.import.phase.is_open();
     if dialog || !matches!(nesso.phase, Phase::Open(_)) {
         return false;
     }
@@ -369,6 +381,7 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
         }
         Phase::Open(_) | Phase::Closing => {
             search::view(nesso, theme, &mut overlays);
+            import::view(nesso, theme, &mut overlays);
             let side = explorer::view(nesso, theme, system.leading, &mut overlays);
             let panel = details::view(nesso, theme, system.trailing, &mut overlays);
             let (action, content) = if nesso.explorer.open.is_some() {

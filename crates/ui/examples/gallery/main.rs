@@ -14,6 +14,7 @@ use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::choice::ComboboxState;
 use nesso_ui::components::context_menu::{MenuItem, context_menu};
 use nesso_ui::components::icon_button::icon_button;
+use nesso_ui::components::link::link;
 use nesso_ui::components::list_row::ListRow;
 use nesso_ui::components::note_editor::{Note, TextArea, note_editor};
 use nesso_ui::components::panel_header::{back, panel_header, title};
@@ -37,7 +38,7 @@ struct Gallery {
     search: ComboboxState,
     /// The search result chosen last.
     chosen: String,
-    /// Whether the confirmation or the toast is open.
+    /// Whether the dialog, the confirmation, or the toast is open.
     message: bool,
     checked: bool,
     note: Note,
@@ -76,6 +77,7 @@ impl Gallery {
 const SCENES: &[(&str, Open)] = &[
     ("button", |g| g.show(buttons)),
     ("icon-button", |g| g.show(icon_buttons)),
+    ("link", |g| g.show(links)),
     ("panel-header", |g| g.show(panel_headers)),
     ("context-menu", |g| {
         g.show(menu);
@@ -127,6 +129,10 @@ const SCENES: &[(&str, Open)] = &[
         g.show(messages::confirm);
         g.message = true;
     }),
+    ("dialog", |g| {
+        g.show(messages::choose_file);
+        g.message = true;
+    }),
     ("toast", |g| {
         g.show(messages::notification);
         g.message = true;
@@ -157,6 +163,18 @@ fn buttons(_: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
         line("Focus", &|v| button(v).state(State::Focus)),
         line("Disabled", &|v| button(v).disabled(true)),
         line("Icon", &|v| button(v).icon(&icons::PLUS)),
+    ])
+}
+
+fn links(_: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
+    let line = |label, state| {
+        let link = link(theme, "Choose another file…").state(state);
+        states(theme, label, [link.build(theme)])
+    };
+    col().gap(12.0).children([
+        line("Rest", State::Rest),
+        line("Hover", State::Hover),
+        line("Focus", State::Focus),
     ])
 }
 

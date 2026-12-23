@@ -4,6 +4,7 @@ mod center;
 mod connections;
 mod details;
 mod explorer;
+mod import;
 mod messages;
 mod plugins;
 mod remembered;
@@ -11,7 +12,7 @@ mod scenes;
 mod search;
 mod window;
 
-use nesso_host::storage::data_folder;
+use nesso_host::storage::{data_folder, previous_folder};
 use nesso_ui::components::panel_header;
 use nesso_ui::{FAMILIES, FONTS};
 use rune::{App, AppSpec, Titlebar, tooling::Args};
@@ -23,6 +24,7 @@ fn app() -> App<Nesso> {
         fonts: FONTS,
         families: FAMILIES,
         on_key: Some(window::on_key),
+        poll: Some(import::poll),
         ..AppSpec::without_init("Nesso", (1100.0, 720.0), window::view)
     });
     let handle = app.handle();
@@ -48,7 +50,10 @@ fn main() {
         let handle = app.handle();
         app = app.on_ready(move |_| {
             let (folder, window) = (folder.clone(), window.clone());
-            handle.update(move |nesso, _| nesso.open(folder, &window));
+            handle.update(move |nesso, _| {
+                nesso.import.previous = previous_folder().ok();
+                nesso.open(folder, &window);
+            });
         });
     }
     app.run();
