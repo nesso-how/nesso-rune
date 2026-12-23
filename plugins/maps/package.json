@@ -31,8 +31,8 @@
         }
       }
     },
-    "read": ["relation", "relation-type"],
-    "write": ["concept", "membership"],
+    "read": ["relation-type"],
+    "write": ["concept", "membership", "relation"],
     "commands": {
       "move": {
         "label": "Move concept on the map",
@@ -44,7 +44,24 @@
           "project": { "ref": "project" },
           "id": { "type": "text", "optional": true },
           "x": "number",
-          "y": "number"
+          "y": "number",
+          "source": { "ref": "concept", "optional": true }
+        }
+      },
+      "connect": {
+        "label": "Connect concepts on the map",
+        "params": {
+          "id": { "type": "text", "optional": true },
+          "source": { "ref": "concept" },
+          "target": { "ref": "concept" }
+        }
+      },
+      "move-end": {
+        "label": "Move end of relation on the map",
+        "params": {
+          "relation": { "ref": "relation" },
+          "source": { "ref": "concept", "optional": true },
+          "target": { "ref": "concept", "optional": true }
         }
       },
       "bend": {

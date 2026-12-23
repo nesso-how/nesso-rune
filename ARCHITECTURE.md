@@ -409,7 +409,7 @@ cargo test --release -p nesso-app measure -- --ignored --nocapture
 
 ## Maps
 
-`plugins/maps` draws the map of a project. It uses only what every plugin can.
+`plugins/maps` draws the map of a project. It uses only what every plugin can. It writes concepts, memberships, and relations, and its manifest asks for those permissions: a path for the app alone would be private access.
 
 The project says **which** concepts are there, Maps **where** they are and how they look. Each project has one map.
 
@@ -431,6 +431,9 @@ Of `maps.node` only the position is used today. Both types are declared in full 
 
 - **Several on one side** of a concept are spread along it, in the order of the concepts they go to.
 - **Shared arrows.** Relations of the same type that leave or reach a concept on the same side share one labeled segment that branches, if the other concepts are far enough for it. There is no switch. Relations without a type share a segment without a label, and one bent by hand stays on its own. A click on a branch selects its relation; one on the segment does nothing.
-- **Bending.** The selected relation has a dot in the middle, unless it is in a shared arrow. Dragging it runs `maps.bend` on release, one undo step; a double click straightens the relation, which deletes its curve. Esc gives up a drag.
+- **Connecting.** The selected concept has a dot on its top right corner. Dragging it to another concept runs `maps.connect` and selects the relation, which has no type; if that relation is already there, it is only selected. On an empty spot `maps.create-concept` creates a connected concept there, one undo step, and the cursor goes in its name. On the same concept nothing happens.
+- **Moving an end.** The selected relation has a dot at each end; in a shared arrow, only at that of the branch. Dragging it to another concept runs `maps.move-end`, one undo step, and the relation keeps its type. Nothing happens on an empty spot, on the concept at the other end, or if that relation already exists.
+- **While one of these dots is dragged,** the line goes to the pointer, or to the concept it can go to, which is outlined. It joins a shared arrow only on release. Esc gives up.
+- **Bending.** The selected relation has a dot in the middle, unless it is in a shared arrow or too short to have it apart from those at the ends. Dragging it runs `maps.bend` on release, one undo step; a double click straightens the relation, which deletes its curve. Esc gives up a drag.
 - **`bend`** is how far the middle is from where it would be without it, as a part of the distance between the two ends. It is measured from the curve's own `source` to its `target`, not along the relation, so inverting a relation keeps the shape and flips only the arrowhead, without writing to the curve; the current Nesso straightens it instead. If the relation moves to another concept, the curve no longer matches and is ignored. For this `source` and `target` aren't part of the key. Bending it again updates that same curve.
 - **Leaving the project.** A curve points to memberships, so removing a concept from the project also removes its curves, and undo brings them back, without any code for it.

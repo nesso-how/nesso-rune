@@ -8,10 +8,15 @@ const HEIGHT = 44;
 const FONT = { size: 14 };
 const LABEL = { size: 11 };
 const LABEL_WIDTH = 160;
-// What isn't a record but reacts to the pointer: the dot that bends the selected relation, and a
-// segment that several relations share.
+// What isn't a record but reacts to the pointer: the dots on the selected relation, which bend it or
+// move an end, the one that connects the selected concept, and a segment that several relations share.
 const BEND = "bend";
+const SOURCE = "source";
+const TARGET = "target";
+const CONNECT = "connect";
 const SHARED = "shared";
+// How far from its center a dot can be grabbed.
+const REACH = 12;
 
 // Where the concepts without a record are, by membership.
 const places = new Map();
@@ -186,11 +191,21 @@ function drawLines(lines, selected) {
   ];
 }
 
+// Dots on the ends that can be moved, and in the middle if they leave space for it.
+function drawDots({ points, tip, middle, bends }) {
+  const ends = [];
+  if (bends || !tip) ends.push([SOURCE, points.slice(0, 2)]);
+  if (bends || tip) ends.push([TARGET, points.slice(6)]);
+  const apart = ([, [x, y]]) => Math.hypot(x - middle[0], y - middle[1]) > 2 * REACH;
+  const dots = bends && ends.every(apart) ? [[BEND, middle], ...ends] : ends;
+  return dots.flatMap(([id, at]) => drawDot(id, at));
+}
+
 // It is easier to grab than it looks.
-function drawDot([x, y]) {
+function drawDot(id, [x, y]) {
   const circle = (r) => ({ type: "rects", points: [x - r, y - r, 2 * r, 2 * r], radius: r });
   return [
-    { ...circle(12), ids: [BEND] },
+    { ...circle(REACH), ids: [id] },
     { ...circle(4.5), color: "background", border: { width: 1.5, color: "primary" } },
   ];
 }
@@ -210,19 +225,56 @@ function connectHint(nodes, relations) {
   const left = Math.min(...nodes.map((n) => n.x));
   const right = Math.max(...nodes.map((n) => n.x + n.w));
   const bottom = Math.max(...nodes.map((n) => n.y)) + HEIGHT;
-  return [hint("Select a concept, then “Connect to…” in its menu", (left + right) / 2, bottom + 24)];
+  return [hint("Select a concept and drag its dot to another", (left + right) / 2, bottom + 24)];
+}
+
+// What the drag of a dot does to a relation, new or selected: the end it moves, the concept it is
+// over, the one that end can go to, and the relation that is already there.
+function pull({ nodes, relations }, selected, { id, x, y }) {
+  const from = id === CONNECT && nodes.find((n) => n.id === selected);
+  const moves = (id === SOURCE || id === TARGET) && relations.find((r) => r.id === selected);
+  const relation = from ? { id, a: from } : moves;
+  if (!relation) return;
+  const [end, other] = id === SOURCE ? ["a", "b"] : ["b", "a"];
+  const fixed = relation[other];
+  const isOver = (n, by = 0) =>
+    x > n.x - by && x < n.x + n.w + by && y > n.y - by && y < n.y + HEIGHT + by;
+  let over = isOver(fixed) ? fixed : nodes.findLast((n) => isOver(n));
+  // A drag that barely leaves the dot does nothing.
+  if (!over && isOver(fixed, REACH)) over = fixed;
+  const same = (r) => r[end] === over && r[other] === fixed && r.type === relation.type;
+  const there = relations.find(same);
+  const to = over === fixed || (moves && there) ? undefined : over;
+  return { relation, end, over, to, there };
+}
+
+// With a relation from a concept, if there is one.
+function create(project, x, y, source) {
+  const id = crypto.randomUUID();
+  const at = { x: x - width("Untitled") / 2, y: y - HEIGHT / 2 };
+  nesso.run("maps.create-concept", { project, id, ...at, source });
+  nesso.select([id], { rename: true });
 }
 
 const views = {
   map(view, { project, selection }) {
     const { nodes, relations } = read(project, selection);
-    const isSelected = ({ id }) => selection.includes(id);
+    const isSelected = ({ id }) => id === CONNECT || selection.includes(id);
     const bent = drag?.id === BEND && relations.find(isSelected);
     if (bent) bent.bend = bendAt(bent, drag.x, drag.y);
     const moved = nodes.find((n) => n.id === drag?.id);
     if (moved) {
       moved.x += drag.dx;
       moved.y += drag.dy;
+    }
+    const pulled = drag && pull({ nodes, relations }, selection[0], drag);
+    if (pulled) {
+      const { relation, end, to } = pulled;
+      relation[end] = to ?? { x: drag.x, y: drag.y, w: 1, h: 1 };
+      relation.bend = 0;
+      // Of its own, so it shares no segment.
+      relation.type = drag.id;
+      if (drag.id === CONNECT) relations.push(relation);
     }
     // Over the others.
     const over = (n) => (n === moved ? 2 : isSelected(n) ? 1 : 0);
@@ -232,8 +284,9 @@ const views = {
     const layers = [
       ...drawLines(lines.filter((line) => !isSelected(line)), false),
       ...drawLines(selected, true),
-      ...nodes.flatMap((n) => draw(n, isSelected(n))),
-      ...selected.filter((line) => line.bends).flatMap((line) => drawDot(line.middle)),
+      ...nodes.flatMap((n) => draw(n, isSelected(n) || n === pulled?.to)),
+      ...selected.filter((line) => line.id !== CONNECT).flatMap(drawDots),
+      ...nodes.filter(isSelected).flatMap((n) => drawDot(CONNECT, [n.x + n.w, n.y])),
       ...connectHint(nodes, relations),
     ];
     return ui.scene({
@@ -245,12 +298,9 @@ const views = {
           if (double) nesso.run("maps.bend", { project, relation: selection[0], bend: 0 });
           return;
         }
-        if (id === SHARED) return;
+        if ([SOURCE, TARGET, CONNECT, SHARED].includes(id)) return;
         if (id || !double) return nesso.select(id ? [id] : []);
-        const created = crypto.randomUUID();
-        const at = { x: x - width("Untitled") / 2, y: y - HEIGHT / 2 };
-        nesso.run("maps.create-concept", { project, id: created, ...at });
-        nesso.select([created], { rename: true });
+        create(project, x, y);
       },
       onDrag({ phase, ...event }) {
         drag = phase === "move" ? event : undefined;
@@ -267,6 +317,20 @@ const views = {
         if (moved) {
           const { membership } = moved;
           nesso.run("maps.move", { membership, x: moved.x + dx, y: moved.y + dy });
+        }
+        const pulled = pull({ nodes, relations }, selection[0], event);
+        if (!pulled) return;
+        const { relation, over, to, there } = pulled;
+        if (id !== CONNECT) {
+          if (to) nesso.run("maps.move-end", { relation: relation.id, [id]: to.id });
+        } else if (there) {
+          nesso.select([there.id]);
+        } else if (to) {
+          const created = crypto.randomUUID();
+          nesso.run("maps.connect", { id: created, source: relation.a.id, target: to.id });
+          nesso.select([created]);
+        } else if (!over) {
+          create(project, x, y, relation.a.id);
         }
       },
     });
@@ -286,13 +350,16 @@ const commands = {
       }),
     );
   },
-  "create-concept"({ project, id, x, y }) {
+  "create-concept"({ project, id, x, y, source }) {
     const created = nesso.run("concept.create", { name: "", project, id });
     const ends = { project: ref(project), concept: ref(created.id) };
     const [membership] = nesso.list("membership", ends);
     nesso.apply([{ create: "maps.node", fields: { membership: ref(membership.id), x, y } }]);
+    if (source) nesso.run("relation.create", { source, target: created.id });
     return created;
   },
+  connect: (params) => nesso.run("relation.create", params),
+  "move-end": ({ relation, ...ends }) => nesso.run("relation.update", { id: relation, ...ends }),
   bend({ project, relation, bend }) {
     const key = { project: ref(project), relation: ref(relation) };
     const [curve] = nesso.list("maps.curve", key);

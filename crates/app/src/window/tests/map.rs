@@ -327,6 +327,149 @@ fn a_bend_survives_inverting_a_relation_but_not_moving_it() {
     assert!(near(window.place("strengthens"), moved));
 }
 
+impl Window {
+    /// The dot that connects a selected concept with a short name.
+    fn dot(&self, name: &str) -> (f32, f32) {
+        self.beside(name, 50.0, -22.0)
+    }
+
+    /// So far from the middle of a concept, in points of the plane.
+    fn beside(&self, name: &str, right: f32, down: f32) -> (f32, f32) {
+        let ((x, y), scale) = (self.place(name), scale(self));
+        (x + right * scale, y + down * scale)
+    }
+
+    fn pull(&mut self, from: (f32, f32), to: (f32, f32)) {
+        self.hold_at(from, (to.0 - from.0, to.1 - from.1));
+        self.ui.pointer_up(to.0, to.1);
+        self.frame();
+    }
+}
+
+#[test]
+fn a_concept_is_connected_by_dragging_its_dot_to_another() {
+    let mut window = Window::scene("map");
+    let before = window.count("relation");
+    window.click_on("label", "Exercise");
+    let connect = |window: &mut Window| {
+        window.pull(window.dot("Exercise"), window.place("Memory"));
+        assert_eq!(window.count("relation"), before + 1);
+    };
+    connect(&mut window);
+    let created = window.ui.state.details.selected.clone();
+    // Again selects the one that is there.
+    window.click_on("label", "Exercise");
+    connect(&mut window);
+    assert_eq!(window.ui.state.details.selected, created);
+    let relation = window.document().get(&created.unwrap()).unwrap();
+    assert_eq!(relation.reference("type"), None);
+    undo(&mut window);
+    assert_eq!(window.count("relation"), before);
+
+    // Neither to itself, nor when the drag barely starts, nor after Esc.
+    window.click_on("label", "Exercise");
+    let (dot, memory) = (window.dot("Exercise"), window.place("Memory"));
+    window.pull(dot, window.place("Exercise"));
+    window.pull(dot, window.beside("Exercise", 60.0, -30.0));
+    window.hold_at(dot, (memory.0 - dot.0, memory.1 - dot.1));
+    window.press(Key::Escape);
+    window.ui.pointer_up(memory.0, memory.1);
+    window.frame();
+    assert_eq!(window.count("relation"), before);
+    assert_eq!(window.names("concept").len(), 8);
+    assert_eq!(window.ui.state.refused, None);
+}
+
+#[test]
+fn a_dot_dragged_to_an_empty_spot_creates_a_connected_concept_in_one_step() {
+    let mut window = Window::scene("map");
+    let (concepts, relations) = (window.names("concept").len(), window.count("relation"));
+    window.click_on("label", "Exercise");
+    let spot = window.beside("Exercise", 140.0, 90.0);
+    window.pull(window.dot("Exercise"), spot);
+    assert!(near(window.place("Untitled"), spot));
+    window.write("Running");
+    window.press(Key::Enter);
+    assert!(near(window.place("Running"), spot));
+    assert_eq!(window.count("relation"), relations + 1);
+    undo(&mut window);
+    undo(&mut window);
+    assert_eq!(window.names("concept").len(), concepts);
+    assert_eq!(window.count("relation"), relations);
+}
+
+#[test]
+fn an_end_of_a_relation_is_moved_in_one_step_unless_it_cant_go_there() {
+    let mut window = Window::scene("map");
+    let before = ["Sleep", "strengthens", "Memory"];
+    assert_eq!(window.relation(), before);
+    let end = window.beside("Memory", -50.0, 0.0);
+    window.pull(end, window.place("Attention"));
+    assert_eq!(window.relation(), ["Sleep", "strengthens", "Attention"]);
+    undo(&mut window);
+    assert_eq!(window.relation(), before);
+    // The other end, an empty spot, and where it is already.
+    for to in [window.place("Sleep"), EMPTY, window.place("Memory")] {
+        window.pull(end, to);
+        assert_eq!(window.relation(), before);
+        assert_eq!(window.ui.state.refused, None);
+    }
+    window.pull(window.beside("Sleep", 0.0, -22.0), window.place("Exercise"));
+    assert_eq!(window.relation(), ["Exercise", "strengthens", "Memory"]);
+}
+
+#[test]
+fn in_a_shared_arrow_only_the_end_of_the_branch_is_moved() {
+    let mut window = Window::scene("map");
+    let branch = window.beside("Exercise", 54.0, 0.0);
+    window.click_at(branch);
+    let before = ["Exercise", "improves", "Attention"];
+    assert_eq!(window.relation(), before);
+    let end = window.beside("Exercise", 50.0, 0.0);
+    // The same relation is there from Sleep.
+    window.pull(end, window.place("Sleep"));
+    assert_eq!(window.relation(), before);
+    assert_eq!(window.ui.state.refused, None);
+    window.pull(end, window.place("Cognitive load"));
+    assert_eq!(
+        window.relation(),
+        ["Cognitive load", "improves", "Attention"]
+    );
+    undo(&mut window);
+    // This moves the plane, from where the branch starts.
+    let fork = window.beside("Attention", -130.0, 0.0);
+    window.pull(fork, window.place("Memory"));
+    assert_eq!(window.relation(), before);
+    window.click_at(window.beside("Working memory", -72.0, 0.0));
+    let includes = window.relation();
+    assert_eq!(includes[1], "includes");
+    let fork = window.beside("Memory", 130.0, 0.0);
+    window.pull(fork, window.place("Attention"));
+    assert_eq!(window.relation(), includes);
+}
+
+#[test]
+fn on_a_short_relation_the_ends_can_be_grabbed_and_the_middle_cant() {
+    let mut window = Window::scene("map");
+    let middle = window.place("limits");
+    window.click_at(middle);
+    // Bent by its middle, so it can be there.
+    window.pull(middle, (middle.0, middle.1 + 40.0));
+    assert_eq!(window.count("maps.curve"), 2);
+    undo(&mut window);
+    // The two boxes are now about 34 apart. Which of their two relations is above isn't known.
+    let load = window.place("Cognitive load");
+    window.pull(load, (load.0 - 114.0 * scale(&window), load.1));
+    for (right, moved) in [(67.0, false), (52.0, true)] {
+        window.pull(
+            window.beside("Attention", right, 0.0),
+            window.place("Memory"),
+        );
+        assert_eq!(window.count("maps.curve"), 1);
+        assert_eq!(window.relation()[0] == "Memory", moved);
+    }
+}
+
 #[test]
 fn a_concept_that_joins_goes_near_one_it_is_related_to() {
     let mut window = Window::scene("map");
