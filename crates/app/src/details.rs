@@ -10,7 +10,7 @@ use nesso_ui::components::panel_header::{back, title, window_header};
 use nesso_ui::components::split_view::{PaneState, pane};
 use nesso_ui::components::text_area::{TextArea, text_area};
 use nesso_ui::components::text_field::{TextInput, field, text_field};
-use nesso_ui::{Theme, icons};
+use nesso_ui::{ScrollBar, Theme, icons};
 use rune::{El, Key, PointerPress, ScrollSpec, TextEdit, Tx, col};
 use serde_json::{Map, json};
 use std::{collections::BTreeSet, sync::Arc};
@@ -201,7 +201,8 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<E
         })
         .child(text_field(theme, "Name", name).key(NAME))
         .child(text_area(theme, "Note", note))
-        .children(details.selected.as_ref().map(|_| projects(nesso, theme)));
+        .children(details.selected.as_ref().map(|_| projects(nesso, theme)))
+        .scroll_bar(theme);
     let panel = col()
         .w_full()
         .h_full()

@@ -5,7 +5,7 @@ use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::empty_state::empty_state;
 use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::list_row::ListRow;
-use nesso_ui::{Theme, icons};
+use nesso_ui::{ScrollBar, Theme, icons};
 use rune::{El, ScrollSpec, Tx, col};
 use serde_json::json;
 
@@ -57,4 +57,5 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
             stick_bottom: false,
         })
         .children(rows)
+        .scroll_bar(theme)
 }
