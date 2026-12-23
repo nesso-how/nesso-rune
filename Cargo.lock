@@ -441,6 +441,7 @@ dependencies = [
 name = "nesso-ui"
 version = "0.1.0"
 dependencies = [
+ "proptest",
  "rune",
  "rune-kit",
  "rune-markdown",

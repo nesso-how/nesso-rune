@@ -12,6 +12,9 @@ rune.workspace = true
 rune-kit = { workspace = true, features = ["menu", "shell-layout"] }
 rune-markdown.workspace = true
 
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }
+
 [[example]]
 name = "gallery"
 path = "examples/gallery/main.rs"

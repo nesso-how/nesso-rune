@@ -20,10 +20,15 @@ use std::{
 };
 use writer::{Message, Writer};
 
-/// Where the document is, unless `NESSO_DATA` names another folder.
+/// Where the document is, unless `NESSO_DATA` names another folder. A debug build has only that
+/// one, so work on the app never opens a real document by mistake.
 pub fn data_folder() -> Result<PathBuf, Error> {
     if let Some(folder) = env::var_os("NESSO_DATA").filter(|folder| !folder.is_empty()) {
         return Ok(folder.into());
+    }
+    if cfg!(debug_assertions) {
+        let message = "A debug build doesn't open the real document; set NESSO_DATA to another folder, or use --scene";
+        return Err(Error::new(ErrorCode::Disk, message));
     }
     let home = env::home_dir().ok_or_else(|| {
         let message = "There is no home folder to keep the document in; set NESSO_DATA to a folder";
