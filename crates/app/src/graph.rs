@@ -15,20 +15,31 @@ use nesso_ui::components::scene::{
     Action, Camera, DragPhase, Layer, SceneEvent, Targets, scene, with_controls,
 };
 use rune::{Color, El, TextStyle, Tx};
-use std::{collections::BTreeMap, rc::Rc, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+    sync::Arc,
+    time::Duration,
+};
 
 pub struct Graph {
     pub camera: Rc<Camera>,
     pub layout: Layout,
     /// In the order of the layout, as the relations.
     names: Vec<String>,
-    /// The two concepts of each, and its type or nothing.
-    relations: Vec<([usize; 2], String)>,
+    relations: Vec<Relation>,
     hovered: Option<String>,
-    /// The selected concept the camera has already shown.
-    shown: Option<String>,
+    /// What was selected, which the camera doesn't have to show again.
+    shown: Vec<String>,
     /// The last frame in which it moved.
     frame: u64,
+}
+
+struct Relation {
+    id: String,
+    ends: [usize; 2],
+    /// Its type, or nothing.
+    kind: String,
 }
 
 impl Graph {
@@ -39,7 +50,7 @@ impl Graph {
             names: Vec::new(),
             relations: Vec::new(),
             hovered: None,
-            shown: None,
+            shown: Vec::new(),
             frame: 0,
         }
     }
@@ -55,17 +66,17 @@ impl Graph {
         if open.is_some() {
             self.layout.release();
             self.hovered = None;
-            self.shown = None;
+            self.shown.clear();
             return;
         }
         self.update(document, &details.concepts);
-        if self.shown != details.selected {
-            self.shown.clone_from(&details.selected);
-            let shown = self.shown.as_ref();
-            if let Some(i) = shown.and_then(|id| self.layout.index(id)) {
-                self.camera.reveal(self.layout.bounds(i));
-            }
+        if let [id] = &details.selected[..]
+            && !self.shown.contains(id)
+            && let Some(i) = self.layout.index(id)
+        {
+            self.camera.reveal(self.layout.bounds(i));
         }
+        self.shown.clone_from(&details.selected);
     }
 
     fn update(&mut self, document: &Document, concepts: &[Arc<Record>]) {
@@ -85,8 +96,11 @@ impl Graph {
             if let (Some(source), Some(target)) = ends
                 && source != target
             {
-                let kind = kind(document, &relation);
-                self.relations.push(([source, target], kind));
+                self.relations.push(Relation {
+                    id: relation.id.to_string(),
+                    ends: [source, target],
+                    kind: kind(document, &relation),
+                });
             }
         }
         let mut groups = BTreeMap::<Id, Vec<usize>>::new();
@@ -97,7 +111,7 @@ impl Graph {
             }
         }
         self.layout.update(Shape {
-            links: self.relations.iter().map(|(ends, _)| *ends).collect(),
+            links: self.relations.iter().map(|it| it.ends).collect(),
             groups: groups.into_values().collect(),
             ids,
         });
@@ -125,9 +139,11 @@ fn on_event(nesso: &mut Nesso, event: SceneEvent, _: &mut Tx) {
         (Action::Click { double: true }, Some(id)) => search::open_concept(nesso, &id),
         (Action::Click { .. }, id) => {
             // It is already in view, and moving it would make a double click miss.
-            nesso.graph.shown.clone_from(&id);
+            nesso.graph.shown = id.iter().cloned().collect();
             details::select(nesso, id);
         }
+        (Action::Toggle, id) => details::toggle(nesso, id),
+        (Action::Enclose(ids), _) => details::select(nesso, ids),
         (Action::Drag { by, phase }, id) => {
             let layout = &mut nesso.graph.layout;
             match (phase, id.and_then(|id| layout.index(&id))) {
@@ -156,10 +172,11 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
         relations,
         ..
     } = &nesso.graph;
-    let index = |id: &Option<String>| layout.index(id.as_ref()?);
-    let selected = index(&nesso.details.selected);
-    let hovered = index(&nesso.graph.hovered);
-    let is_lit = |ends: &[usize; 2], i: Option<usize>| i.is_some_and(|i| ends.contains(&i));
+    let selected: BTreeSet<_> = nesso.details.selected.iter().collect();
+    let hovered = nesso.graph.hovered.as_ref();
+    let index = |id: &String| layout.index(id);
+    let chosen: BTreeSet<_> = selected.iter().filter_map(|id| index(id)).collect();
+    let pointed_at = hovered.and_then(index);
 
     let usual = Look {
         line: c.border_active,
@@ -190,38 +207,45 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
     let looks = [faded, usual, pointed, lit];
     let [faded, usual, pointed, lit] = [0, 1, 2, 3];
 
-    let rest = if selected.is_some() { faded } else { usual };
+    let rest = if selected.is_empty() { usual } else { faded };
     let mut bubbles = vec![rest; names.len()];
     let mut lines = [const { Vec::new() }; 4];
     // Two relations between the same concepts share a line, and so the place of their types.
     let mut kinds = BTreeMap::<_, Vec<&str>>::new();
-    for (ends, kind) in relations {
-        if is_lit(ends, selected) {
+    for Relation { id, ends, kind } in relations {
+        let is_near = selected.contains(id) || ends.iter().any(|i| chosen.contains(i));
+        if is_near {
             for i in ends {
                 bubbles[*i] = usual;
             }
         }
-        if is_lit(ends, selected) || is_lit(ends, hovered) {
-            lines[lit].push(ends);
+        if is_near || hovered == Some(id) || pointed_at.is_some_and(|i| ends.contains(&i)) {
+            lines[lit].push((id, ends));
             kinds.entry(ends).or_default().push(kind);
         } else {
-            lines[rest].push(ends);
+            lines[rest].push((id, ends));
         }
     }
-    if let Some(i) = hovered {
+    if let Some(i) = pointed_at {
         bubbles[i] = pointed;
     }
-    if let Some(i) = selected {
+    for i in chosen {
         bubbles[i] = lit;
     }
 
     let mut layers = Vec::new();
     for (look, lines) in looks.iter().zip(lines) {
-        let arrows = lines.into_iter().filter_map(|ends| arrow(layout, *ends));
-        let (curves, triangles) = arrows.unzip();
+        let (mut curves, mut triangles, mut ids) = (Vec::new(), Vec::new(), Vec::new());
+        for (id, ends) in lines {
+            if let Some((curve, triangle)) = arrow(layout, *ends) {
+                curves.push(curve);
+                triangles.push(triangle);
+                ids.push(id.clone());
+            }
+        }
         layers.push(Layer::Curves {
             curves,
-            targets: Targets::default(),
+            targets: Targets { ids, drag: false },
             width: look.width,
             color: look.line,
         });

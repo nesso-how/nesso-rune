@@ -68,7 +68,7 @@ fn a_concept_in_no_project_can_be_found_and_added_to_one() {
     window.press(Key::Enter);
     assert_eq!(window.ui.state.explorer.open, None);
     let concept = window.ui.state.details.selected.clone();
-    assert!(concept.is_some());
+    assert!(!concept.is_empty());
     window.press(Key::Delete);
     assert_eq!(window.names("concept").len(), 4);
 
@@ -105,13 +105,14 @@ fn an_open_search_keeps_the_keys_from_the_document() {
 }
 
 #[test]
-fn without_its_project_a_concept_stays_selected_and_a_relation_does_not() {
-    for (scene, stays) in [("concept", true), ("relation", false)] {
+fn what_is_selected_stays_without_its_project() {
+    for scene in ["concept", "relation"] {
         let mut window = Window::scene(scene);
         assert_eq!(window.ui.state.details.projects.len(), 2);
+        let selected = window.ui.state.details.selected.clone();
         let open = json!({ "id": window.ui.state.explorer.open });
         window.run("project.delete", open);
         assert_eq!(window.ui.state.explorer.open, None);
-        assert_eq!(window.ui.state.details.selected.is_some(), stays);
+        assert_eq!(window.ui.state.details.selected, selected);
     }
 }

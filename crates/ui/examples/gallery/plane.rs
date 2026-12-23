@@ -1,4 +1,5 @@
-//! A scene with boxes that can be moved, and an arrow that can only be clicked.
+//! A scene with boxes that can be moved, and an arrow that can only be clicked. Several can be
+//! selected, with Shift.
 
 use super::Gallery;
 use nesso_ui::Theme;
@@ -13,7 +14,7 @@ pub struct Plane {
     pub boxes: Vec<(&'static str, [f32; 2])>,
     /// Where the one being moved started from.
     from: Option<[f32; 2]>,
-    pub selected: Option<String>,
+    pub selected: Vec<String>,
 }
 
 const SIZE: [f32; 2] = [140.0, 44.0];
@@ -29,14 +30,23 @@ impl Plane {
                 ("Under and over", [100.0, 150.0]),
             ],
             from: None,
-            selected: Some("Sleep".into()),
+            selected: vec!["Sleep".into()],
         }
     }
 
     fn on_event(&mut self, event: SceneEvent) {
-        let Action::Drag { by, phase } = event.action else {
-            self.selected = event.id;
-            return;
+        let (by, phase) = match event.action {
+            Action::Drag { by, phase } => (by, phase),
+            Action::Click { .. } => return self.selected = event.id.into_iter().collect(),
+            Action::Toggle => {
+                let before = self.selected.len();
+                self.selected.retain(|id| Some(id) != event.id.as_ref());
+                if self.selected.len() == before {
+                    self.selected.extend(event.id);
+                }
+                return;
+            }
+            Action::Enclose(ids) => return self.selected = ids,
         };
         let mut boxes = self.boxes.iter_mut();
         let moved = boxes.find(|(name, _)| event.id.as_deref() == Some(name));
@@ -52,7 +62,7 @@ impl Plane {
 pub fn view(g: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
     let [w, h] = SIZE;
     let layers = g.plane.boxes.iter().flat_map(|(name, [x, y])| {
-        let selected = g.plane.selected.as_deref() == Some(name);
+        let selected = g.plane.selected.iter().any(|id| id == name);
         let border = if selected {
             theme.c.text_base
         } else {
@@ -79,7 +89,7 @@ pub fn view(g: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
         };
         [rects, text]
     });
-    let color = if g.plane.selected.as_deref() == Some("Arrow") {
+    let color = if g.plane.selected.iter().any(|id| id == "Arrow") {
         theme.c.text_base
     } else {
         theme.c.border_active

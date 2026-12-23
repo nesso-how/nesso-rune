@@ -18,6 +18,7 @@ mod note;
 mod recovery;
 mod remembered;
 mod search;
+mod selection;
 
 /// A project of the sample.
 const METHODS: &str = "Methods of research in the cognitive sciences";
@@ -549,7 +550,7 @@ fn a_new_concept_is_named_and_described_in_the_panel() {
     undo(&mut window);
     // It was selected, and is no longer there.
     assert_eq!(window.names("concept").len(), 3);
-    assert_eq!(window.ui.state.details.selected, None);
+    assert!(window.ui.state.details.selected.is_empty());
 }
 
 #[test]
@@ -678,7 +679,7 @@ fn a_name_can_be_given_up_but_not_emptied() {
         // Esc only leaves the field: a second one goes back to the project.
         assert_eq!(window.ui.state.details.selected, selected);
         window.press(Key::Escape);
-        assert_eq!(window.ui.state.details.selected, None);
+        assert!(window.ui.state.details.selected.is_empty());
     }
 }
 
@@ -702,7 +703,7 @@ fn delete_keeps_a_concept_that_is_in_another_project() {
         window.press(Key::Delete);
         assert_eq!(window.names("concept").len(), left, "{concept}");
         assert_eq!(window.ui.state.details.concepts.len(), 2);
-        assert_eq!(window.ui.state.details.selected, None);
+        assert!(window.ui.state.details.selected.is_empty());
     }
 }
 
@@ -750,7 +751,7 @@ fn a_project_opened_from_the_panel_keeps_the_concept() {
     assert_eq!(window.ui.state.details.selected, selected);
     // From the Explorer it doesn't.
     window.click("Memory");
-    assert_eq!(window.ui.state.details.selected, None);
+    assert!(window.ui.state.details.selected.is_empty());
 }
 
 #[test]

@@ -283,6 +283,6 @@ fn left_out(import: Option<&Import>) -> String {
     text
 }
 
-fn count(n: usize, what: &str) -> String {
+pub fn count(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }

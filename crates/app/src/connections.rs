@@ -1,11 +1,12 @@
 //! The connections of the selected concept, and the details of a relation.
 
 use crate::{
-    details::{list, select},
+    details::{list, run_each, select},
     explorer::name,
     window::Nesso,
 };
 use nesso_core::{Document, Fields, Id, Record, Value};
+use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::choice::{Choice, ComboboxState, choice};
 use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::list_row::{ControlSize, ListRow};
@@ -22,8 +23,9 @@ const TYPE: &str = "relation-type";
 pub struct Connections {
     /// Those of the selected concept: first the ones the open project shows, then by name.
     all: Vec<Connection>,
-    /// The type of the selected relation, or nothing.
-    kind: String,
+    /// The type of the selected relations, or nothing. None if they have several, or if there is
+    /// anything else.
+    kind: Option<String>,
     /// The names of the types in use.
     kinds: Vec<String>,
     choice: ComboboxState,
@@ -40,11 +42,11 @@ struct Connection {
 }
 
 impl Connections {
-    /// `concepts` are those of the open project, and `changed` is whether the subject is another.
+    /// `concepts` are those of the open project, and `changed` is whether the subjects are others.
     pub fn show(
         &mut self,
         document: &Document,
-        subject: Option<&Record>,
+        subjects: &[Arc<Record>],
         concepts: &[Arc<Record>],
         changed: bool,
     ) {
@@ -59,11 +61,18 @@ impl Connections {
         let every = relations(Fields::new());
         let kinds: BTreeSet<_> = every.iter().map(|each| kind(document, each)).collect();
         self.kinds = kinds.into_iter().filter(|kind| !kind.is_empty()).collect();
-        self.kind = subject
-            .map(|record| kind(document, record))
-            .unwrap_or_default();
+        let first = subjects.first();
+        let same = |record: &Arc<Record>| {
+            let kind = first.and_then(|first| first.reference("type"));
+            *record.type_name == *"relation" && record.reference("type") == kind
+        };
+        let first = first.filter(|_| subjects.iter().all(same));
+        self.kind = first.map(|relation| kind(document, relation));
         self.all.clear();
-        let concept = subject.filter(|record| *record.type_name == *"concept");
+        let concept = match subjects {
+            [subject] if *subject.type_name == *"concept" => Some(subject),
+            _ => None,
+        };
         for (end, far) in [("source", "target"), ("target", "source")] {
             let Some(concept) = concept else { break };
             for relation in relations([(end.into(), Value::Ref(concept.id.clone()))].into()) {
@@ -87,7 +96,8 @@ impl Connections {
 /// in one undo step.
 pub fn connect(nesso: &mut Nesso, to: Result<&str, &str>, tx: &mut Tx) {
     let details = &nesso.details;
-    let (source, project) = (details.selected.clone(), nesso.explorer.open.clone());
+    let source = details.concept().map(|concept| concept.id.clone());
+    let project = nesso.explorer.open.clone();
     let is_other = |concept: &Record| to == Err(&*concept.id);
     let here = details.concepts.iter().any(|concept| is_other(concept));
     // Another without a type would be refused.
@@ -107,7 +117,7 @@ pub fn connect(nesso: &mut Nesso, to: Result<&str, &str>, tx: &mut Tx) {
                 let joins = json!({ "project": project, "concept": target });
                 commands.run("project.add-concept", joins)?;
             }
-            let ends = json!({ "source": source, "target": target });
+            let ends = json!({ "source": source.as_deref(), "target": target });
             same.map_or_else(|| commands.run("relation.create", ends), Ok)
         })
     });
@@ -168,22 +178,16 @@ fn connection_row(theme: &'static Theme, connection: &Connection) -> El {
     .build(theme)
 }
 
-/// What the panel says of the selected relation, before its projects.
-pub fn relation(
-    nesso: &Nesso,
-    theme: &'static Theme,
-    relation: &Record,
-    overlays: &mut Vec<El>,
-) -> [El; 2] {
+/// The type of the selected relations, if they have the same, and what they connect.
+pub fn relations(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -> Vec<El> {
     let connections = &nesso.details.connections;
-    let change = |nesso: &mut Nesso, mut fields: Json| {
-        fields["id"] = json!(nesso.details.selected);
-        nesso.run("relation.update", fields);
+    let Some(value) = &connections.kind else {
+        return Vec::new();
     };
     let kind = Choice {
         key: TYPE,
         label: "Type",
-        value: &connections.kind,
+        value,
         names: &connections.kinds,
         create: |name| format!("Create “{name}”"),
         clear: "Clear type",
@@ -193,44 +197,64 @@ pub fn relation(
         &connections.choice,
         |nesso: &mut Nesso| &mut nesso.details.connections.choice,
         kind,
-        move |nesso: &mut Nesso, name, tx| {
-            change(nesso, json!({ "type": name }));
+        |nesso: &mut Nesso, name, tx| {
+            update(nesso, |_| json!({ "type": name }));
             // The field would keep the keys of undo for itself.
             tx.blur();
         },
         overlays,
     );
-    let ends = ["source", "target"].map(|end| relation.reference(end).map(|id| id.to_string()));
-    let rows = ["From", "To"]
-        .into_iter()
-        .zip(&ends)
-        .filter_map(|(end, id)| {
-            let mut concepts = nesso.details.concepts.iter();
-            let concept = name(concepts.find(|concept| Some(&*concept.id) == id.as_deref())?);
-            let (shown, id) = (concept.to_owned(), id.clone());
-            let end_name = text(end)
-                .font(theme.ty.ui)
-                .color(theme.c.text_muted)
-                .w(34.0);
-            let row = ListRow::new(format!("{end} {concept}"))
-                .control_size(ControlSize::Small)
-                .leading(end_name)
-                .title_with(move |_, ink| text(shown).font(theme.ty.ui_medium).color(ink).wrap())
-                .on_press(move |nesso: &mut Nesso| {
-                    select(nesso, id.clone());
-                });
-            Some(row.build(theme).key(end).px(10.0))
+    let invert = |nesso: &mut Nesso| {
+        update(nesso, |relation| {
+            let [source, target] = ends(relation);
+            json!({ "source": target, "target": source })
         });
-    let rows = col().role("list").label("Concepts").children(rows);
-    let [source, target] = ends.clone();
-    let invert = icon_button(&icons::ARROW_UP_DOWN, "Invert").on_press(move |nesso: &mut Nesso| {
-        change(nesso, json!({ "source": target, "target": source }));
+    };
+    let mut selected = nesso.details.selected_relations();
+    let (Some(relation), None) = (selected.next(), selected.next()) else {
+        let button = Button::new("Invert").variant(ButtonVariant::Outline);
+        return vec![kind, button.on_press(invert).build(theme)];
+    };
+    let rows = ["From", "To"].into_iter().zip(ends(relation));
+    let rows = rows.filter_map(|(end, id)| {
+        let mut concepts = nesso.details.concepts.iter();
+        let concept = name(concepts.find(|concept| Some(&*concept.id) == id)?);
+        let (shown, id) = (concept.to_owned(), id.map(str::to_owned));
+        let end_name = text(end)
+            .font(theme.ty.ui)
+            .color(theme.c.text_muted)
+            .w(34.0);
+        let row = ListRow::new(format!("{end} {concept}"))
+            .control_size(ControlSize::Small)
+            .leading(end_name)
+            .title_with(move |_, ink| text(shown).font(theme.ty.ui_medium).color(ink).wrap())
+            .on_press(move |nesso: &mut Nesso| {
+                select(nesso, id.clone());
+            });
+        Some(row.build(theme).key(end).px(10.0))
     });
+    let rows = col().role("list").label("Concepts").children(rows);
+    let invert = icon_button(&icons::ARROW_UP_DOWN, "Invert").on_press(invert);
     let concepts = row()
         .w_full()
         .gap(4.0)
         .center_y()
         .child(rows.grow(1.0).shrink().min_w(0.0))
         .child(invert.build(theme));
-    [kind, field(theme, "Concepts", concepts)]
+    vec![kind, field(theme, "Concepts", concepts)]
+}
+
+/// Changes each of the selected relations.
+fn update(nesso: &mut Nesso, fields: impl Fn(&Record) -> Json) {
+    let relations = nesso.details.selected_relations();
+    let commands = relations.map(|relation| {
+        let mut fields = fields(relation);
+        fields["id"] = json!(*relation.id);
+        ("relation.update", fields)
+    });
+    run_each(nesso, commands.collect());
+}
+
+fn ends(relation: &Record) -> [Option<&str>; 2] {
+    ["source", "target"].map(|end| relation.reference(end).map(|id| &**id))
 }

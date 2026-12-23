@@ -1,5 +1,6 @@
 //! Rectangles, curves, and texts on a plane without edges, which the person moves and zooms. The
-//! wheel and two fingers zoom around the pointer; dragging the empty space moves the plane.
+//! wheel and two fingers zoom around the pointer; dragging the empty space moves the plane, or draws
+//! a rectangle with Shift.
 
 use super::icon_button::icon_button;
 use crate::{Theme, icons};
@@ -74,6 +75,10 @@ pub enum Action {
     Click {
         double: bool,
     },
+    /// A click with Shift, Cmd, or Ctrl.
+    Toggle,
+    /// The ids of the rectangles that are whole inside the one drawn with Shift.
+    Enclose(Vec<String>),
     /// Only of what can be dragged.
     Drag {
         /// From where it started.
@@ -109,6 +114,8 @@ pub struct Camera {
     /// What to show as soon as the size is known.
     fitting: Cell<Option<[f32; 4]>>,
     revealed: Cell<Option<[f32; 4]>>,
+    /// The rectangle being drawn, in points of the element.
+    drawn: Live<[f32; 4]>,
     gesture: RefCell<Gesture>,
     /// What the last click was on.
     clicked: RefCell<Option<String>>,
@@ -123,6 +130,7 @@ enum Gesture {
     Pressed(Option<Target>),
     /// With the offset it started from.
     Pan([f32; 2]),
+    Enclose,
     Drag(String),
 }
 
@@ -154,6 +162,8 @@ const REACH: f32 = 9.0;
 /// Between the dots of the background, which are drawn at `SHARP` pixels per point.
 const GAP: u32 = 20;
 const SHARP: u32 = 4;
+/// Where the rectangle isn't seen.
+const NOWHERE: [f32; 4] = [-10.0, -10.0, 0.0, 0.0];
 /// How far the background reaches.
 const FAR: f32 = 20_000.0;
 
@@ -172,6 +182,7 @@ impl Default for Camera {
             fitted: RefCell::default(),
             fitting: Cell::default(),
             revealed: Cell::default(),
+            drawn: Live::new(NOWHERE),
             gesture: RefCell::default(),
             clicked: RefCell::default(),
             hovered: RefCell::default(),
@@ -268,16 +279,19 @@ impl Camera {
     fn drag(
         &self,
         drag: &Drag,
+        boxes: &[([f32; 4], Target)],
         hit: impl Fn([f32; 2], f32) -> Option<Target>,
     ) -> Option<SceneEvent> {
         let (scale, by) = (self.scale.get(), [drag.dx, drag.dy]);
         let at = PLANE.screen_to_world(scale, self.offset.get(), [drag.x, drag.y]);
+        let mods = drag.press_mods();
         let mut gesture = self.gesture.borrow_mut();
         match &*gesture {
             _ if drag.phase == Phase::Down => *gesture = Gesture::Pressed(hit(at, REACH / scale)),
             Gesture::Pressed(target) if by[0].hypot(by[1]) > STILL => {
                 *gesture = match target {
                     Some(target) if target.drag => Gesture::Drag(target.id.clone()),
+                    _ if mods.shift => Gesture::Enclose,
                     _ => Gesture::Pan(self.offset.get()),
                 }
             }
@@ -295,7 +309,27 @@ impl Camera {
                 // The first click can change what is under the pointer.
                 let same = self.clicked.replace(id.clone()) == id;
                 let double = same && drag.clicks == 2;
-                (id, Action::Click { double })
+                if mods.shift || mods.cmd || mods.ctrl {
+                    (id, Action::Toggle)
+                } else {
+                    (id, Action::Click { double })
+                }
+            }
+            Gesture::Enclose if up => {
+                self.drawn.set(NOWHERE);
+                if drag.cancelled() {
+                    return None;
+                }
+                let from = [0, 1].map(|i| at[i] - by[i] / scale);
+                let area = around([at[0], at[1], 0.0, 0.0], [from[0], from[1], 0.0, 0.0]);
+                let inside = boxes.iter().filter(|(rect, _)| around(area, *rect) == area);
+                let ids = inside.map(|(_, target)| target.id.clone());
+                (None, Action::Enclose(ids.collect()))
+            }
+            Gesture::Enclose => {
+                let from = [drag.x - by[0], drag.y - by[1], 0.0, 0.0];
+                self.drawn.set(around(from, [drag.x, drag.y, 0.0, 0.0]));
+                return None;
             }
             Gesture::Drag(id) => {
                 let by = by.map(|by| by / scale);
@@ -427,6 +461,8 @@ pub fn scene<S: 'static>(
     }
     camera.revealed.set(reveal);
 
+    let boxes = Rc::new(boxes);
+    let targets = boxes.clone();
     let hit = Rc::new(move |[x, y]: [f32; 2], reach: f32| {
         let inside = |[left, top, w, h]: [f32; 4]| {
             (left..left + w).contains(&x) && (top..top + h).contains(&y)
@@ -479,12 +515,12 @@ pub fn scene<S: 'static>(
             tx.live_only();
             true
         })
-        .on_drag(
-            move |state: &mut S, drag: &mut Drag, tx| match dragged.drag(drag, &*hit) {
+        .on_drag(move |state: &mut S, drag: &mut Drag, tx| {
+            match dragged.drag(drag, &targets, &*hit) {
                 Some(event) => on_event(state, event, tx),
                 None => tx.live_only(),
-            },
-        )
+            }
+        })
         .child(
             el().absolute(0.0, 0.0)
                 .origin(0.0, 0.0)
@@ -498,6 +534,12 @@ pub fn scene<S: 'static>(
                         .enumerate()
                         .map(|(at, (colors, shape))| shape.key(format!("{at} {colors:?}"))),
                 ),
+        )
+        .child(
+            el().absolute(0.0, 0.0)
+                .live_rect(&camera.drawn)
+                .fill(theme.alpha(theme.c.bg_icon_button_contrast, 0.08))
+                .border(1.0, theme.c.bg_icon_button_contrast),
         )
 }
 

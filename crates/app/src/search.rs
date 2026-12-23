@@ -51,7 +51,7 @@ pub fn add_to_project(nesso: &mut Nesso) {
 
 /// Only for a concept of the open project.
 pub fn connect_to(nesso: &mut Nesso) {
-    if details::on_map(nesso) {
+    if nesso.explorer.open.is_some() && nesso.details.concept().is_some() {
         open_for(nesso, Purpose::Connect);
     }
 }
@@ -96,13 +96,16 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
             ("Search", KEY, groups)
         }
         Purpose::AddToProject => {
-            let others = every.filter(|project| !nesso.details.projects.contains(project));
-            ("Add to project", ADD, vec![projects(others.collect())])
+            let mut others: Vec<_> = every.collect();
+            for (project, _) in &nesso.details.projects {
+                others.retain(|other| other != project);
+            }
+            ("Add to project", ADD, vec![projects(others)])
         }
         Purpose::Connect => {
             let mut here = nesso.details.concepts.clone();
             let ids: BTreeSet<_> = here.iter().map(|concept| concept.id.clone()).collect();
-            here.retain(|concept| Some(&*concept.id) != nesso.details.selected.as_deref());
+            here.retain(|concept| Some(&**concept) != nesso.details.concept());
             let mut others = ordered(document, "concept");
             others.retain(|concept| !ids.contains(&concept.id));
             let nowhere = |_: &Record| String::new();
@@ -190,7 +193,8 @@ fn choose(nesso: &mut Nesso, id: &str, tx: &mut Tx) {
         Purpose::Open if is_project => details::go(nesso, Some(id.into()), None),
         Purpose::Open => open_concept(nesso, id),
         Purpose::AddToProject => {
-            let params = json!({ "project": id, "concept": nesso.details.selected });
+            let concept = nesso.details.concept().map(|concept| &*concept.id);
+            let params = json!({ "project": id, "concept": concept });
             nesso.run("project.add-concept", params);
         }
         Purpose::Connect => connections::connect(nesso, id.strip_prefix(NEW).ok_or(id), tx),

@@ -82,7 +82,9 @@ struct Look {
     document: Arc<Document>,
     caller: Caller,
     /// None while the view is drawn, which can't ask for anything.
-    asked: Option<Vec<Request>>,
+    asked: Option<Asked>,
+    /// Why something it asked for was refused, even if its code caught the error.
+    refused: Option<String>,
     reads: Reads,
 }
 
@@ -127,19 +129,21 @@ impl Reads {
 }
 
 /// What an event of a view asks for. It is done after the event, because the script can't run a
-/// command while it is running.
+/// command while it is running: first the commands, with [`Plugins::run_all`], and then, if they
+/// weren't refused, the selection.
+#[derive(Debug, Default, PartialEq)]
+pub struct Asked {
+    /// Each with its parameters.
+    pub commands: Vec<(String, Json)>,
+    pub select: Option<Select>,
+}
+
 #[derive(Debug, PartialEq)]
-pub enum Request {
-    Run {
-        command: String,
-        params: Json,
-    },
-    /// Selects a record, or the project.
-    Select {
-        id: Option<String>,
-        /// Puts the cursor in its name.
-        rename: bool,
-    },
+pub struct Select {
+    /// Without any, the project.
+    pub ids: Vec<String>,
+    /// Puts the cursor in the name of the record.
+    pub rename: bool,
 }
 
 impl Plugins {
@@ -242,18 +246,29 @@ impl Plugins {
         caller: &Caller,
         storage: &mut Storage,
     ) -> Result<Json, Error> {
-        let command = find(command, self.commands())?;
-        if !matches!(command.action, Action::Plugin) {
-            return storage.run(&command.id, params, caller);
+        let found = find(command, self.commands())?;
+        if !matches!(found.action, Action::Plugin) {
+            return storage.run(command, params, caller);
         }
+        let commands = vec![(command.into(), params)];
+        self.run_all(owner(command), commands, caller, storage)
+    }
+
+    /// The same for one or more commands of this plugin, all as one undo step. Each sees what the
+    /// ones before it did. The answer is that of the last.
+    pub fn run_all(
+        &self,
+        plugin: &str,
+        commands: Vec<(String, Json)>,
+        caller: &Caller,
+        storage: &mut Storage,
+    ) -> Result<Json, Error> {
         if caller.author != Author::Person {
             // The plugin's permissions could be wider than the caller's.
             let message = "Only a person can run the commands of plugins; ask them to do it";
             return Err(Error::new(ErrorCode::Core(Core::PermissionDenied), message));
         }
-        let text = params.to_string();
-        command.read(params, storage.document())?;
-        self.enabled[owner(&command.id)].run(&command.id, text, storage)
+        self.enabled[plugin].run(commands, storage)
     }
 
     pub fn views(&self) -> impl Iterator<Item = &View> {
@@ -266,7 +281,7 @@ impl Plugins {
         &self,
         view: &str,
         project: &str,
-        selected: Option<&str>,
+        selection: &[String],
         dark: bool,
         storage: &Storage,
     ) -> Result<El, String> {
@@ -274,7 +289,6 @@ impl Plugins {
         if let Some(problem) = &*plugin.problem.borrow() {
             return Err(problem.clone());
         }
-        let selection: Vec<_> = selected.into_iter().collect();
         let context = json!({ "project": project, "selection": selection }).to_string();
         let mut seen = plugin.seen.borrow_mut();
         let seen = seen.entry(view.into()).or_default();
@@ -305,16 +319,15 @@ impl Plugins {
             .map_err(|error| plugin.fail(error.message))
     }
 
-    /// Runs an event of a view of this plugin, and returns what it asks for: do it in order, until
-    /// something is refused. An event that fails asks for nothing.
-    pub fn event(&self, plugin: &str, storage: &Storage, run: impl FnOnce()) -> Vec<Request> {
+    /// Runs an event of a view of this plugin, and returns what it asks for: nothing if it fails.
+    pub fn event(&self, plugin: &str, storage: &Storage, run: impl FnOnce()) -> Asked {
         let plugin = &self.enabled[plugin];
         plugin.logged.take();
-        let ((), look) = plugin.look(storage, Some(Vec::new()), run);
+        let ((), look) = plugin.look(storage, Some(Asked::default()), run);
         // Rune only logs the error of an event, so one written by the plugin counts too.
-        if let Some(problem) = plugin.logged.take() {
+        if let Some(problem) = plugin.logged.take().or(look.refused) {
             plugin.fail(problem);
-            return Vec::new();
+            return Asked::default();
         }
         look.asked.unwrap_or_default()
     }
@@ -330,13 +343,14 @@ impl Plugin {
     fn look<T>(
         &self,
         storage: &Storage,
-        asked: Option<Vec<Request>>,
+        asked: Option<Asked>,
         run: impl FnOnce() -> T,
     ) -> (T, Look) {
         self.lent.replace(Lent::Look(Look {
             document: storage.share(),
             caller: self.caller.clone(),
             asked,
+            refused: None,
             reads: Reads::default(),
         }));
         let answer = run();
@@ -354,44 +368,21 @@ impl Plugin {
         problem
     }
 
-    fn run(&self, command: &str, params: String, storage: &mut Storage) -> Result<Json, Error> {
+    /// One undo step, with the name of the first command.
+    fn run(&self, commands: Vec<(String, Json)>, storage: &mut Storage) -> Result<Json, Error> {
         let mut stopped = false;
-        let result = storage.lend(command, &self.caller, |transaction| {
-            self.lent.replace(Lent::Change(transaction));
-            let args = [Data::from(short(command)), Data::from(params)];
-            let answer;
-            (answer, stopped) = query(&self.script, "run", args);
-            let Lent::Change(transaction) = self.lent.take() else {
-                unreachable!("the script's functions leave it there");
-            };
-
-            let failed = transaction.failed.as_ref();
-            let result = match (answer, failed) {
-                (Err(error), Some(failed)) if error.message.contains(&failed.message) => {
-                    Err((failed.code, error.message))
+        let name = commands
+            .first()
+            .map_or("", |(command, _)| command)
+            .to_owned();
+        let result = storage.lend(&name, &self.caller, |mut transaction| {
+            let mut result = Ok(Json::Null);
+            for (command, params) in commands {
+                (transaction, result, stopped) = self.run_one(&command, params, transaction);
+                if result.is_err() {
+                    break;
                 }
-                (_, Some(failed)) => Err((
-                    failed.code,
-                    format!(
-                        "{}. A command changes nothing if one of its apply or run fails, even if \
-                         it catches the error",
-                        failed.message
-                    ),
-                )),
-                (Ok(answer), None) => serde_json::from_str(answer.as_str().unwrap_or("null"))
-                    .map_err(|error| (ErrorCode::PluginFailed, error.to_string())),
-                (Err(error), None) => Err((
-                    ErrorCode::PluginFailed,
-                    match error.kind {
-                        ErrorKind::Timeout => "stopped because it took too long; do less at a time",
-                        ErrorKind::Memory => "stopped because it used too much memory",
-                        _ => &error.message,
-                    }
-                    .into(),
-                )),
-            };
-            let result =
-                result.map_err(|(code, problem)| Error::new(code, format!("{command}: {problem}")));
+            }
             (transaction, result)
         });
         if stopped {
@@ -399,6 +390,55 @@ impl Plugin {
             self.script.reload(self.script.sources()).ok();
         }
         result
+    }
+
+    /// Also says whether the script was stopped.
+    fn run_one(
+        &self,
+        command: &str,
+        params: Json,
+        transaction: Transaction,
+    ) -> (Transaction, Result<Json, Error>, bool) {
+        let text = params.to_string();
+        let found = find(command, self.commands.clone());
+        if let Err(error) = found.and_then(|found| found.read(params, transaction.document())) {
+            return (transaction, Err(error), false);
+        }
+        self.lent.replace(Lent::Change(transaction));
+        let args = [Data::from(short(command)), Data::from(text)];
+        let (answer, stopped) = query(&self.script, "run", args);
+        let Lent::Change(transaction) = self.lent.take() else {
+            unreachable!("the script's functions leave it there");
+        };
+
+        let failed = transaction.failed.as_ref();
+        let result = match (answer, failed) {
+            (Err(error), Some(failed)) if error.message.contains(&failed.message) => {
+                Err((failed.code, error.message))
+            }
+            (_, Some(failed)) => Err((
+                failed.code,
+                format!(
+                    "{}. A command changes nothing if one of its apply or run fails, even if it \
+                     catches the error",
+                    failed.message
+                ),
+            )),
+            (Ok(answer), None) => serde_json::from_str(answer.as_str().unwrap_or("null"))
+                .map_err(|error| (ErrorCode::PluginFailed, error.to_string())),
+            (Err(error), None) => Err((
+                ErrorCode::PluginFailed,
+                match error.kind {
+                    ErrorKind::Timeout => "stopped because it took too long; do less at a time",
+                    ErrorKind::Memory => "stopped because it used too much memory",
+                    _ => &error.message,
+                }
+                .into(),
+            )),
+        };
+        let result =
+            result.map_err(|(code, problem)| Error::new(code, format!("{command}: {problem}")));
+        (transaction, result, stopped)
     }
 }
 
@@ -474,7 +514,13 @@ fn call(
         (Lent::Look(look), "get" | "list") => {
             read(&look.document, &look.caller, name, args()?, &mut look.reads)
         }
-        (Lent::Look(look), _) => look.ask(name, args()?),
+        (Lent::Look(look), _) => {
+            let answer = args().and_then(|args| look.ask(name, args));
+            if let Err(error) = &answer {
+                look.refused = Some(error.message.clone());
+            }
+            answer
+        }
     }
 }
 
@@ -484,31 +530,27 @@ impl Look {
             let message = format!("{name} can't be used while a view is drawn; use it in an event");
             return Err(refuse(&message));
         };
-        asked.push(match name {
+        match name {
             "run" => {
                 let command = first.as_str().unwrap_or_default();
                 if self.caller.author != Author::Plugin(owner(command).into()) {
                     return Err(refuse("A view can run only the commands of its plugin"));
                 }
-                Request::Run {
-                    command: command.into(),
-                    params: if second.is_null() { json!({}) } else { second },
-                }
+                let params = if second.is_null() { json!({}) } else { second };
+                asked.commands.push((command.into(), params));
             }
             "select" => {
-                let ids: Option<Vec<_>> = first
-                    .as_array()
-                    .and_then(|ids| ids.iter().map(Json::as_str).collect());
-                let Some([] | [_]) = ids.as_deref() else {
-                    return Err(refuse("select needs a list with one id, or none"));
-                };
-                Request::Select {
-                    id: ids.and_then(|ids| ids.first().map(|id| (*id).into())),
+                let ids = first.as_array().and_then(|ids| {
+                    let ids = ids.iter().map(|id| id.as_str().map(str::to_owned));
+                    ids.collect::<Option<_>>()
+                });
+                asked.select = Some(Select {
+                    ids: ids.ok_or_else(|| refuse("select needs a list of ids"))?,
                     rename: second["rename"] == true,
-                }
+                });
             }
             _ => return Err(refuse("An event changes records by running a command")),
-        });
+        }
         Ok("null".into())
     }
 }

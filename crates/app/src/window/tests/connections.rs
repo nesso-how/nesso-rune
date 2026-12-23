@@ -96,7 +96,7 @@ fn a_type_with_spaces_around_it_is_not_a_change() {
     undo(&mut window);
     // What was undone is the relation, the last change of the scene.
     assert_eq!(relations(&window).len(), 2);
-    assert_eq!(window.ui.state.details.selected, None);
+    assert!(window.ui.state.details.selected.is_empty());
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn delete_takes_away_the_selected_relation_and_nothing_else() {
     window.press(Key::Delete);
     assert_eq!(relations(&window).len(), 2);
     assert_eq!(window.names("concept").len(), 4);
-    assert_eq!(window.ui.state.details.selected, None);
+    assert!(window.ui.state.details.selected.is_empty());
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn a_relation_stays_selected_only_where_both_its_concepts_are() {
     let spaced = &*nesso.details.concepts[1].id;
     let leaves = json!({ "project": nesso.explorer.open, "concept": spaced });
     window.run("project.remove-concept", leaves);
-    assert_eq!(window.ui.state.details.selected, None);
+    assert!(window.ui.state.details.selected.is_empty());
 }
 
 /// Connects the selected concept to the first result.

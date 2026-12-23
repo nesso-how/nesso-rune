@@ -35,7 +35,7 @@ impl Window {
 
     /// The names of the source, the type, and the target of the selected relation.
     fn relation(&self) -> [&str; 3] {
-        let id = self.ui.state.details.selected.as_ref().unwrap();
+        let id = &self.ui.state.details.selected[0];
         connections::ends(self.document(), self.document().get(id).unwrap())
     }
 
@@ -47,9 +47,7 @@ impl Window {
     }
 
     pub fn selected(&self) -> Option<&str> {
-        let record = self
-            .document()
-            .get(self.ui.state.details.selected.as_ref()?);
+        let record = self.document().get(self.ui.state.details.selected.first()?);
         record.unwrap().text("name")
     }
 }
@@ -321,7 +319,7 @@ fn a_relation_is_bent_in_one_step_and_a_double_click_straightens_it() {
 #[test]
 fn a_bend_survives_inverting_a_relation_but_not_moving_it() {
     let mut window = Window::scene("map");
-    let relation = window.ui.state.details.selected.clone().unwrap();
+    let relation = window.ui.state.details.selected[0].clone();
     let project = window.ui.state.explorer.open.clone().unwrap();
     let record = window.document().get(&relation).unwrap();
     let [source, target] =
