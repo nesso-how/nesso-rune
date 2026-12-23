@@ -2,7 +2,7 @@
 //! and what their events do.
 
 use crate::{details, window::Nesso, window::Phase};
-use nesso_host::{Plugins, Request, Sources};
+use nesso_host::{Caller, Plugins, Sources, storage::Storage};
 use nesso_ui::components::scene::{
     Action, Camera, DragPhase, Layer, SceneEvent, Targets, scene, with_controls,
 };
@@ -76,10 +76,13 @@ fn scene_node(camera: Rc<Camera>) -> HostNode {
         let (click, drag) = (args.press_later("onClick"), args.press_later("onDrag"));
         let on_event = move |nesso: &mut Nesso, event: SceneEvent, tx: &mut Tx| {
             let number = |n: f32| Data::Number(n.into());
-            let id = event.id.map_or(Data::Nil, Data::String);
+            let id = event.id.clone().map_or(Data::Nil, Data::String);
             let [x, y] = event.at.map(number);
             let mut fields = vec![("id", id), ("x", x), ("y", y)];
             let handler = match event.action {
+                // Every scene selects several in the same way.
+                Action::Toggle => return details::toggle(nesso, event.id),
+                Action::Enclose(ids) => return details::select_with_relations(nesso, ids),
                 Action::Click { double } => {
                     fields.push(("double", Data::Bool(double)));
                     &click
@@ -186,19 +189,18 @@ fn on_event(
         return;
     };
     let run = || run(tx.as_deref_mut());
-    for request in nesso.plugins.event(plugin, storage, run) {
-        match request {
-            Request::Run { command, params } => {
-                if nesso.run(&command, params).is_none() {
-                    return;
-                }
-            }
-            Request::Select { id, rename } => {
-                details::select(nesso, id);
-                if let Some(tx) = tx.as_deref_mut().filter(|_| rename) {
-                    tx.focus_when_shown(details::NAME, false);
-                }
-            }
-        }
+    let plugins = nesso.plugins.clone();
+    let asked = plugins.event(plugin, storage, run);
+    let changes = !asked.commands.is_empty();
+    let run = |storage: &mut Storage, person: &Caller| {
+        plugins.run_all(plugin, asked.commands, person, storage)
+    };
+    if changes && nesso.change(run).is_none() {
+        return;
+    }
+    let Some(select) = asked.select else { return };
+    details::select(nesso, select.ids);
+    if let Some(tx) = tx.filter(|_| select.rename) {
+        tx.focus_when_shown(details::NAME, false);
     }
 }

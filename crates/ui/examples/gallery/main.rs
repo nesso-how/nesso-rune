@@ -365,7 +365,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use rune::{Env, Key, KeyEvent, Mods, Runtime, WheelEvent};
+    use rune::{Env, Key, KeyEvent, Mods, PhysicalInput, Runtime, WheelEvent};
 
     use super::*;
 
@@ -424,18 +424,43 @@ mod tests {
             (moved[0] - 10.0).abs() < 0.01 && (moved[1] - 20.0).abs() < 0.01,
             "{moved:?}"
         );
-        assert_eq!(ui.state.plane.selected.as_deref(), Some("Sleep"));
+        assert_eq!(ui.state.plane.selected, ["Sleep"]);
 
         // A click takes what is on top, and the empty space nothing.
         let over = place(&ui, "Under and over");
         drag(&mut ui, over, [0.0, 0.0]);
-        assert_eq!(ui.state.plane.selected.as_deref(), Some("Under and over"));
+        assert_eq!(ui.state.plane.selected, ["Under and over"]);
         let sleep = place(&ui, "Sleep");
         drag(&mut ui, [60.0, 60.0], [-30.0, 5.0]);
         assert_eq!(place(&ui, "Sleep"), [sleep[0] - 30.0, sleep[1] + 5.0]);
-        assert!(ui.state.plane.selected.is_some());
+        assert!(!ui.state.plane.selected.is_empty());
         drag(&mut ui, [60.0, 60.0], [0.0, 0.0]);
-        assert_eq!(ui.state.plane.selected, None);
+        assert!(ui.state.plane.selected.is_empty());
+
+        // With Shift a click adds or takes away, and a drag takes what is whole in a rectangle.
+        let shift = |ui: &mut Runtime<Gallery>, shift| {
+            let mods = Mods {
+                shift,
+                ..Mods::default()
+            };
+            ui.physical_input(PhysicalInput::Modifiers(mods));
+        };
+        shift(&mut ui, true);
+        let [sleep, memory] = [place(&ui, "Sleep"), place(&ui, "Memory")];
+        for expected in [&["Sleep"][..], &["Sleep", "Memory"], &["Memory"]] {
+            let at = if expected.len() == 2 { memory } else { sleep };
+            drag(&mut ui, at, [0.0, 0.0]);
+            assert_eq!(ui.state.plane.selected, expected);
+        }
+        drag(&mut ui, [60.0, 60.0], [0.0, 0.0]);
+        assert_eq!(ui.state.plane.selected, ["Memory"]);
+        let from = [sleep[0] + 100.0, sleep[1] - 40.0];
+        drag(&mut ui, from, [-200.0, 80.0]);
+        assert_eq!(ui.state.plane.selected, ["Sleep"]);
+        assert_eq!(place(&ui, "Sleep"), sleep);
+        drag(&mut ui, from, [-100.0, 80.0]);
+        assert!(ui.state.plane.selected.is_empty());
+        shift(&mut ui, false);
 
         // The wheel keeps still what is under the pointer.
         let ([x, y], other) = (place(&ui, "Sleep"), place(&ui, "Memory"));
@@ -452,9 +477,9 @@ mod tests {
             let [x, y] = [243.0 - 290.0, 30.5 - 112.0].map(|by| by * scale);
             let above = |by| [sleep[0] + x, sleep[1] + y - by];
             drag(&mut ui, above(8.0), [0.0, 0.0]);
-            assert_eq!(ui.state.plane.selected.as_deref(), Some("Arrow"), "{scale}");
+            assert_eq!(ui.state.plane.selected, ["Arrow"], "{scale}");
             drag(&mut ui, above(14.0), [0.0, 0.0]);
-            assert_eq!(ui.state.plane.selected, None, "{scale}");
+            assert!(ui.state.plane.selected.is_empty(), "{scale}");
             drag(&mut ui, above(0.0), [20.0, 10.0]);
             assert_eq!(place(&ui, "Sleep"), [sleep[0] + 20.0, sleep[1] + 10.0]);
             ui.wheel_event(WheelEvent::new(0.0, -90.0).at(sleep[0], sleep[1]));

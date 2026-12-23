@@ -377,6 +377,10 @@ pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, _: &mut Tx) -> bool {
         search::connect_to(nesso);
         return true;
     }
+    if key.is_command('a') {
+        details::select_all(nesso);
+        return true;
+    }
     if key.is_command('z') {
         let command = if key.mods.shift {
             "history.redo"

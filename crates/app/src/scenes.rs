@@ -5,7 +5,7 @@ use crate::import::Phase as ImportPhase;
 use crate::messages::Question;
 use crate::search;
 use crate::window::{Nesso, Phase, Start, load};
-use nesso_core::Fields;
+use nesso_core::{Fields, Value};
 use nesso_host::{Error, ErrorCode, import::read, ordered, storage::Storage};
 use rune::{PointerPress, TextEdit};
 use serde_json::{Value as Json, json};
@@ -60,6 +60,21 @@ pub const SCENES: &[(&str, Scene)] = &[
         map(n);
         n.details.pane.set_width(200.0);
     }),
+    ("map-concepts", |n| several(n, true, false)),
+    ("map-concepts-narrow", |n| {
+        several(n, true, false);
+        n.details.pane.set_width(200.0);
+    }),
+    ("map-relations", |n| several(n, false, true)),
+    ("map-relations-narrow", |n| {
+        several(n, false, true);
+        n.details.pane.set_width(200.0);
+    }),
+    ("map-both", |n| several(n, true, true)),
+    ("delete-several", |n| {
+        several(n, true, false);
+        n.question = Some(Question::DeleteSelected(2));
+    }),
     ("graph", |n| graph(n, 60)),
     ("graph-few", |n| graph(n, 4)),
     ("graph-many", |n| graph(n, 400)),
@@ -72,13 +87,15 @@ pub const SCENES: &[(&str, Scene)] = &[
         graph(n, 60);
         select(n, "Memory 0");
     }),
+    ("graph-concepts", |n| {
+        graph(n, 60);
+        let concepts = n.details.concepts.iter().step_by(12);
+        let concepts: Vec<_> = concepts.map(|it| it.id.to_string()).collect();
+        details::select(n, concepts);
+    }),
     ("delete-concept", |n| {
         concept(n);
-        n.question = Some(Question::DeleteConcept {
-            id: n.details.selected.clone().unwrap_or_default(),
-            name: "Forgetting curve".into(),
-            projects: 2,
-        });
+        n.question = Some(Question::DeleteSelected(1));
     }),
     ("search", |n| {
         sample(n);
@@ -198,7 +215,7 @@ fn connected(nesso: &mut Nesso) -> String {
     let outside = create(nesso, "concept", json!({ "name": "Savings method" }));
     // By name.
     let [curve, spaced, working] = [0, 1, 2].map(|i| nesso.details.concepts[i].id.to_string());
-    let methods = &*nesso.details.projects[1].id;
+    let methods = &*nesso.details.projects[1].0.id;
     let shared = json!({ "project": methods, "concept": spaced });
     nesso.run("project.add-concept", shared);
     connect(nesso, &curve, &working, "");
@@ -247,6 +264,40 @@ fn map(nesso: &mut Nesso) {
         json!({ "project": project, "relation": bent, "bend": -0.25 }),
     );
     details::go(nesso, Some(project), Some(bent));
+}
+
+/// The same map with some concepts selected, two of which are in another project, or the relations
+/// of one type, or both.
+fn several(nesso: &mut Nesso, concepts: bool, relations: bool) {
+    map(nesso);
+    let other = create(
+        nesso,
+        "project",
+        json!({ "name": "Better sleep and memory" }),
+    );
+    let find = |nesso: &Nesso, name| {
+        let mut concepts = nesso.details.concepts.iter();
+        let concept = concepts.find(|concept| concept.text("name") == Some(name));
+        concept.expect("the map has it").id.to_string()
+    };
+    let memory = find(nesso, "Memory");
+    let mut selected = Vec::new();
+    if concepts {
+        selected.extend([memory.clone()]);
+        selected.extend(["Sleep", "Attention", "Exercise"].map(|name| find(nesso, name)));
+    }
+    for concept in [&memory, &find(nesso, "Sleep")] {
+        let shared = json!({ "project": other, "concept": concept });
+        nesso.run("project.add-concept", shared);
+    }
+    if relations {
+        let includes = Fields::from([("source".into(), Value::Ref(memory.into()))]);
+        let document = nesso.document().expect("the sample is open");
+        let includes = document.list("relation", &includes);
+        let includes = includes.expect("the type is declared");
+        selected.extend(includes.iter().map(|relation| relation.id.to_string()));
+    }
+    details::select(nesso, selected);
 }
 
 /// Every concept, with none selected: some have more relations than others, some are in two

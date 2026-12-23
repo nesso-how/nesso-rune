@@ -8,7 +8,7 @@ const CONCEPT: &str = "a0000000-0000-4000-8000-000000000000";
 fn draw(nesso: &Nesso, _: &mut Cx<Nesso>) -> El {
     let view = nesso
         .plugins
-        .view::<Nesso>("tally.test", CONCEPT, None, false, &nesso.storage);
+        .view::<Nesso>("tally.test", CONCEPT, &[], false, &nesso.storage);
     view.unwrap_or_else(rune::text)
 }
 
@@ -55,7 +55,7 @@ impl Window {
             .renders
     }
 
-    fn press(&mut self) -> Vec<Request> {
+    fn press(&mut self) -> Asked {
         self.0.pointer_move(50.0, 50.0);
         self.0.pointer_down(50.0, 50.0);
         self.0.pointer_up(50.0, 50.0);
@@ -140,22 +140,18 @@ fn an_event_reads_at_once_and_asks_for_the_rest() {
         "",
         r#"const [concept] = nesso.list("concept");
         nesso.run("tally.test", { name: concept.fields.name });
-        nesso.select([ctx.project], { rename: true });
-        nesso.select([]);"#,
+        nesso.select([], { rename: true });
+        nesso.select([ctx.project, concept.id]);"#,
     );
-    let select = |id: Option<&str>, rename| Request::Select {
-        id: id.map(Into::into),
-        rename,
-    };
-    let run = Request::Run {
-        command: "tally.test".into(),
-        params: json!({ "name": "Memory" }),
-    };
     let asked = window.press();
-    assert_eq!(
-        asked,
-        [run, select(Some(CONCEPT), true), select(None, false)]
-    );
+    let command = ("tally.test".into(), json!({ "name": "Memory" }));
+    assert_eq!(asked.commands, [command]);
+    // The last one counts.
+    let select = Select {
+        ids: vec![CONCEPT.into(); 2],
+        rename: false,
+    };
+    assert_eq!(asked.select, Some(select));
 }
 
 #[test]
@@ -182,7 +178,7 @@ fn a_view_that_fails_says_why_until_it_is_tried_again() {
         ("while (true) {}", "", "ran longer than"),
         ("", r#"nesso.run("concept.create")"#, "only the commands of"),
         ("", "nesso.apply([])", "by running a command"),
-        ("", "nesso.select([1])", "a list with one id"),
+        ("", "nesso.select([1])", "a list of ids"),
         ("", "null.x", "init.js"),
         ("", "while (true) {}", "ran longer than"),
     ] {
@@ -190,7 +186,7 @@ fn a_view_that_fails_says_why_until_it_is_tried_again() {
         let press = format!("nesso.select([]); {press}");
         let mut window = Window::new(draw, &press);
         assert_eq!(window.problem().is_some(), !draw.is_empty(), "{draw}");
-        assert_eq!(window.press(), []);
+        assert_eq!(window.press(), Asked::default());
         let found = window.problem().unwrap();
         assert!(found.contains(problem), "{draw}{press}: {found}");
 

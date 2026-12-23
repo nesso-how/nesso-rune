@@ -3,6 +3,7 @@
 use crate::{
     connections::{self, Connections},
     explorer::{self, name},
+    import::count,
     messages::Question,
     search,
     window::{Nesso, shortcut},
@@ -17,28 +18,32 @@ use nesso_ui::components::split_view::{PaneState, pane};
 use nesso_ui::components::text_field::{TextInput, field, text_field};
 use nesso_ui::{ScrollBar, Theme, icons};
 use rune::{El, Key, PointerPress, ScrollSpec, TextEdit, Tx, col, icon, text};
-use serde_json::{Map, json};
-use std::{collections::BTreeSet, sync::Arc};
+use serde_json::{Map, Value as Json, json};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 pub const NAME: &str = "details-name";
 pub const MENU: &str = "details-more";
 
 pub struct Details {
     pub pane: PaneState,
-    /// The id of a concept of the open project, or of any if none is open; or of a relation between
-    /// two concepts of the open project. Without one, the panel is about the project.
-    pub selected: Option<String>,
+    /// The ids of concepts of the open project and of relations between two of them, or of any if
+    /// none is open. Without any, the panel is about the project.
+    pub selected: Vec<String>,
     pub menu: Option<PointerPress>,
-    /// What the panel shows, and the fields are about.
-    subject: Option<Arc<Record>>,
+    /// What the panel shows: the records selected, or the project.
+    subjects: Vec<Arc<Record>>,
     name: TextEdit,
     note: Note,
     /// All that is written in a field from entering it to leaving it is one undo step.
     visit: Visit,
     /// Those of the open project, or all without one, by name.
     pub concepts: Vec<Arc<Record>>,
-    /// Those the selected concept is in, or both concepts of the selected relation.
-    pub projects: Vec<Arc<Record>>,
+    /// Those of the selected records, with how many of them each has. A relation is where both its
+    /// concepts are.
+    pub projects: Vec<(Arc<Record>, usize)>,
     pub connections: Connections,
 }
 
@@ -46,9 +51,9 @@ impl Details {
     pub fn new() -> Self {
         Self {
             pane: pane(320.0),
-            selected: None,
+            selected: Vec::new(),
             menu: None,
-            subject: None,
+            subjects: Vec::new(),
             name: TextEdit::default(),
             note: Note::default(),
             visit: Visit::default(),
@@ -63,35 +68,46 @@ impl Details {
             Some(_) => linked(document, "project", open, "concept"),
             None => ordered(document, "concept"),
         };
-        // A relation is where both its concepts are.
-        let ends = |record: &Record| match (record.reference("source"), record.reference("target"))
-        {
-            (Some(source), Some(target)) => vec![source.clone(), target.clone()],
-            _ => vec![record.id.clone()],
-        };
-        let here = |id: &Id| self.concepts.iter().any(|concept| concept.id == *id);
-        let selected = self.selected.as_ref().and_then(|id| document.get(id));
-        let selected = selected.filter(|record| match open {
-            Some(_) => ends(record).iter().all(here),
-            None => *record.type_name == *"concept",
+        let here: BTreeSet<&Id> = self.concepts.iter().map(|concept| &concept.id).collect();
+        let mut seen = BTreeSet::new();
+        self.selected.retain(|id| {
+            let record = document.get(id);
+            let there = record.is_some_and(|record| match &*record.type_name {
+                "concept" => here.contains(&record.id),
+                "relation" => ends(record).all(|id| here.contains(id)),
+                _ => false,
+            });
+            there && seen.insert(id.clone())
         });
-        self.selected = selected.map(|record| record.id.to_string());
-        let ends = selected.map_or(Vec::new(), |record| ends(record));
-        let projects = ends.iter();
-        let mut projects = projects.map(|id| linked(document, "concept", Some(id), "project"));
-        self.projects = projects.next().unwrap_or_default();
-        for others in projects {
-            self.projects.retain(|project| others.contains(project));
+        let selected = self.selected.iter().filter_map(|id| document.get(id));
+        let mut subjects: Vec<_> = selected.cloned().collect();
+        let mut projects = BTreeMap::<Id, usize>::new();
+        // The panel doesn't show those of several relations.
+        let shown = subjects.len() == 1 || subjects.iter().all(|record| is_concept(record));
+        for record in subjects.iter().filter(|_| shown) {
+            let concept = is_concept(record).then_some(&record.id);
+            let places = concept.into_iter().chain(ends(record));
+            let places = places.map(|id| linked_ids(document, "concept", id, "project"));
+            for project in places.reduce(|a, b| &a & &b).unwrap_or_default() {
+                *projects.entry(project).or_default() += 1;
+            }
         }
-        let subject = selected.or_else(|| document.get(open?)).cloned();
-        let id = |record: &Option<Arc<Record>>| record.as_ref().map(|record| record.id.clone());
-        let same = id(&self.subject) == id(&subject);
-        self.subject = subject;
-        let subject = self.subject.as_deref();
+        let every = ordered(document, "project").into_iter();
+        let count = |project: Arc<Record>| Some((project.clone(), *projects.get(&project.id)?));
+        self.projects = every.filter_map(count).collect();
+        if subjects.is_empty() {
+            subjects.extend(open.and_then(|id| document.get(id)).cloned());
+        }
+        let same = {
+            let [before, now] = [&self.subjects, &subjects].map(|all| all.iter().map(|it| &it.id));
+            before.eq(now)
+        };
+        self.subjects = subjects;
         self.connections
-            .show(document, subject, &self.concepts, !same);
+            .show(document, &self.subjects, &self.concepts, !same);
+        let subject = self.subject().cloned();
         for (field, edit) in [("name", &mut self.name), ("note", &mut self.note.edit)] {
-            let text = self.subject.as_ref().and_then(|record| record.text(field));
+            let text = subject.as_ref().and_then(|record| record.text(field));
             let text = text.unwrap_or_default();
             // While it is the same, a field keeps its cursor and its own undo.
             if !same || edit.text != text {
@@ -99,21 +115,64 @@ impl Details {
             }
         }
     }
+
+    /// The only record the panel is about, whose texts are in the fields.
+    fn subject(&self) -> Option<&Arc<Record>> {
+        match &self.subjects[..] {
+            [subject] => Some(subject),
+            _ => None,
+        }
+    }
+
+    /// The selected concept, if there is nothing else.
+    pub fn concept(&self) -> Option<&Record> {
+        self.subject().map(|it| &**it).filter(|it| is_concept(it))
+    }
+
+    fn selected_concepts(&self) -> impl Iterator<Item = &Arc<Record>> {
+        self.subjects.iter().filter(|record| is_concept(record))
+    }
+
+    pub fn selected_relations(&self) -> impl Iterator<Item = &Arc<Record>> {
+        let relations = self.subjects.iter();
+        relations.filter(|record| *record.type_name == *"relation")
+    }
+
+    /// What is selected, like "2 concepts and 1 relation".
+    pub fn count(&self) -> String {
+        let concepts = (self.selected_concepts().count(), "concept");
+        let relations = (self.selected_relations().count(), "relation");
+        let counts = [concepts, relations].into_iter().filter(|(n, _)| *n > 0);
+        let counts: Vec<_> = counts.map(|(n, what)| count(n, what)).collect();
+        counts.join(" and ")
+    }
+}
+
+fn is_concept(record: &Record) -> bool {
+    *record.type_name == *"concept"
+}
+
+/// The concepts of a relation.
+fn ends(record: &Record) -> impl Iterator<Item = &Id> {
+    let ends = ["source", "target"].into_iter();
+    ends.filter_map(|end| record.reference(end))
 }
 
 /// The records at the other end of the memberships of this one.
 pub fn linked(document: &Document, end: &str, id: Option<&str>, other: &str) -> Vec<Arc<Record>> {
     let Some(id) = id else { return Vec::new() };
-    let filter = Fields::from([(end.into(), Value::Ref(id.into()))]);
-    let memberships = document.list("membership", &filter);
-    let memberships = memberships.expect("the core declares memberships with these fields");
-    let ids: BTreeSet<&Id> = memberships
-        .iter()
-        .filter_map(|m| m.reference(other))
-        .collect();
+    let ids = linked_ids(document, end, id, other);
     let mut records = ordered(document, other);
     records.retain(|record| ids.contains(&record.id));
     records
+}
+
+fn linked_ids(document: &Document, end: &str, id: &str, other: &str) -> BTreeSet<Id> {
+    let filter = Fields::from([(end.into(), Value::Ref(id.into()))]);
+    let memberships = document.list("membership", &filter);
+    let memberships = memberships.expect("the core declares memberships with these fields");
+    let others = memberships.iter().filter_map(|m| m.reference(other));
+    others.cloned().collect()
 }
 
 /// Saves the name and the note being written, if they changed. False if they couldn't be saved:
@@ -127,7 +186,7 @@ pub fn finish_edit(nesso: &mut Nesso) -> bool {
 
 fn save(nesso: &mut Nesso) -> bool {
     let details = &nesso.details;
-    let Some(subject) = details.subject.clone() else {
+    let Some(subject) = details.subject().cloned() else {
         return true;
     };
     let mut params = Map::new();
@@ -158,97 +217,153 @@ fn save(nesso: &mut Nesso) -> bool {
     saved.is_some()
 }
 
-/// Opens a project and selects one of its concepts, or none.
-pub fn go(nesso: &mut Nesso, project: Option<String>, concept: Option<String>) {
+/// Opens a project and selects some of its concepts and relations, or none.
+pub fn go(nesso: &mut Nesso, project: Option<String>, selected: impl IntoIterator<Item = String>) {
     if finish_edit(nesso) {
         nesso.explorer.open = project;
-        nesso.details.selected = concept;
+        nesso.details.selected = selected.into_iter().collect();
         nesso.show_details();
     }
 }
 
-/// Selects a concept or a relation of the open project, or nothing.
-pub fn select(nesso: &mut Nesso, record: Option<String>) {
-    go(nesso, nesso.explorer.open.clone(), record);
+/// Selects concepts and relations of the open project, or nothing. Any other id is ignored.
+pub fn select(nesso: &mut Nesso, records: impl IntoIterator<Item = String>) {
+    go(nesso, nesso.explorer.open.clone(), records);
 }
 
-fn relation(nesso: &Nesso) -> Option<&Record> {
-    let subject = nesso.details.subject.as_deref();
-    subject.filter(|record| *record.type_name == *"relation")
+/// Selects it with the others, or no longer.
+pub fn toggle(nesso: &mut Nesso, id: Option<String>) {
+    let mut selected = nesso.details.selected.clone();
+    let before = selected.len();
+    selected.retain(|other| Some(other) != id.as_ref());
+    if selected.len() == before {
+        selected.extend(id);
+    }
+    select(nesso, selected);
 }
 
-/// Whether a concept of the open project is selected.
-pub fn on_map(nesso: &Nesso) -> bool {
-    let concept = nesso.details.selected.is_some() && relation(nesso).is_none();
-    concept && nesso.explorer.open.is_some()
+/// Selects those of these ids that are concepts, and the relations between them.
+pub fn select_with_relations(nesso: &mut Nesso, ids: Vec<String>) {
+    let Some(document) = nesso.document() else {
+        return;
+    };
+    let concepts = &nesso.details.concepts;
+    let ids: BTreeSet<_> = ids.into_iter().collect();
+    let concepts = concepts.iter().filter(|concept| ids.contains(&*concept.id));
+    let relations = document.list("relation", &Fields::new());
+    let relations = relations.expect("the core declares relations");
+    let between = |it: &&Arc<Record>| ends(it).all(|id| ids.contains(&**id));
+    let records = concepts.chain(relations.iter().filter(between));
+    let records: Vec<_> = records.map(|record| record.id.to_string()).collect();
+    select(nesso, records);
+}
+
+pub fn select_all(nesso: &mut Nesso) {
+    let concepts = nesso.details.concepts.iter();
+    let concepts = concepts.map(|concept| concept.id.to_string());
+    select_with_relations(nesso, concepts.collect());
+}
+
+/// Runs these commands as one undo step with the name of the last.
+pub fn run_each(nesso: &mut Nesso, commands: Vec<(&str, Json)>) {
+    let Some((name, _)) = commands.last() else {
+        return;
+    };
+    let name = (*name).to_owned();
+    nesso.change(|storage, person| {
+        storage.transaction(&name, person, |transaction| {
+            for (command, params) in commands {
+                transaction.run(command, params)?;
+            }
+            Ok(Json::Null)
+        })
+    });
+}
+
+/// Deletes the selected relations, and runs this command on the selected concepts.
+fn clear(nesso: &mut Nesso, command: &str, params: impl Fn(&Id) -> Json) {
+    let details = &nesso.details;
+    let relations = details.selected_relations();
+    let relations = relations.map(|it| ("relation.delete", json!({ "id": *it.id })));
+    let concepts = details.selected_concepts();
+    let concepts = concepts.map(|it| (command, params(&it.id)));
+    // First, because deleting a concept deletes its relations.
+    run_each(nesso, relations.chain(concepts).collect());
 }
 
 fn remove(nesso: &mut Nesso, delete_orphans: bool) {
-    let params = json!({
-        "project": nesso.explorer.open,
-        "concept": nesso.details.selected,
-        "delete-orphans": delete_orphans,
-    });
-    nesso.run("project.remove-concept", params);
+    let project = json!(nesso.explorer.open);
+    let params =
+        |id: &Id| json!({ "project": project, "concept": **id, "delete-orphans": delete_orphans });
+    clear(nesso, "project.remove-concept", params);
+}
+
+pub fn delete(nesso: &mut Nesso) {
+    clear(nesso, "concept.delete", |id| json!({ "id": **id }));
+}
+
+/// Asks first if some of the concepts are in several projects.
+fn ask_to_delete(nesso: &mut Nesso) {
+    let Some(document) = nesso.document() else {
+        return;
+    };
+    let projects = |it: &&Arc<Record>| linked_ids(document, "concept", &it.id, "project").len();
+    let concepts = nesso.details.selected_concepts();
+    match concepts.filter(|it| projects(it) > 1).count() {
+        0 => delete(nesso),
+        shared => nesso.question = Some(Question::DeleteSelected(shared)),
+    }
 }
 
 /// A key that no control took.
 pub fn on_key(nesso: &mut Nesso, key: &Key) -> bool {
-    let ours = nesso.details.selected.is_some();
     match key {
-        Key::Escape if ours => select(nesso, None),
-        Key::Delete | Key::Backspace if relation(nesso).is_some() => delete(nesso),
-        Key::Delete | Key::Backspace if on_map(nesso) => remove(nesso, true),
+        _ if nesso.details.selected.is_empty() => return false,
+        Key::Escape => select(nesso, None),
+        // On the graph the key would delete concepts of any project.
+        Key::Delete | Key::Backspace if nesso.explorer.open.is_some() => remove(nesso, true),
         _ => return false,
     }
     true
 }
 
-fn delete(nesso: &mut Nesso) {
-    let details = &nesso.details;
-    let (Some(id), Some(subject)) = (details.selected.clone(), &details.subject) else {
-        return;
-    };
-    if relation(nesso).is_some() {
-        nesso.run("relation.delete", json!({ "id": id }));
-    } else if details.projects.len() > 1 {
-        nesso.question = Some(Question::DeleteConcept {
-            id,
-            name: name(subject).into(),
-            projects: details.projects.len(),
-        });
-    } else {
-        nesso.run("concept.delete", json!({ "id": id }));
-    }
-}
-
 pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<El>) -> Option<El> {
     let details = &nesso.details;
-    let Some(subject) = &details.subject else {
+    if details.subjects.is_empty() {
         return (!nesso.explorer.empty).then(|| hint(theme, end));
-    };
-    let (heading, more) = if details.selected.is_some() {
+    }
+    let has_relations = details.selected_relations().next().is_some();
+    let several = details.subject().is_none();
+    let (heading, more) = if !details.selected.is_empty() {
         let project = crate::explorer::title(nesso);
         let more = menu(nesso, theme, overlays);
         let heading = match nesso.explorer.open {
             Some(_) => back(theme, project, |nesso: &mut Nesso| select(nesso, None)),
+            None if several => title(theme, "Selection"),
+            None if has_relations => title(theme, "Relation"),
             None => title(theme, "Concept"),
         };
         (heading, Some(more))
     } else {
         (title(theme, "Project"), None)
     };
-    let mut sections = match relation(nesso) {
-        Some(relation) => connections::relation(nesso, theme, relation, overlays).into(),
-        None => texts(details, theme),
-    };
+    let mut sections = Vec::new();
+    if several && has_relations {
+        let count = text(details.count()).font(theme.ty.ui);
+        sections.push(count.color(theme.c.text_muted).wrap());
+    } else if several {
+        sections.push(names(details, theme));
+    } else if !has_relations {
+        sections = texts(details, theme);
+    }
+    sections.extend(connections::relations(nesso, theme, overlays));
     sections.extend(connections::view(nesso, theme));
-    if details.selected.is_some() {
-        sections.push(projects(nesso, theme));
+    if !(details.selected.is_empty() || several && has_relations) {
+        sections.push(projects(nesso, theme).key("projects"));
     }
     let content = col()
         // Another record starts from the top, with fields of its own.
-        .key(&*subject.id)
+        .key(details.subject().map_or("several", |record| &record.id))
         .w_full()
         .grow(1.0)
         .min_h(0.0)
@@ -308,7 +423,7 @@ fn texts(details: &Details, theme: &'static Theme) -> Vec<El> {
         })
         .on_focus_change(visit);
     let note = TextArea::new(&details.note.edit)
-        .placeholder(match details.selected {
+        .placeholder(match details.concept() {
             Some(_) => "Write it in your own words",
             None => "What are you studying, and why?",
         })
@@ -333,11 +448,33 @@ fn texts(details: &Details, theme: &'static Theme) -> Vec<El> {
     ]
 }
 
-fn projects(nesso: &Nesso, theme: &'static Theme) -> El {
-    let rows = nesso.details.projects.iter().map(|project| {
-        let id = project.id.to_string();
-        ListRow::new(name(project))
+/// Of the selected concepts, when there are several, in their usual order.
+fn names(details: &Details, theme: &'static Theme) -> El {
+    let ids: BTreeSet<_> = details.selected.iter().map(String::as_str).collect();
+    let concepts = details.concepts.iter();
+    let rows = concepts.filter(|it| ids.contains(&*it.id)).map(|concept| {
+        let id = concept.id.to_string();
+        ListRow::new(name(concept))
             .key(&*id)
+            .on_press(move |nesso: &mut Nesso| select(nesso, Some(id.clone())))
+            .build(theme)
+    });
+    list(theme, &details.count(), rows)
+}
+
+fn projects(nesso: &Nesso, theme: &'static Theme) -> El {
+    let selected = nesso.details.selected.len();
+    let rows = nesso.details.projects.iter().map(|(project, count)| {
+        let id = project.id.to_string();
+        let mut row = ListRow::new(name(project));
+        if selected > 1 {
+            let (shown, count) = (name(project).to_owned(), format!("{count} of {selected}"));
+            let detail = text(count.clone()).font(theme.ty.small);
+            row = ListRow::new(format!("{shown}, {count}"))
+                .title_with(move |font, ink| text(shown).font(font).color(ink).truncate())
+                .trailing_accessory(detail.color(theme.c.text_muted));
+        }
+        row.key(&*id)
             .selected(nesso.explorer.open.as_ref() == Some(&id))
             .on_press(move |nesso: &mut Nesso| {
                 go(nesso, Some(id.clone()), nesso.details.selected.clone());
@@ -348,7 +485,7 @@ fn projects(nesso: &Nesso, theme: &'static Theme) -> El {
         .key(search::ADD)
         .leading(icon(&icons::PLUS, 16.0).color(theme.c.icon_muted))
         .on_press(search::add_to_project);
-    let add = relation(nesso).is_none().then(|| add.build(theme));
+    let add = nesso.details.concept().map(|_| add.build(theme));
     list(theme, "Projects", rows.chain(add))
 }
 
@@ -369,18 +506,20 @@ fn menu(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
     };
     let leave = |nesso: &mut Nesso| remove(nesso, false);
     let mut menu = context_menu("details-menu", nesso.details.menu, MENU);
-    let last = if relation(nesso).is_some() {
-        "Delete relation"
-    } else {
-        "Delete concept"
+    let details = &nesso.details;
+    let last = match details.subject() {
+        Some(record) => format!("Delete {}", record.type_name),
+        None => format!("Delete {}", details.count()),
     };
-    if on_map(nesso) {
-        let connect = item(&icons::ARROW_RIGHT, "Connect to…", search::connect_to);
+    if nesso.explorer.open.is_some() && details.selected_relations().next().is_none() {
+        if details.concept().is_some() {
+            let connect = item(&icons::ARROW_RIGHT, "Connect to…", search::connect_to);
+            menu = menu.item(connect.shortcut(shortcut('L')));
+        }
         let leave = item(&icons::FOLDER_MINUS, "Remove from project", leave);
-        let connect = connect.shortcut(shortcut('L'));
-        menu = menu.item(connect).item(leave).separator();
+        menu = menu.item(leave).separator();
     }
-    menu.item(item(&icons::TRASH, last, delete))
+    menu.item(item(&icons::TRASH, &last, ask_to_delete))
         .on_close(|nesso: &mut Nesso| nesso.details.menu = None)
         .build_overlay(theme, overlays);
     menu_button(theme, |nesso: &mut Nesso, at| nesso.details.menu = Some(at)).key(MENU)

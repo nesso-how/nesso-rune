@@ -68,6 +68,18 @@ fn a_click_selects_a_concept_and_a_double_click_opens_its_project() {
 }
 
 #[test]
+fn a_relation_is_selected_by_its_line() {
+    let mut window = Window::graph();
+    let (from, to) = (window.bubble("Memory 0"), window.bubble("Sleep 1"));
+    window.click_at(((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0));
+    assert_eq!(window.ui.state.details.count(), "1 relation");
+    assert!(window.shows("is part of", &["label"]));
+    // The key does nothing here.
+    window.press(Key::Delete);
+    assert_eq!(window.ui.state.details.count(), "1 relation");
+}
+
+#[test]
 fn f_shows_every_concept() {
     let mut window = Window::graph();
     window.press(Key::Text("f".into()));

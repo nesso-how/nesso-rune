@@ -48,7 +48,7 @@ pub fn view(nesso: &Nesso, dark: bool) -> Option<El> {
         return None;
     };
     let view = nesso.plugins.views().next()?;
-    let selected = nesso.details.selected.as_deref();
+    let selected = &nesso.details.selected;
     let drawn = nesso
         .plugins
         .view::<Nesso>(&view.id, project, selected, dark, storage);

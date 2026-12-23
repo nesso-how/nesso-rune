@@ -1,6 +1,10 @@
 //! What the window says and asks.
 
-use crate::window::{Event, Nesso, NotOpen, Phase, Start};
+use crate::{
+    details,
+    explorer::name,
+    window::{Event, Nesso, NotOpen, Phase, Start},
+};
 use nesso_host::{Error, storage::Recovery};
 use nesso_ui::Theme;
 use nesso_ui::components::button::{Button, ButtonVariant};
@@ -26,12 +30,8 @@ pub enum Question {
         id: String,
         name: String,
     },
-    /// Only for a concept in several projects.
-    DeleteConcept {
-        id: String,
-        name: String,
-        projects: usize,
-    },
+    /// Only if some of the selected concepts, this many, are in several projects.
+    DeleteSelected(usize),
     /// Closing failed, for this reason.
     Unsaved(String),
     /// There is a backup to restore, made at this time.
@@ -76,13 +76,27 @@ pub fn question(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
             format!("Delete the group “{name}”?"),
             "Its projects stay, without a group. You can undo this.".into(),
         ),
-        Question::DeleteConcept { name, projects, .. } => (
-            format!("Delete “{name}”?"),
-            format!(
-                "It is in {projects} projects, and is deleted from all of them, with its \
-                 relations. You can undo this."
+        Question::DeleteSelected(shared) => match nesso.details.concept() {
+            Some(concept) => (
+                format!("Delete “{}”?", name(concept)),
+                format!(
+                    "It is in {} projects, and is deleted from all of them, with its relations. \
+                     You can undo this.",
+                    nesso.details.projects.len()
+                ),
             ),
-        ),
+            None => (
+                format!("Delete {}?", nesso.details.count()),
+                format!(
+                    "{} in several projects. Concepts are deleted from all their projects, with \
+                     their relations. You can undo this.",
+                    match shared {
+                        1 => "One of the concepts is".into(),
+                        n => format!("{n} of the concepts are"),
+                    }
+                ),
+            ),
+        },
         Question::Unsaved(reason) => {
             (no, yes) = ("Keep open", "Close without saving");
             (
@@ -115,7 +129,7 @@ pub fn question(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
     confirmation("question", &title, &text, keep_them, buttons)
         .open(true)
         .focus_return(match question {
-            Question::DeleteConcept { .. } => crate::details::MENU,
+            Question::DeleteSelected(_) => details::MENU,
             Question::StartFromEmpty(_) => START,
             _ => crate::explorer::KEY,
         })
@@ -134,9 +148,7 @@ fn confirm(nesso: &mut Nesso, tx: &mut Tx) {
         Some(Question::DeleteGroup { id, .. }) => {
             nesso.run("group.delete", json!({ "id": id }));
         }
-        Some(Question::DeleteConcept { id, .. }) => {
-            nesso.run("concept.delete", json!({ "id": id }));
-        }
+        Some(Question::DeleteSelected(_)) => details::delete(nesso),
         Some(Question::Unsaved(_)) => tx.quit(),
         Some(Question::StartFromEmpty(_)) => nesso.handle(Event::Replace(Start::Empty), tx),
         None => {}

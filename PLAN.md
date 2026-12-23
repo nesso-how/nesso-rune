@@ -35,10 +35,9 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 **Order**, for what is left:
 
 1. The rest of the map, a PR for each:
-   1. Selecting, moving, and deleting several concepts and relations together.
-   2. Clicking the shared segment of an arrow, and moving its shared end.
-   3. Colors and styles, with the section of a plugin in the right panel, also when importing.
-   4. Boxes around nearby concepts, with their button.
+   1. Clicking the shared segment of an arrow, and moving its shared end.
+   2. Colors and styles, with the section of a plugin in the right panel, also when importing.
+   3. Boxes around nearby concepts, with their button.
 2. Copy, cut, and paste.
 3. Filters and outlines on the graph.
 4. Trying by hand what is listed below, then an installed app and the trial week.
@@ -49,6 +48,8 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 - The dot at the end of a relation passes under the concepts while it is dragged.
 - The zoom at the bottom right follows two fingers on the map and on the graph, without a delay.
 - The window can't be made narrower than 780 points, or lower than 480.
+- On the map and on the graph, a click with Cmd, Ctrl, or Shift adds to the selection, and dragging with Shift draws a rectangle that follows the pointer. Ctrl+click must not open a menu instead.
+- Dragging one of several selected concepts moves them together, and Cmd+Z brings them all back.
 
 **Done when** the maintainer has used it for a week on real projects. If the old Nesso is still the one they go back to, we find out why before going on.
 
@@ -136,7 +137,6 @@ module.exports = {
 Agents and sync will write operations in the same shape as `apply`.
 
 - There is no `watch`.
-- All the commands that one event of a view runs will be one undo step, and all pass or none does. Today each is its own, so undoing a move of five concepts would take five steps. It comes with selecting several, and needs no lists in the parameters of a command.
 - View state, such as the current card of a review, stays in the plugin. For an animation the plugin uses a timer, which also causes a redraw.
 - Layout uses `@rune/ui` as it is; controls such as buttons come from Nesso's components (see "Components").
 - The rows of a `ui.virtualList` can't read the document yet. The first plugin with a long list adds it, with the `around_read` of `rune-psychoscript`.
@@ -169,16 +169,16 @@ Still to add to the one in `ARCHITECTURE.md`; until they work, declaring them is
 
 Drawing, selecting, connecting, and bending them is in `ARCHITECTURE.md`; still to build:
 
-- **A click on a shared segment** selects all its relations, once several can be selected.
-- **The shared end of an arrow** can be dragged to another concept, which moves it for all its relations, once several can be selected.
-- **Boxes around nearby concepts,** as today and once several can be selected: concepts at most 28 points apart, related to the same one by the same type in the same direction, get a box around them, with one arrow for all. There is none if it would cover another concept, and a bent relation stays out. A click on the box selects its concepts. It is worked out from positions and relations, so nothing is saved.
+- **A click on a shared segment** selects all its relations.
+- **The shared end of an arrow** can be dragged to another concept, which moves it for all its relations.
+- **Boxes around nearby concepts,** as today: concepts at most 28 points apart, related to the same one by the same type in the same direction, get a box around them, with one arrow for all. There is none if it would cover another concept, and a bent relation stays out. A click on the box selects its concepts. It is worked out from positions and relations, so nothing is saved.
 - Dragging stays under 16.7 ms a frame in a release build with 200 concepts and their relations.
 
 **Controls of the map**
 
 - **On the map,** next to the button that shows everything: one that shows or hides the boxes, also with G.
 - **In the header,** a plugin has only the tab of its view, so it doesn't compete for room with the buttons there.
-- **Copy, cut, and paste,** once several concepts can be selected. Pasting in another project adds the same concepts there, without a copy of them, because concepts are shared; cutting takes them out of the project they were in. They keep their places relative to each other.
+- **Copy, cut, and paste.** Pasting in another project adds the same concepts there, without a copy of them, because concepts are shared; cutting takes them out of the project they were in. They keep their places relative to each other.
 - No lock for the map, which the current Nesso has.
 - **On the graph,** as today: filters by project and by group, and colored outlines around their concepts. After the rest of the map.
 
@@ -222,15 +222,12 @@ The right panel can shrink to 200 px, as today, and every section has to fit. So
 
 **Selection**
 
-Today it is one concept or one relation; still to build:
+Selecting concepts and relations, also several, is in `ARCHITECTURE.md`; still to build:
 
 - **What:** also the records a plugin makes selectable, such as an excerpt or a source. Not groups, nor internal records such as nodes and answers.
 - **How:** also a command.
 - **Switching view** keeps it.
-- **Several records at once:** the panel shows the count and only the sections that declare they handle more than one, such as color.
-  - Concepts: their names, where clicking one selects only that one, and their projects, with how many of them each contains. Opening one of those projects keeps selected the concepts it contains. Color and style apply to all of them.
-  - Relations of the same type: renamed and inverted together.
-  - Concepts and relations together: only the counts and the "…" menu to delete them.
+- **Several records at once:** the panel also shows the sections that declare they handle more than one, such as color and style, which apply to all the selected concepts.
 - Selecting doesn't move the view: "show on map" is a separate command.
 - Text highlighted with the cursor is not a selection: the excerpt is, once created.
 

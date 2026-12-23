@@ -45,7 +45,7 @@ struct Nesso {
     plugins: Plugins,
     folder: Folder,
     /// What the last event of a view asked for.
-    asked: Vec<Request>,
+    asked: Asked,
 }
 
 fn plugins() -> Plugins {
@@ -67,7 +67,7 @@ impl Nesso {
             storage: folder.open().unwrap(),
             plugins: plugins(),
             folder,
-            asked: Vec::new(),
+            asked: Asked::default(),
         };
         let params = json!({ "id": *id('a'), "name": "Memory" });
         nesso
@@ -339,6 +339,63 @@ fn a_command_that_fails_changes_nothing() {
 }
 
 #[test]
+fn several_commands_are_one_step_and_all_pass_or_none() {
+    let mut nesso = Nesso::new();
+    let params = json!({
+        "concept": { "ref": "concept" },
+        "by": { "type": "number", "optional": true },
+        "wrong": { "type": "text", "optional": true }
+    });
+    let commands = json!({ "test": { "label": "Test", "params": params } });
+    nesso.enable(
+        commands,
+        r#"if (p.wrong === "throws") throw new Error("Stopped");
+        if (p.wrong === "never ends") while (true) {}
+        if (p.wrong === "forbidden") nesso.run("concept.delete", { id: p.concept });
+        return count(p).fields.times;"#,
+    );
+    let concept = &*id('a');
+    let count = |by: i32| json!({ "concept": concept, "by": by });
+    let run = |nesso: &mut Nesso, all: &[Json]| {
+        let all = all.iter().map(|it| ("tally.test".into(), it.clone()));
+        let (all, storage) = (all.collect(), &mut nesso.storage);
+        nesso.plugins.run_all("tally", all, &person(), storage)
+    };
+    let before = nesso.records();
+    for (wrong, code) in [
+        (json!({}), "invalid-parameter"),
+        (
+            json!({ "concept": concept, "wrong": "throws" }),
+            "plugin-failed",
+        ),
+        (
+            json!({ "concept": concept, "wrong": "never ends" }),
+            "plugin-failed",
+        ),
+        (
+            json!({ "concept": concept, "wrong": "forbidden" }),
+            "permission-denied",
+        ),
+    ] {
+        let error = run(&mut nesso, &[count(1), wrong, count(2)]).unwrap_err();
+        assert_eq!(error.code.as_str(), code, "{error}");
+        assert_eq!(nesso.records(), before);
+        let step = nesso.storage.document().next_undo().unwrap();
+        assert_eq!(&*step.command, "concept.create");
+    }
+
+    // Each sees what the one before it did.
+    let counted = run(&mut nesso, &[count(1), count(2), count(4)]);
+    assert_eq!(counted, Ok(json!(7)));
+    let after = nesso.records();
+    let step = json!({ "command": "tally.test", "author": { "plugin": "tally" } });
+    assert_eq!(nesso.run("history.undo", json!({})), Ok(step));
+    assert_eq!(nesso.records(), before);
+    nesso.run("history.redo", json!({})).unwrap();
+    assert_eq!(nesso.records(), after);
+}
+
+#[test]
 fn a_plugin_has_only_its_permissions() {
     for code in [
         r#"nesso.apply([{ update: "a0000000-0000-4000-8000-000000000000", fields: { name: "" } }])"#,
@@ -545,7 +602,7 @@ fn records_outlive_their_plugin() {
         storage: folder.open().unwrap(),
         plugins: plugins(),
         folder,
-        asked: Vec::new(),
+        asked: Asked::default(),
     };
     assert_eq!(nesso.records(), before);
 
