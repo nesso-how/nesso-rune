@@ -5,6 +5,7 @@ use crate::{
     details::{self, Details},
     explorer::{self, Explorer},
     messages::{self, Question},
+    search::{self, Search},
 };
 use nesso_core::{Author, Permissions};
 use nesso_host::{
@@ -26,6 +27,7 @@ pub struct Nesso {
     pub sidebar: PaneState,
     pub details: Details,
     pub question: Option<Question>,
+    pub search: Search,
     pub problems: Problems,
     /// Why the last change wasn't made.
     pub refused: Option<String>,
@@ -86,6 +88,7 @@ impl Nesso {
             sidebar: pane(260.0),
             details: Details::new(),
             question: None,
+            search: Search::default(),
             problems: Problems::default(),
             refused: None,
         }
@@ -223,8 +226,12 @@ fn now() -> i64 {
 
 pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, _: &mut Tx) -> bool {
     // A dialog keeps the keys for itself.
-    if nesso.question.is_some() {
+    if nesso.question.is_some() || nesso.search.list.is_open() {
         return false;
+    }
+    if key.is_command('k') && matches!(nesso.phase, Phase::Open(_)) {
+        search::open(nesso);
+        return true;
     }
     let ours = key.is_command('z');
     if ours {
@@ -264,15 +271,20 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
         }
         Phase::Open(_) | Phase::Closing => {
             messages::question(nesso, theme, &mut overlays);
+            search::view(nesso, theme, &mut overlays);
             let side = explorer::view(nesso, theme, system.leading, &mut overlays);
             let panel = details::view(nesso, theme, system.trailing, &mut overlays);
-            let (end, action, content) = if panel.is_some() {
+            let (action, content) = if nesso.explorer.open.is_some() {
                 let list = concepts::view(nesso, theme);
-                (0.0, Some(concepts::action(theme)), Some(list))
+                (Some(concepts::action(theme)), Some(list))
             } else {
                 let empty = nesso.explorer.empty;
-                let first = empty.then(|| explorer::first_launch(theme));
-                (system.trailing, None, first)
+                (None, empty.then(|| explorer::first_launch(theme)))
+            };
+            let end = if panel.is_some() {
+                0.0
+            } else {
+                system.trailing
             };
             let center = main((0.0, end), explorer::title(nesso), action, content);
             let mut split = split_view(center)

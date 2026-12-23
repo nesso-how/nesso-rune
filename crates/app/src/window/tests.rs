@@ -10,6 +10,7 @@ use std::{
 };
 
 mod connections;
+mod search;
 
 struct Window {
     ui: Runtime<Nesso>,

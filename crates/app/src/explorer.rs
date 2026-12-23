@@ -3,6 +3,7 @@
 use crate::{
     details,
     messages::Question,
+    search,
     window::{Nesso, Phase},
 };
 use nesso_core::{Document, Record, Value};
@@ -11,12 +12,13 @@ use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::context_menu::{MenuEntry, MenuItem, context_menu};
 use nesso_ui::components::empty_state::empty_state;
 use nesso_ui::components::icon_button::icon_button;
+use nesso_ui::components::list_row::ListRow;
 use nesso_ui::components::panel_header::{title as header_title, window_header};
 use nesso_ui::components::tree::{
     self, Drag, DropMark, RowExtras, Tree, TreeItem, TreeModel, TreeRow,
 };
 use nesso_ui::{Theme, icons};
-use rune::{El, Icon, Key, KeyEvent, PointerPress, Tx, col};
+use rune::{El, Icon, Key, KeyEvent, PointerPress, Tx, col, icon, text};
 use serde_json::json;
 use std::sync::Arc;
 
@@ -163,6 +165,16 @@ impl Explorer {
 
     fn record(&self, row: &str) -> Option<&Arc<Record>> {
         self.rows.get(row)?.record.as_ref()
+    }
+
+    /// Every project once, as they are listed.
+    pub fn projects(&self) -> impl Iterator<Item = &Arc<Record>> {
+        let roots = self.rows.children(None);
+        let rows = roots.flat_map(|root| self.rows.children(Some(root)));
+        rows.filter_map(|row| {
+            let project = self.record(row)?;
+            (row.starts_with(PINNED_ROW) || !pinned(project)).then_some(project)
+        })
     }
 
     /// The groups, or the projects in the same place. None for a pinned row, which has no order of
@@ -332,6 +344,19 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, start: f32, overlays: &mut Vec
         icon_button(&icons::PLUS, "New project").on_press(new_project),
     ];
     let actions = actions.map(|button| button.build(theme));
+    let shortcut = if cfg!(target_os = "macos") {
+        "⌘K"
+    } else {
+        "Ctrl+K"
+    };
+    let shortcut = text(shortcut)
+        .font(theme.ty.small_medium)
+        .color(theme.c.text_muted);
+    let search = ListRow::new("Search")
+        .key(search::KEY)
+        .leading(icon(&icons::SEARCH, 16.0).color(theme.c.icon_muted))
+        .trailing_accessory(shortcut)
+        .on_press(search::open);
     let rows = col().w_full().grow(1.0).min_h(0.0).px(8.0).py(12.0);
     col()
         .w_full()
@@ -347,6 +372,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, start: f32, overlays: &mut Vec
             header_title(theme, ""),
             actions,
         ))
+        .child(col().w_full().px(8.0).pt(12.0).child(search.build(theme)))
         .child(rows.child(self::rows(nesso, theme)))
 }
 
