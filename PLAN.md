@@ -163,6 +163,7 @@ Drawing, selecting, and bending them is in `ARCHITECTURE.md`; still to build:
   - With the mouse, as today: a drag from a concept's handle to another concept, or to an empty spot, which creates a concept there and starts naming it.
   - With "Connect to…", also in the concept's menu and with Cmd+L: a search like that of "Add to project", with the concepts of the open project first, then the others, and last "Create" with the name typed. It then selects the relation, so the panel can change its type or invert it. It is the only way to reach a concept of another project, which the map doesn't show.
 - **Moving an end:** the selected relation has a dot at each end. Dragging one to another concept moves that end there, in one undo step, and the relation keeps its type. As today, nothing happens on an empty spot, on the concept at the other end, or if that relation already exists. In a shared arrow only the end on the branch can be moved; the shared one moves with all its relations, once several can be selected.
+- **Boxes around nearby concepts,** as today and once several can be selected: concepts at most 28 points apart, related to the same one by the same type in the same direction, get a box around them, with one arrow for all. There is none if it would cover another concept, and a bent relation stays out. A click on the box selects its concepts. It is worked out from positions and relations, so nothing is saved.
 - Dragging stays under 16.7 ms a frame in a release build with 200 concepts and their relations.
 
 **Examples of other plugin records**
@@ -331,7 +332,6 @@ Prefer configuration of existing tools over scripts of our own.
 
 ### Postponed
 
-- **Boxes around grouped concepts** on the map, which the current Nesso draws for nearby concepts sharing a relation.
 - **Ready-made vocabularies**, sets of relation types that come as plugins.
 - **Search inside notes.**
 - **A row of formatting buttons above the note**, and **pasting from the web with its formatting**. At first the note editor has only Markdown and shortcuts, and pastes plain text.
