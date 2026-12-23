@@ -34,7 +34,11 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 
 **Order**, for what is left:
 
-1. The rest of the map: colors and styles, also when importing, selecting several, sections, and boxes around nearby concepts, with their button.
+1. The rest of the map, a PR for each:
+   1. Selecting, moving, and deleting several concepts and relations together.
+   2. Clicking the shared segment of an arrow, and moving its shared end.
+   3. Colors and styles, with the section of a plugin in the right panel, also when importing.
+   4. Boxes around nearby concepts, with their button.
 2. Copy, cut, and paste.
 3. Filters and outlines on the graph.
 4. Trying by hand what is listed below, then an installed app and the trial week.
@@ -132,6 +136,7 @@ module.exports = {
 Agents and sync will write operations in the same shape as `apply`.
 
 - There is no `watch`.
+- All the commands that one event of a view runs will be one undo step, and all pass or none does. Today each is its own, so undoing a move of five concepts would take five steps. It comes with selecting several, and needs no lists in the parameters of a command.
 - View state, such as the current card of a review, stays in the plugin. For an animation the plugin uses a timer, which also causes a redraw.
 - Layout uses `@rune/ui` as it is; controls such as buttons come from Nesso's components (see "Components").
 - The rows of a `ui.virtualList` can't read the document yet. The first plugin with a long list adds it, with the `around_read` of `rune-psychoscript`.
