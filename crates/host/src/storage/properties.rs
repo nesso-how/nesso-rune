@@ -93,7 +93,7 @@ proptest! {
                         }
                         (transaction, if fails { Err(()) } else { Ok(()) })
                     };
-                    storage.change(Author::Person, "test".into(), change).ok();
+                    storage.change(Author::Person, "test".into(), None, change).ok();
                 }
                 Action::Undo => storage.undo(),
                 Action::Redo => storage.redo(),

@@ -32,6 +32,17 @@ pub enum Change {
     Declare(Name, RecordType),
 }
 
+impl Change {
+    /// The table and the row it writes.
+    pub fn key(&self) -> (&'static str, Arc<str>) {
+        match self {
+            Self::Put(record) => ("records", record.id.clone()),
+            Self::Delete(id) => ("records", id.clone()),
+            Self::Declare(name, _) => ("record_types", name.clone()),
+        }
+    }
+}
+
 /// Connects without changing anything, not even on closing: by default SQLite would move a `-wal`
 /// left by a crash into the file. The lock is taken with the first read.
 pub fn connect(path: &Path, flags: OpenFlags) -> Result<Connection, Error> {
@@ -136,13 +147,19 @@ fn text<'a>(row: &'a rusqlite::Row, column: usize) -> Result<&'a str, Error> {
     row.get_ref(column)?.as_str().map_err(damaged)
 }
 
-/// Writes the changes in order, all or none. Any error is the disk's: restoring a backup, the advice
-/// for a damaged document, would lose what is still in memory.
-pub fn write(db: &mut Connection, changes: &[Change]) -> Result<(), Error> {
+/// Writes the changes, each to a row of its own, all or none. Any error is the disk's: restoring a
+/// backup, the advice for a damaged document, would lose what is still in memory.
+pub fn write<'a>(
+    db: &mut Connection,
+    changes: impl IntoIterator<Item = &'a Change>,
+) -> Result<(), Error> {
     try_write(db, changes).map_err(disk)
 }
 
-fn try_write(db: &mut Connection, changes: &[Change]) -> rusqlite::Result<()> {
+fn try_write<'a>(
+    db: &mut Connection,
+    changes: impl IntoIterator<Item = &'a Change>,
+) -> rusqlite::Result<()> {
     let transaction = db.transaction()?;
     {
         let mut put = transaction.prepare("REPLACE INTO records VALUES (?1, ?2, ?3, ?4)")?;

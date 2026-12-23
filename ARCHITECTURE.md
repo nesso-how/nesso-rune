@@ -66,8 +66,9 @@ Data changes only through `Document::transaction`, which makes one undo step of 
 - Only the given fields change, so changes to different fields merge.
 - Deleting a record that the same batch already took away is not an error: a concept and its relations can be deleted together, in any order.
 - Each undo step has an author, person, plugin, or agent, and the name of its command. The host sets the author, so nobody can claim to be someone else.
-- What changes nothing leaves no undo step, and a new step drops redo.
-- Changing, undoing, and redoing return the step, which knows the ids of every record it touched, also through references: the host saves those.
+- What changes nothing leaves no undo step, and any change drops redo.
+- A change can carry a `Visit`, made anew each time a person enters a field that is saved as they write. It joins the last step if that is of the same visit, author, and command, so whatever comes in between, such as an agent's change, stays a step of its own. If the visit ends up changing nothing, its step goes.
+- Changing, undoing, and redoing tell the ids of every record they touched, also through references: the host saves those. After a change that joins, they are those of that change only.
 - A count per record type grows with every change, so a view knows when to redraw.
 
 **Permissions** are the record types a caller can read and write, not single changes: whoever can rename a concept can also delete it. Writing includes reading, because the answer to a change already tells something about what is there, such as an identical relation. A batch needs them for the records its operations name; what a deletion takes with it through references is always allowed, whatever its type.
@@ -87,6 +88,7 @@ Whoever changes a document does it with a command, apart from importing, through
 - An update changes only the parameters it is given; `null` clears an optional one.
 - Run on its own, a command leaves one undo step with its id, or none if nothing changed. The caller's author and permissions apply to everything it names, such as each concept `delete-orphans` deletes.
 - The commands of a `Storage::transaction` all pass or none does, even if the caller ignores an error, and nothing goes to disk before the last one. Each sees what the ones before it did. Undo and redo can't be among them.
+- A caller can give a `visit`, so that its changes join in the core. Plugins can't.
 - It never asks for confirmation; the interface does, before running it.
 - **New ids** come from SQLite's random numbers, seeded by the system, which avoids a dependency. The caller can also choose the id, to know it beforehand.
 - **`concept.create` with a `project`** also adds the new concept to it, in the same step.
@@ -199,9 +201,9 @@ module.exports = {
 
 ### Saving
 
-One SQLite database, through `rusqlite` with SQLite bundled, as OpenCode does on Rune. The document is read once into memory. A change goes to the core first; what it touched is then written by one background thread, in order. So the caller never waits for the disk, except when opening and closing.
+One SQLite database, through `rusqlite` with SQLite bundled, as OpenCode does on Rune. The document is read once into memory. A change goes to the core first; what it touched is then written by one background thread. So the caller never waits for the disk, except when opening and closing.
 
-- There is no "Save" button. Each undo step is written in full or not at all, and those waiting share one transaction, so a queue empties quickly. A crash can lose the changes still waiting, normally only the last one.
+- There is no "Save" button. Each change is written in full or not at all, and those waiting share one transaction, with only the last version of each record: a queue empties quickly, and with a full disk a text that is too long can still be made shorter. A crash can lose the changes still waiting, normally only the last one, so it can leave part of an undo step made of many, such as a visit to a note.
 - `Storage::open` receives the folder, the clock, and a function to call when saving starts or stops failing. It never chooses the folder itself, so tests never touch real data.
 - A document has one owner, through a lock on its folder. SQLite's own lock isn't enough: it belongs to the file, which a restore replaces.
 - `rusqlite` is used without its default features: they bring a dependency whose license `deny.toml` doesn't allow.
@@ -313,7 +315,8 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 
 **Right panel.** The details of the selected concept or relation, or of the open project if there is none; without a project there is no panel. Esc, or the project's name at the top, goes back to the project. It shows the name and the note, and for a concept its connections and the projects it is in, with "Add to project" under them. For a relation it shows the type, the concepts it goes from and to, with a button that inverts them, and the projects with both, since changes apply there too. The note grows with its text up to 320 points and then scrolls on its own, so what is below it stays close. If the rest is still too tall, the panel scrolls too. It can shrink to 200 points.
 
-- **Saving.** `finish_edit` is the only place that saves the name and the note: on leaving a field or the window, and before a change of selection, another command, or closing. So undo goes back in the order things were done, and one visit to a field is one step; inside it, the field has its own undo. If saving is refused, the text stays in its field and the selection doesn't change. Esc in the name gives up the change, and an empty name is ignored; Esc in the note saves it, because a note is longer to write again.
+- **Saving.** The note is saved at every change, and the name on leaving its field or the window. `finish_edit` saves what is left, such as a letter still being composed, before a change of selection, another command, or closing. So undo goes back in the order things were done. If saving is refused, the text stays in its field and the selection doesn't change. Esc in the name gives up the change, and an empty name is ignored; Esc in the note only leaves it.
+- **Undo** has two levels. In a field it is the field's own, and never goes past it. Outside, all that was written in one visit is one step; looking at another window doesn't end the visit.
 - **Connections** are for moving around: clicking one opens the other concept. The arrow gives the direction, and the type, in bold, reads along it: "→ causes Sleep", "← Sleep causes". Those to concepts outside the project come last, in gray, and can't be opened. A relation has a panel, but nothing in the window selects one until the map is there.
 - **Relation types.** A type no relation uses is hidden from the list, not deleted: with sync, another device could be creating a relation with it, which would then be lost. Typing its name again brings it back.
 - **Deleting** keeps concepts created by mistake from piling up in the graph. The Delete key takes a concept out of the open project, and deletes it if it is in no other; without an open project it does nothing. A relation is deleted without asking, because undo brings it back. In the "…" menu, "Remove from project" always keeps it, and "Delete concept" deletes it everywhere, asking first if it is in other projects. The Explorer keeps the Delete key for itself, so that it never deletes a concept while a project is highlighted.

@@ -12,8 +12,9 @@ type Records = BTreeMap<Id, Arc<Record>>;
 /// Something that can be done to a document.
 #[derive(Clone, Debug)]
 enum Action {
-    /// Batches as one step, going on after those refused, and whether it fails at the end.
-    Transaction(Vec<Vec<Operation>>, bool),
+    /// Batches as one step, going on after those refused, whether it is of the only visit, and
+    /// whether it fails at the end.
+    Transaction(Vec<Vec<Operation>>, bool, bool),
     Undo,
     Redo,
 }
@@ -127,8 +128,8 @@ fn operation() -> impl Strategy<Value = Operation> {
 
 fn actions() -> impl Strategy<Value = Vec<Action>> {
     let action = prop_oneof![
-        14 => (vec(vec(operation(), 1..4), 1..4), prop::bool::weighted(0.1))
-            .prop_map(|(batches, fails)| Action::Transaction(batches, fails)),
+        14 => (vec(vec(operation(), 1..4), 1..4), any::<bool>(), prop::bool::weighted(0.1))
+            .prop_map(|(batches, visit, fails)| Action::Transaction(batches, visit, fails)),
         2 => Just(Action::Undo),
         1 => Just(Action::Redo),
     ];
@@ -244,14 +245,16 @@ proptest! {
     #[test]
     fn any_sequence_keeps_the_document_valid(actions in actions()) {
         let mut document = start();
-        // The documents that undo and redo have to give back.
+        let only = Visit::default();
+        // The documents that undo and redo have to give back, and whether the step is of the visit.
         let (mut past, mut future) = (Vec::new(), Vec::new());
         for action in actions {
             let before = document.records.clone();
             let revisions = document.revisions.clone();
             let changed = match action {
-                Action::Transaction(batches, fails) => {
-                    let result = document.transaction(Author::Person, "test".into(), |mut transaction| {
+                Action::Transaction(batches, visit, fails) => {
+                    let given = visit.then(|| only.clone());
+                    let result = document.transaction(Author::Person, "test".into(), given, |mut transaction| {
                         for operations in batches {
                             let before = transaction.document().records.clone();
                             if transaction.apply(operations, &Permissions::All).is_err() {
@@ -260,12 +263,15 @@ proptest! {
                         }
                         (transaction, if fails { Err(()) } else { Ok(()) })
                     });
-                    let changed = result.ok().and_then(|((), step)| step.map(ids));
+                    let changed = result.ok().map(|((), ids)| ids.into_iter().collect());
                     if fails {
                         prop_assert_eq!(&document.records, &before);
                     }
                     if document.records != before {
-                        past.push(before.clone());
+                        if !(visit && matches!(past.last(), Some((_, true)))) {
+                            past.push((before.clone(), visit));
+                        }
+                        past.pop_if(|(start, _)| *start == document.records);
                         future.clear();
                     }
                     changed
@@ -273,18 +279,18 @@ proptest! {
                 Action::Undo => {
                     let changed = document.undo().map(ids);
                     prop_assert_eq!(changed.is_some(), !past.is_empty());
-                    if let Some(records) = past.pop() {
+                    if let Some((records, visit)) = past.pop() {
                         prop_assert_eq!(&document.records, &records);
-                        future.push(before.clone());
+                        future.push((before.clone(), visit));
                     }
                     changed
                 }
                 Action::Redo => {
                     let changed = document.redo().map(ids);
                     prop_assert_eq!(changed.is_some(), !future.is_empty());
-                    if let Some(records) = future.pop() {
+                    if let Some((records, visit)) = future.pop() {
                         prop_assert_eq!(&document.records, &records);
-                        past.push(before.clone());
+                        past.push((before.clone(), visit));
                     }
                     changed
                 }

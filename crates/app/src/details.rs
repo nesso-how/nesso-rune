@@ -7,8 +7,8 @@ use crate::{
     search,
     window::Nesso,
 };
-use nesso_core::{Document, Fields, Id, Record, Value};
-use nesso_host::ordered;
+use nesso_core::{Document, Fields, Id, Record, Value, Visit};
+use nesso_host::{Caller, ordered};
 use nesso_ui::components::context_menu::{MenuItem, context_menu};
 use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::list_row::ListRow;
@@ -34,6 +34,8 @@ pub struct Details {
     subject: Option<Arc<Record>>,
     name: TextEdit,
     note: TextEdit,
+    /// All that is written in a field from entering it to leaving it is one undo step.
+    visit: Visit,
     /// Those of the open project, by name.
     pub concepts: Vec<Arc<Record>>,
     /// Those the selected concept is in, or both concepts of the selected relation.
@@ -50,6 +52,7 @@ impl Details {
             subject: None,
             name: TextEdit::default(),
             note: TextEdit::default(),
+            visit: Visit::default(),
             concepts: Vec::new(),
             projects: Vec::new(),
             connections: Connections::default(),
@@ -121,6 +124,13 @@ pub fn linked(document: &Document, end: &str, id: Option<&str>, other: &str) -> 
 /// Saves the name and the note being written, if they changed. False if they couldn't be saved:
 /// they stay in their fields, so nothing else may replace them.
 pub fn finish_edit(nesso: &mut Nesso) -> bool {
+    // An accent or a word still being composed isn't in the text yet.
+    nesso.details.name.finish_composition();
+    nesso.details.note.finish_composition();
+    save(nesso)
+}
+
+fn save(nesso: &mut Nesso) -> bool {
     let details = &nesso.details;
     let Some(subject) = details.subject.clone() else {
         return true;
@@ -132,7 +142,9 @@ pub fn finish_edit(nesso: &mut Nesso) -> bool {
         params.insert("name".into(), json!(name));
     }
     if details.note.text != subject.text("note").unwrap_or_default() {
-        params.insert("note".into(), json!(details.note.text));
+        // Emptied, it is as if it had never been written.
+        let note = Some(&details.note.text).filter(|note| !note.is_empty());
+        params.insert("note".into(), json!(note));
     }
     if params.is_empty() {
         nesso.show_details();
@@ -140,7 +152,14 @@ pub fn finish_edit(nesso: &mut Nesso) -> bool {
     }
     params.insert("id".into(), json!(*subject.id));
     let command = format!("{}.update", subject.type_name);
-    let saved = nesso.commit(|storage, person| storage.run(&command, params.into(), person));
+    let visit = Some(details.visit.clone());
+    let saved = nesso.commit(|storage, person| {
+        let person = Caller {
+            visit,
+            ..person.clone()
+        };
+        storage.run(&command, params.into(), &person)
+    });
     saved.is_some()
 }
 
@@ -247,9 +266,8 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<E
 
 /// The fields of a concept or a project.
 fn texts(details: &Details, theme: &'static Theme) -> Vec<El> {
-    let save = |nesso: &mut Nesso, _: &mut Tx| {
-        finish_edit(nesso);
-    };
+    // Not called for another window, which isn't leaving the field.
+    let visit = |nesso: &mut Nesso, _, _: &mut Tx| nesso.details.visit = Visit::default();
     let name = TextInput::new(&details.name)
         .placeholder("Untitled")
         .on_edit(|nesso: &mut Nesso| &mut nesso.details.name)
@@ -261,14 +279,20 @@ fn texts(details: &Details, theme: &'static Theme) -> Vec<El> {
             false
         })
         .on_submit(|_: &mut Nesso, tx| tx.blur())
-        .on_blur(save);
+        .on_blur(|nesso: &mut Nesso, _| {
+            finish_edit(nesso);
+        })
+        .on_focus_change(visit);
     let note = TextArea::new(&details.note)
         .placeholder(match details.selected {
             Some(_) => "Write it in your own words",
             None => "What are you studying, and why?",
         })
         .on_edit(|nesso: &mut Nesso| &mut nesso.details.note)
-        .on_blur(save);
+        .on_change(|nesso: &mut Nesso, _| {
+            save(nesso);
+        })
+        .on_focus_change(visit);
     vec![
         text_field(theme, "Name", name).key(NAME),
         text_area(theme, "Note", note),

@@ -47,6 +47,13 @@ impl Window {
         }
     }
 
+    /// As an input method does with an accent or a word not finished yet.
+    fn compose(&mut self, text: &str) {
+        self.ui
+            .ime(rune::Ime::Preedit(text.into(), None, Vec::new()));
+        self.frame();
+    }
+
     fn wait(&mut self, done: impl Fn(&Nesso) -> bool) {
         let start = Instant::now();
         while !done(&self.ui.state) {
@@ -354,8 +361,14 @@ fn a_refused_change_is_shown() {
 
 #[test]
 fn closing_waits_for_the_disk() {
-    for field in ["name", "note"] {
-        let folder = Folder::new(&format!("closing-{field}"));
+    // On a logout the window waits for it, on the others it answers at once and closes later.
+    let cases = [
+        ("name", QuitReason::User, QuitResponse::Defer),
+        ("note", QuitReason::User, QuitResponse::Defer),
+        ("note", QuitReason::SessionEnd, QuitResponse::Quit),
+    ];
+    for (field, reason, expected) in cases {
+        let folder = Folder::new(&format!("closing-{field}-{}", reason.is_session_end()));
         let mut window = Window::new();
         window.ui.state.open(Ok(folder.0.clone()));
         window.wait(|nesso| matches!(nesso.phase, Phase::Open(_)));
@@ -364,9 +377,13 @@ fn closing_waits_for_the_disk() {
         if field == "note" {
             window.click_on("multiline-text-input", "Note");
         }
-        window.write("Biology");
-        let answer = window.ui.request_quit(QuitReason::User);
-        assert!(answer == QuitResponse::Defer);
+        window.write("Biolog");
+        if field == "note" {
+            window.compose("y");
+        } else {
+            window.write("y");
+        }
+        assert!(window.ui.request_quit(reason) == expected);
         // Until it is closed nobody else can open it.
         let start = Instant::now();
         let storage = loop {
@@ -381,13 +398,6 @@ fn closing_waits_for_the_disk() {
         assert!(late.is_none());
         assert!(window.ui.state.refused.is_some());
     }
-}
-
-#[test]
-fn a_logout_goes_on_once_everything_is_saved() {
-    let mut window = Window::scene("explorer");
-    let answer = window.ui.request_quit(QuitReason::SessionEnd);
-    assert!(answer == QuitResponse::Quit);
 }
 
 #[test]
@@ -455,11 +465,94 @@ fn a_new_concept_is_named_and_described_in_the_panel() {
 }
 
 #[test]
+fn a_note_is_saved_as_it_is_written_and_undone_whole() {
+    let mut window = Window::scene("project-empty");
+    let saved = |window: &Window, note: &str| notes(window).contains(&note.into());
+    window.click_on("multiline-text-input", "Note");
+    window.write("Li");
+    assert!(saved(&window, "Li"));
+    // Looking at another window isn't leaving the note.
+    window.ui.window_focus(false);
+    window.ui.window_focus(true);
+    window.frame();
+    window.write("fe");
+    assert!(saved(&window, "Life"));
+    window.press(Key::Tab, Mods::default());
+
+    window.click_on("multiline-text-input", "Note");
+    window.write("!");
+    window.press(Key::Tab, Mods::default());
+    undo(&mut window);
+    assert!(saved(&window, "Life"));
+    undo(&mut window);
+    assert_eq!(notes(&window).len(), 2, "those of the sample");
+    assert!(window.names("project").contains(&"Biology".into()));
+}
+
+#[test]
+fn a_name_and_a_note_are_two_steps() {
+    let mut window = Window::scene("project-empty");
+    window.click_on("text-input", "Name");
+    window.press(Key::Command('a'), command());
+    window.write("Botany");
+    window.press(Key::Tab, Mods::default());
+    window.write("Life");
+    assert!(notes(&window).contains(&"Life".into()));
+    window.press(Key::Tab, Mods::default());
+    undo(&mut window);
+    assert_eq!(notes(&window).len(), 2, "those of the sample");
+    assert!(window.names("project").contains(&"Botany".into()));
+    undo(&mut window);
+    assert!(window.names("project").contains(&"Biology".into()));
+}
+
+#[test]
+fn undo_in_a_note_never_goes_past_it() {
+    let mut window = Window::scene("project-empty");
+    window.click_on("multiline-text-input", "Note");
+    window.write("Life");
+    for _ in 0..3 {
+        window.press(Key::Command('z'), command());
+    }
+    assert_eq!(notes(&window).len(), 2, "those of the sample");
+    assert!(window.names("project").contains(&"Biology".into()));
+    // The note is as it was, so what is left to undo is the project.
+    window.press(Key::Tab, Mods::default());
+    undo(&mut window);
+    assert!(!window.names("project").contains(&"Biology".into()));
+}
+
+#[test]
+fn a_composition_is_kept_by_whatever_ends_it() {
+    type End = fn(&mut Window);
+    let ends: [(&str, End); 3] = [
+        ("another window", |w| w.ui.window_focus(false)),
+        ("another project", |w| w.click("Reading list")),
+        ("a selection without a click", |w| {
+            w.update(|nesso| details::go(nesso, None, None));
+        }),
+    ];
+    for (what, end) in ends {
+        let mut window = Window::scene("project-empty");
+        window.click_on("multiline-text-input", "Note");
+        window.write("Caf");
+        window.compose("é");
+        assert!(notes(&window).contains(&"Caf".into()), "{what}");
+        end(&mut window);
+        window.frame();
+        assert!(notes(&window).contains(&"Café".into()), "{what}");
+        window.update(|nesso| {
+            nesso.run("history.undo", json!({}));
+        });
+        assert_eq!(notes(&window).len(), 2, "{what}: those of the sample");
+    }
+}
+
+#[test]
 fn what_is_being_written_is_saved_whatever_comes_next() {
     type Next = fn(&mut Window);
-    let cases: [(&str, Next); 8] = [
+    let cases: [(&str, Next); 7] = [
         ("Tab", |w| w.press(Key::Tab, Mods::default())),
-        ("Esc", |w| w.press(Key::Escape, Mods::default())),
         ("another window", |w| w.ui.window_focus(false)),
         ("another concept", |w| {
             w.click_on("list-item", "Working memory")
@@ -475,12 +568,13 @@ fn what_is_being_written_is_saved_whatever_comes_next() {
     ];
     for (what, next) in cases {
         let mut window = Window::scene("concept");
-        window.click_on("multiline-text-input", "Note");
+        window.click_on("text-input", "Name");
         window.press(Key::Command('a'), command());
         window.write("Mine");
+        assert!(!window.names("concept").contains(&"Mine".into()));
         next(&mut window);
         window.frame();
-        assert!(notes(&window).contains(&"Mine".into()), "{what}");
+        assert!(window.names("concept").contains(&"Mine".into()), "{what}");
     }
 }
 
@@ -578,15 +672,13 @@ fn a_text_that_cannot_be_saved_stays_in_its_field() {
     let mut window = Window::scene("concept");
     let selected = window.ui.state.details.selected.clone();
     window.click_on("multiline-text-input", "Note");
+    let open = mem::replace(&mut window.ui.state.phase, Phase::Closing);
     window.write("Mine");
-    window.update(|nesso| {
-        let open = mem::replace(&mut nesso.phase, Phase::Closing);
-        details::go(nesso, None, None);
-        nesso.phase = open;
-    });
+    window.update(|nesso| details::go(nesso, None, None));
+    window.ui.state.phase = open;
     assert!(window.ui.state.refused.is_some());
     assert_eq!(window.ui.state.details.selected, selected);
-    window.press(Key::Tab, Mods::default());
+    window.update(|nesso| details::go(nesso, None, None));
     assert!(notes(&window).iter().any(|note| note.contains("Mine")));
 }
 
