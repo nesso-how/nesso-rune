@@ -291,7 +291,7 @@ The server receives **encrypted** data and can't read it. The declarations of pl
 
 ### Compatibility
 
-Five contracts can't change freely after release, and the other parts rest on them. Before release they can, with one exception: once the trial week of milestone 1 starts, every format change converts the data already written.
+Five contracts can't change freely once something rests on them. Data, operations, and the JSON-LD format: from the trial week of milestone 1, when every format change converts the data already written. Commands, and the plugin API with its manifest: from when this app replaces the current Nesso.
 
 | Contract | Used by | Version |
 |---|---|---|

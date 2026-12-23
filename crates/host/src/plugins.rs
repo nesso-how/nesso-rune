@@ -275,10 +275,8 @@ fn change(
     }
     let list = first.as_array();
     let list = list.ok_or_else(|| refuse("apply needs a list of operations"))?;
-    let mut operations = Vec::with_capacity(list.len());
-    for json in list {
-        operations.push(operation(json, transaction.document(), &operations)?);
-    }
+    let read = |json| operation(json, transaction.document());
+    let operations = list.iter().map(read).collect::<Result<Vec<_>, _>>()?;
     let permissions = &transaction.caller.permissions;
     transaction.changes.apply(operations, permissions)?;
     Ok("null".into())
@@ -316,8 +314,7 @@ fn invalid(problem: String) -> Error {
     Error::new(ErrorCode::Core(Core::InvalidValue), problem)
 }
 
-/// `before` are the operations before it in the same batch.
-fn operation(json: &Json, document: &Document, before: &[Operation]) -> Result<Operation, Error> {
+fn operation(json: &Json, document: &Document) -> Result<Operation, Error> {
     let text = |name: &str| json.get(name).and_then(Json::as_str);
     let has = |names: &[&str]| {
         let mut object = json.as_object().into_iter().flatten();
@@ -337,28 +334,16 @@ fn operation(json: &Json, document: &Document, before: &[Operation]) -> Result<O
     if let Some(id) = text("update")
         && has(&["update", "fields"])
     {
-        let saved = document.get(id).map(|record| &record.type_name);
-        let created = || {
-            before.iter().find_map(|operation| match operation {
-                Operation::Create {
-                    type_name,
-                    id: new,
-                    fields,
-                } => {
-                    let declared = document.record_type(type_name).ok()?;
-                    let new = new.clone().or_else(|| declared.key_id(type_name, fields));
-                    (new.as_deref() == Some(id)).then_some(type_name)
-                }
-                _ => None,
-            })
-        };
-        let type_name = saved.or_else(created).ok_or_else(|| {
-            let message = format!("There is no record {id:?} to update");
+        let record = document.get(id).ok_or_else(|| {
+            let message = format!(
+                "There is no record {id:?} to update; if this apply creates it, put all its \
+                 fields there"
+            );
             Error::new(ErrorCode::Core(Core::NotFound), message)
         })?;
         return Ok(Operation::Update {
             id: id.into(),
-            fields: changes(given, document.record_type(type_name)?)?,
+            fields: changes(given, document.record_type(&record.type_name)?)?,
         });
     }
     if let Some(id) = text("delete")

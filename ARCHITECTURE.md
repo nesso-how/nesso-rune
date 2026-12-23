@@ -168,6 +168,7 @@ module.exports = {
 
 - Values are written as in the document on disk (see "Files"): a date is a number, a reference is `{ "@id": id }`. In an update, `null` clears a field. In the parameters of a command a reference is a plain id, as in Nesso's commands. `NaN` and infinity are refused.
 - A type with a key needs no `id` in `create`; any other does.
+- An `update` needs a record that was there before its `apply`: one created in the same batch gets all its fields in `create`.
 - The functions work only while one of the plugin's commands runs, so every change belongs to a command. A command can't be async, and fails if code it left for later calls them after it returned.
 - A command is one undo step, and sees its own changes. **If one of its `apply` or `run` fails, the whole command fails and changes nothing, even if the code catches the error**: otherwise it could go on believing that something was done. `get` and `list` change nothing, so catching their errors is fine.
 - An error thrown by these functions has a `code` and a `message`. A command that throws an error of its own fails with `plugin-failed`.
