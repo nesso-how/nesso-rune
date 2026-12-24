@@ -2,9 +2,9 @@
 
 use crate::{details, plugins, window::Nesso};
 use nesso_host::View;
-use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::scene::{FIELD, field_over};
 use nesso_ui::components::text_field::characters_left_over;
+use nesso_ui::components::{icon_button::icon_button, tabs};
 use nesso_ui::{ScrollBar, Theme, icons, t};
 use rune::{El, ScrollSpec, Tx, col, el};
 use rune_psychoscript::Data;
@@ -53,15 +53,39 @@ pub fn actions(nesso: &Nesso, theme: &'static Theme) -> Vec<El> {
 /// The view that shows the open project, if there is one.
 pub fn shown(nesso: &Nesso) -> Option<&View> {
     nesso.explorer.open.as_ref()?;
-    nesso.plugins.views().next()
+    let chosen = |view: &&View| nesso.view.as_ref() == Some(&view.id);
+    let mut views = nesso.plugins.views();
+    let first = nesso.plugins.views().next();
+    views.find(chosen).or(first)
+}
+
+/// The views to choose from, if there are several.
+pub fn tabs(nesso: &Nesso, theme: &'static Theme) -> Option<El> {
+    let shown = &shown(nesso)?.id;
+    let (ids, labels): (Vec<_>, Vec<_>) = nesso
+        .plugins
+        .views()
+        .map(|view| (view.id.clone(), view.label.clone()))
+        .unzip();
+    let at = ids.iter().position(|id| id == shown)?;
+    let choose = move |nesso: &mut Nesso, i: usize, tx: &mut Tx| {
+        nesso.view = Some(ids[i].clone());
+        if !tx.by_keys() {
+            // The keys are for the view, as after a click on it.
+            tx.blur();
+        }
+    };
+    (labels.len() > 1).then(|| tabs::tabs(theme, t!("views"), &labels, at, choose))
 }
 
 /// The open project as a plugin shows it, or why it can't.
 pub fn view(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -> Option<El> {
     let view = shown(nesso)?;
     let drawn = plugins::draw(nesso, theme, &view.id, &view.label, &nesso.details.selected)?;
-    // As tall as the center, so that only what is taller scrolls. Another project starts from the top.
-    let content = col().key(nesso.explorer.open.as_ref()?).w_full();
+    // As tall as the center, so that only what is taller scrolls. Another project or view starts from the top.
+    let content = col()
+        .key(format!("{} {}", nesso.explorer.open.as_ref()?, view.id))
+        .w_full();
     let content = content.scroll(ScrollSpec::default());
     let content = content.child(drawn.grow(1.0)).scroll_bar(theme);
     let field = details::name_on_view(nesso).and_then(|(id, name, field)| {

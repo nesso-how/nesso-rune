@@ -1,0 +1,31 @@
+{
+  "name": "nesso-plugin-review",
+  "version": "0.1.0",
+  "private": true,
+  "nesso": {
+    "api": "0.1",
+    "id": "review",
+    "types": {
+      "answer": {
+        "version": 1,
+        "fields": {
+          "concept": { "ref": "concept" },
+          "at": "date",
+          "rating": "number"
+        }
+      }
+    },
+    "read": ["concept", "membership", "relation", "relation-type"],
+    "commands": {
+      "rate": {
+        "label": { "en": "Rate how a concept was recalled", "it": "Valuta come è stato ricordato un concetto" },
+        "params": {
+          "concept": { "ref": "concept" },
+          "rating": "number",
+          "at": { "type": "date", "optional": true }
+        }
+      }
+    },
+    "views": { "review": { "label": { "en": "Review", "it": "Ripasso" } } }
+  }
+}

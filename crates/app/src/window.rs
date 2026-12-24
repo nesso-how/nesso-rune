@@ -26,7 +26,7 @@ use nesso_ui::{Theme, root, t, theme, tooltips};
 use rune::machine::Effects;
 use rune::{
     AppHandle, ColorScheme, Cx, El, Icon, Key, KeyEvent, Mods, QuitReason, QuitResponse, Tx,
-    WindowPlacement, col, el,
+    WindowPlacement, col, el, row,
 };
 use serde_json::{Value as Json, json};
 use std::{
@@ -64,6 +64,8 @@ pub struct Nesso {
     pub place: Option<WindowPlacement>,
     /// Follows the system until the person chooses.
     pub dark: Option<bool>,
+    /// The view of the open project, the first until the person chooses.
+    pub view: Option<String>,
 }
 
 pub enum Phase {
@@ -153,6 +155,7 @@ impl Nesso {
             scene: None,
             place: None,
             dark: None,
+            view: None,
         }
     }
 
@@ -325,8 +328,10 @@ impl Nesso {
     pub fn start(&mut self) {
         if let Phase::Open(storage) = &mut self.phase {
             let mut plugins = plugins::none(self.camera.clone(), self.handlers.clone());
-            if let Err(error) = plugins.enable(plugins::bundled(), storage) {
-                self.refused = Some(explain(&error, About::Document));
+            for plugin in plugins::bundled() {
+                if let Err(error) = plugins.enable(plugin, storage) {
+                    self.refused = Some(explain(&error, About::Document));
+                }
             }
             self.plugins = Rc::new(plugins);
         }
@@ -485,6 +490,8 @@ pub fn panel_button(
 }
 
 pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
+    // When a button goes away, its focus would go to another one, and Space would press that.
+    cx.no_focus_rescue();
     let dark = nesso.dark.unwrap_or(cx.system_dark());
     let theme = theme(dark);
     cx.help_look(tooltips(theme));
@@ -535,6 +542,10 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
                 (center::actions(nesso, theme), Some(graph))
             };
             let mut title = title(theme, explorer::title(nesso));
+            if let Some(tabs) = center::tabs(nesso, theme) {
+                title = row().gap(12.0).center_y().child(title.shrink().min_w(0.0));
+                title = title.child(tabs);
+            }
             // Next to a hidden panel the header reaches the edge of the window.
             let (mut start, mut end) = (0.0, system.trailing);
             if !nesso.sidebar.is_open() {

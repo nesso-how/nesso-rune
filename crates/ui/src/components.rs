@@ -20,6 +20,7 @@ pub mod scene;
 pub mod search;
 pub mod section;
 pub mod split_view;
+pub mod tabs;
 pub mod text_field;
 pub mod toast;
 pub mod tree;

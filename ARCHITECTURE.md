@@ -265,7 +265,9 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 
 ### Center
 
-- **Plugins.** Maps is inside the program, and is enabled each time a document opens, through the same function as any other. One camera serves the window, because only one scene is shown at a time.
+- **Plugins.** Maps and Review are inside the program, and are enabled each time a document opens, through the same function as any other. If one can't be, the others still are. One camera serves the window, because only one scene is shown at a time.
+- **The chosen view** is app state, the same for every project. The tabs are there only when there are several.
+- **When a button goes away nothing takes its focus.** Rune would give it to the next one, such as "New concept", which Space would then press.
 - **A name written in the view** is the same draft as that of the panel, so it is saved in the same cases, by the same rules. The panel shows a copy of it meanwhile, because Rune would move the cursor between two fields of one text. Whether the view shows the concept is known only when drawing, since a new one isn't there before: that is when the name goes to the panel instead.
 - **The field over a concept** has its color and font and zooms with it, but never under 100%, to stay readable. It grows with the name up to the width of the view, which moves to keep it whole.
 - **The color picker** keeps the `onChange` it was opened with, which is about the records of that moment, so it closes when what is on screen changes.

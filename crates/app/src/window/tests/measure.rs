@@ -1,7 +1,7 @@
 //! How long the slowest things take, on a made-up document of 2,000 concepts. Not a check: times
 //! change from one computer to another. `ARCHITECTURE.md` says how to run it.
 
-use super::*;
+use super::{components::says, *};
 use crate::filter::{Mark, Part};
 use nesso_core::Value;
 use nesso_host::import;
@@ -20,7 +20,7 @@ fn measure() {
     fs::create_dir_all(&folder.0).unwrap();
     let file = folder.0.join("backup.json");
     fs::write(&file, backup().to_string()).unwrap();
-    let mut times = [const { Vec::new() }; 22];
+    let mut times = [const { Vec::new() }; 24];
 
     for i in 0..2 {
         let document = folder.0.join(i.to_string());
@@ -169,6 +169,14 @@ fn measure() {
             let (x, y) = rows[i % 2];
             times[21].push(window.time(|ui| ui.pointer_move(x, y)));
         }
+        window.update(rate_many);
+        window.click_on("tab", "Review");
+        window.click("Start");
+        for _ in 0..10 {
+            times[22].push(window.time(|ui| ui.key(letter(" "))));
+            times[23].push(window.time(|ui| ui.key(letter("3"))));
+        }
+        assert!(says(&window).contains("10 left"));
         window.quit();
     }
 
@@ -195,6 +203,8 @@ fn measure() {
         "Paste copies of them",
         "Move it with 3 projects included",
         "Preview another project there",
+        "Show an answer, with 5,000 ratings",
+        "Rate it",
     ];
     println!("{:32}{:>10}{:>10}", "milliseconds", "median", "slowest");
     for (name, mut times) in names.into_iter().zip(times) {
@@ -232,6 +242,26 @@ impl Window {
         assert_eq!(bold(self), before + CONCEPTS / PROJECTS);
         time
     }
+}
+
+/// 500 concepts 10 times each, and opens a project that has some.
+fn rate_many(nesso: &mut Nesso) {
+    let memberships = nesso.document().unwrap().list("membership", &Fields::new());
+    let memberships = memberships.unwrap();
+    let id = |i: usize, end| memberships[i].reference(end).unwrap().to_string();
+    let (concepts, project): (Vec<_>, _) = (
+        (0..500).map(|i| id(i, "concept")).collect(),
+        id(0, "project"),
+    );
+    for i in 0..10 {
+        for concept in &concepts {
+            let at = crate::window::now() - (400 - i * 30) * 24 * 60 * 60_000;
+            // The last is always "again", so all of them are due.
+            let rating = json!({ "concept": concept, "rating": 3 - i % 2 * 2, "at": at });
+            nesso.run("review.rate", rating);
+        }
+    }
+    details::go(nesso, Some(project), None);
 }
 
 /// Another project with the same concepts, all selected.

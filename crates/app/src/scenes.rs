@@ -4,7 +4,7 @@ use crate::filter::{Mark, Part};
 use crate::import::{self, Phase as ImportPhase};
 use crate::messages::{About, Question, explain};
 use crate::search;
-use crate::window::{Nesso, Phase, Start, load};
+use crate::window::{Nesso, Phase, Start, load, now};
 use crate::{clipboard, connections, details};
 use nesso_host::{Error, ErrorCode, Sources, import::read, ordered, records, storage::Storage};
 use rune::{PointerPress, TextEdit};
@@ -114,6 +114,12 @@ pub const SCENES: &[(&str, Scene)] = &[
     ("components", components),
     ("components-narrow", |n| {
         components(n);
+        n.sidebar.set_width(200.0);
+        n.details.pane.set_width(200.0);
+    }),
+    ("review", review),
+    ("review-narrow", |n| {
+        review(n);
         n.sidebar.set_width(200.0);
         n.details.pane.set_width(200.0);
     }),
@@ -414,6 +420,34 @@ fn boxes(nesso: &mut Nesso) {
         connect(nesso, habit, &memory, "improves");
     }
     details::go(nesso, Some(project), None);
+}
+
+/// Concepts that are due, new, and to review later, and one that isn't reviewed.
+fn review(nesso: &mut Nesso) {
+    map(nesso);
+    let [memory, attention, sleep] = ["Memory", "Attention", "Sleep"].map(|name| find(nesso, name));
+    let note =
+        "Selects what gets into *working memory*.\n\n- it is limited\n- it improves with sleep";
+    nesso.run("concept.update", json!({ "id": attention, "note": note }));
+    let project = nesso.explorer.open.clone();
+    create(
+        nesso,
+        "concept",
+        json!({ "name": "Mnemonics", "project": project }),
+    );
+    let ratings = [
+        (&memory, 30, 4),
+        (&memory, 2, 3),
+        (&attention, 20, 3),
+        (&sleep, 3, 2),
+    ];
+    for (concept, days, rating) in ratings {
+        let at = now() - days * 24 * 60 * 60_000;
+        let rating = json!({ "concept": concept, "rating": rating, "at": at });
+        nesso.run("review.rate", rating);
+    }
+    details::go(nesso, project, None);
+    nesso.view = Some("review.views.review".into());
 }
 
 /// Half of its concepts cut, some of all with a color.

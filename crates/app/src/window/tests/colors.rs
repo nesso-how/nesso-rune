@@ -250,7 +250,7 @@ fn a_plugin_that_fails_closes_its_picker() {
             scene(nesso);
             let maps = include_str!("../../../../../plugins/maps/init.js");
             let maps = maps.replace(at, &format!("{at} {fail}"));
-            map::enable(nesso, plugins::bundled().with("init.js", maps));
+            map::enable(nesso, plugins::maps().with("init.js", maps));
         });
         window.open_picker("Mixed");
         let end = window.hold_at(window.square(), (30.0, 20.0));

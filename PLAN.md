@@ -52,7 +52,7 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 
 In this order for now, each defined when its turn comes:
 
-2. **Review,** the second plugin. It comes before agents, so that they find an API that two very different plugins already use, and before Reading, because it is smaller and needs nothing uncertain such as PDF. It starts with the way views are written (see "Writing a view"), so that Review doesn't have to be rewritten.
+2. **Review,** the second plugin. It comes before agents, so that they find an API that two very different plugins already use, and before Reading, because it is smaller and needs nothing uncertain such as PDF. Still to build is importing the ratings.
 3. **Agents,** in this order:
    1. CLI and permissions.
    2. The Export and Import plugins (see "Export and import"). They are small, and try the permissions and the commands of plugins before agents use them.
@@ -201,19 +201,10 @@ A theme is only data, without code, as in the current Nesso: it declares its lig
 
 **Review**
 
-As in the current Nesso: recall a concept from its name and the types of its relations, reveal its note and connections, and rate it from 1 to 4. The dates come from FSRS-7, as today, aiming at a 90% chance of recalling. At first it reviews only concepts, those of the open project; a concept in several projects has one date. Relations and excerpts, and a review across all projects, can come later.
+How it works is in [its README](plugins/review/README.md). Still to build:
 
-- **The overview** shows how many concepts there are to review and how many a round has, then the concepts: due, new, and later. "Later" starts closed, with its count, because it can be long. Below are those that aren't reviewed, so that one missing isn't a surprise. No statistics at first.
-- **The end of a round** is the overview again, with a summary above it: how many were reviewed, and which were forgotten at first.
-- **A round** has at most 20 concepts, first those that are due, from the oldest, then new ones, at most 10. Another round can start right after. Today a round holds everything, with the new ones first, so a first one can be of 80. The two numbers are fixed, with no setting.
-- **The question** shows the name and the types of the relations, with a "?" for each concept to recall. The answer puts the names in their place and adds the note. Under each rating is when the concept comes back.
-- **"Again" brings the concept back at the end of the round,** until it is recalled. Today it only comes back in a later one.
-- **Undo takes back a rating** and shows its concept again, as with any other change, so there is no separate "Undo rating". What is left of a round follows from the ratings in the document.
-- **The right panel doesn't give the answer away:** starting a round, or moving to the next concept, clears the selection. After the answer, a click on the name selects the concept, to correct its note right away.
-- **Only concepts with a note or a relation in the project:** the others have nothing to compare the answer with.
-- **Only the ratings are saved,** as records with the concept, the date, and the rating. The next date and the state of the memory are calculated from them, so they can't disagree, undoing a rating removes one record, and reviews made on two computers add up when they sync. A later FSRS, or one fitted to the person, finds the whole history. Calculating 500 concepts with 10 ratings each took about 20 ms on an M4 Pro.
-- **FSRS-7 is written in the plugin,** from its published formulas and default weights: about 40 lines. The library of the current Nesso, `ts-fsrs`, doesn't start in PsychoScript, which has no `Symbol()`. A test compares some sequences of ratings with the results of the library.
-- **The import** will bring the ratings of the current Nesso, as it does with the data of Maps: a backup already holds them, the last 20 of each concept. It has to come in the same import as the concepts, because they get new ids.
+- **The import** brings the ratings of the current Nesso, as it does with the data of Maps: a backup already holds them, the last 20 of each concept. It has to come in the same import as the concepts, because they get new ids.
+- Relations and excerpts, statistics, and a review across all projects can come later.
 
 **Examples of other plugin records**
 
@@ -224,7 +215,6 @@ As in the current Nesso: recall a concept from its name and the types of its rel
 | Reading | source: the material you study, such as a PDF or a web page | title, address or file |
 | Reading | project source | source, project |
 | Reading | excerpt: a passage you highlight in a source | source, text, location in the source |
-| Review | answer | concept, date, rating |
 
 **Publishing**
 
@@ -238,7 +228,7 @@ A normal `npm publish` from the author's account, with no registry or package ma
 
 The navbar stays as in the current Nesso. Neither it nor the Explorer is extensible, apart from view tabs. A plugin extends the window in two places:
 
-- **View:** fills the central content. Still to build is a tab for each in the navbar, once there are two. A view's controls live in the view.
+- **View:** fills the central content. With several, each has a tab in the navbar. A view's controls live in the view.
 - **Section:** a block in the right panel. Still to build is reordering and hiding them, once there are at least two.
 
 **Settings** is a dialog. It takes the light and dark switch from the bottom of the Explorer, and adds going back to following the system.
@@ -267,7 +257,6 @@ Still to build:
 
 - **What:** also the records a plugin makes selectable, such as an excerpt or a source. Not groups, nor internal records such as nodes and answers.
 - **How:** also a command.
-- **Switching view** keeps it.
 - Selecting doesn't move the view: "show on map" is a separate command.
 - Text highlighted with the cursor is not a selection: the excerpt is, once created.
 

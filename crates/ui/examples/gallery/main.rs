@@ -22,6 +22,7 @@ use nesso_ui::components::note_editor::{Note, TextArea, note_editor};
 use nesso_ui::components::note_view::note_view;
 use nesso_ui::components::panel_header::{back, panel_header, title};
 use nesso_ui::components::progress::progress;
+use nesso_ui::components::tabs::tabs;
 use nesso_ui::components::text_field::{TextInput, text_field};
 use nesso_ui::components::tree::DropMark;
 use nesso_ui::{FAMILIES, FONTS, Theme, icons, root, theme, tooltips};
@@ -111,6 +112,7 @@ const SCENES: &[(&str, Open)] = &[
     }),
     ("note-view", |g| g.show(note_views)),
     ("progress", |g| g.show(progress_bars)),
+    ("tabs", |g| g.show(views)),
     ("list-row", |g| g.show(list_rows)),
     ("choice", |g| g.show(choice)),
     ("choice-open", |g| {
@@ -206,6 +208,12 @@ fn progress_bars(_: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
     let bar = |(label, value)| progress(theme, label, value);
     let bars = [("5 left", 0.0), ("2 left", 0.6), ("None left", 1.0)].map(bar);
     col().w(320.0).gap(24.0).children(bars)
+}
+
+fn views(_: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
+    let names = ["Map", "Review", "Reading"].map(String::from);
+    let shown = |i| tabs(theme, "Views", &names, i, |_: &mut Gallery, _, _| {});
+    col().gap(24.0).children([0, 1].map(shown))
 }
 
 fn links(_: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {

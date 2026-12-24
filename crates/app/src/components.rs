@@ -9,16 +9,39 @@ use nesso_ui::components::note_view::note_view;
 use nesso_ui::components::progress::progress;
 use nesso_ui::components::section::section;
 use nesso_ui::{t, theme};
-use rune::{Color, El, GridTrack, TextStyle, Tx, col, el, row, text};
+use rune::{Color, El, GridTrack, Shadow, TextStyle, Tx, col, el, row, text};
 use rune_psychoscript::{HostNode, NodeArgs, Press, Prop};
 use std::{mem, rc::Rc};
 
-pub fn all(handlers: &Handlers) -> [HostNode; 8] {
+pub fn all(handlers: &Handlers) -> [HostNode; 9] {
     let handlers = handlers.clone();
     [
         HostNode::new("Column", |args| {
             let align = one_of(args, "align", &[START, CENTER, END, STRETCH])?;
-            holding(args, align(col()))
+            let widest = match args.get("maxWidth") {
+                None => None,
+                _ => Some(points(args, "maxWidth")?),
+            };
+            let column = holding(args, align(col()))?;
+            Ok(match widest {
+                Some(widest) => {
+                    let column = column.w_full().max_w(widest);
+                    row().w_full().justify_center().child(column)
+                }
+                None => column,
+            })
+        }),
+        HostNode::new("Footer", |args| {
+            let c = &theme(args.dark()).c;
+            let footer = holding(args, col().w_full())?.fill(c.bg_base);
+            let line = Shadow {
+                y: -1.0,
+                color: c.border_base,
+                ..Shadow::default()
+            };
+            // It would cover the lines at the sides of the center.
+            let footer = col().w_full().px(1.0).child(footer);
+            Ok(footer.sticky_bottom(0.0).stuck_shadow(line))
         }),
         HostNode::new("Row", |args| {
             let align = one_of(args, "align", &[CENTER, START, END, STRETCH])?;

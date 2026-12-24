@@ -57,7 +57,7 @@ ui.scene = ({ layers = [], whole, ...props }, children) => {
 // here is what Rune would accept by itself: other values it knows, such as a background, and texts
 // without a `Text`.
 const COMPONENTS = {
-  Column: ["gap", "padding", "align"],
+  Column: ["gap", "padding", "align", "maxWidth"],
   Row: ["gap", "padding", "align", "wrap"],
   Text: ["size", "color"],
   Button: ["variant", "disabled", "detail", "shortcut", "onPress"],
@@ -65,16 +65,19 @@ const COMPONENTS = {
   Group: ["title", "detail", "open", "onToggle"],
   Note: [],
   Progress: ["label", "value"],
+  Footer: [],
 };
 for (const [name, known] of Object.entries(COMPONENTS)) {
   nesso[name] = ({ children, key, ...props }) => {
     const wrong = Object.keys(props).find((prop) => !known.includes(prop));
-    if (wrong) throw new TypeError(`${name} has no ${wrong}; it has ${known.join(", ") || "only text"}`);
-    if (["Column", "Row", "Group"].includes(name)) {
+    if (wrong) throw new TypeError(`${name} has no ${wrong}; it can have ${[...known, "key"].join(", ")}`);
+    if (["Column", "Row", "Group", "Footer"].includes(name)) {
       const loose = [children].flat(Infinity).find((it) => ["string", "number"].includes(typeof it));
       if (loose !== undefined) throw new TypeError(`${name}: put ${JSON.stringify(loose)} in a Text`);
     }
-    return ui.h(name, { ...props, key }, children);
+    const drawn = ui.h(name, { ...props, key }, children);
+    // It is at the bottom also when what comes before is short.
+    return name === "Footer" ? [ui.col({ grow: 1 }), drawn] : drawn;
   };
 }
 
