@@ -46,7 +46,12 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 
 In this order for now, each defined when its turn comes:
 
-2. **Agents:** CLI, MCP, permissions, writing plugins.
+2. **Agents,** in this order:
+   1. CLI and permissions.
+   2. Settings: appearance, active plugins, and the agents connected, with their permissions.
+   3. Themes and vocabularies as plugins. They come before the commands for writing plugins, so that those aren't shaped around Maps alone.
+   4. Commands for writing plugins.
+   5. MCP.
 3. **Reading:** PDF, sources, excerpts.
 4. **Review.**
 5. **Release:** installing external plugins, publishing, Windows and Linux, updates.
@@ -162,6 +167,13 @@ How they work is in `ARCHITECTURE.md`; still to build:
 - **In the header,** a plugin has only the tab of its view, so it doesn't compete for room with the buttons there.
 - No lock for the map, which the current Nesso has.
 - **On the graph,** as today: filters by project and by group, and colored outlines around their concepts. The window remembers the filter and the closed groups. Two additions: "Show on graph" in the menu of a project opens the graph with that project included, and a button next to "Show everything", there only while a filter is active, says how many projects are included or hidden and clears it. **Proposal:** leave the relations without a color, unlike today, because the rings around the concepts already say which project they are in. To choose by looking at both.
+
+**Themes and vocabularies**
+
+They are only data, without code, as in the current Nesso.
+
+- **A theme** declares its light and dark colors. The one in use is chosen in the settings.
+- **A vocabulary** declares a set of relation types. **Proposal:** while it is active, the list of types suggests its names, and a type enters the document only when a relation uses it, as when typing a new name. So turning the plugin off leaves the relations as they are, and there is nothing to clean up.
 
 **Examples of other plugin records**
 
@@ -328,7 +340,6 @@ Prefer configuration of existing tools over scripts of our own.
 
 ### Postponed
 
-- **Ready-made vocabularies**, sets of relation types that come as plugins.
 - **Search inside notes.**
 - **A row of formatting buttons above the note**, and **pasting from the web with its formatting**. At first the note editor has only Markdown and shortcuts, and pastes plain text.
 - **Images, tables, formulas, and code blocks in notes.** They show as they are written, as in the current Nesso.
