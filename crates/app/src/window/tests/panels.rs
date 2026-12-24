@@ -79,7 +79,7 @@ fn a_hidden_panel_comes_back_to_be_written_in() {
 }
 
 #[test]
-fn selecting_does_not_show_the_details() {
+fn finding_a_concept_shows_the_details_but_selecting_it_does_not() {
     let mut window = Window::scene("hidden-details");
     window.press(Key::Escape);
     window.click_on("label", "Working memory");
@@ -88,4 +88,10 @@ fn selecting_does_not_show_the_details() {
     window.press(Key::Text("b".into()));
     assert!(window.records("maps.node", None).is_empty());
     assert_eq!(window.panels(), [true, false]);
+
+    window.shortcut('k');
+    window.write("Spaced");
+    window.press(Key::Enter);
+    assert_eq!(window.selected(), Some("Spaced repetition"));
+    assert_eq!(window.panels(), [true, true]);
 }

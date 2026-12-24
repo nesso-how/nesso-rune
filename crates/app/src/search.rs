@@ -191,7 +191,10 @@ fn choose(nesso: &mut Nesso, id: &str, tx: &mut Tx) {
     let is_project = nesso.explorer.projects().any(|project| *project.id == *id);
     match nesso.search.purpose {
         Purpose::Open if is_project => details::go(nesso, Some(id.into()), None),
-        Purpose::Open => open_concept(nesso, id),
+        Purpose::Open => {
+            open_concept(nesso, id);
+            nesso.details.pane.set_open(true);
+        }
         Purpose::AddToProject => {
             let concept = nesso.details.concept().map(|concept| &*concept.id);
             let params = json!({ "project": id, "concept": concept });
