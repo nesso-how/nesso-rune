@@ -273,10 +273,20 @@ Still to build:
 - Installing a plugin, widening permissions, and publishing always need a person's confirmation.
 - Limit: a program running under the user's account can still read Nesso's files. Permissions prevent mistakes and abuse through Nesso, not a hostile program.
 
+**Trying a plugin while it is written.** `nesso plugin dev` loads it from its folder in the Nesso that is open, on the real document, and reloads it on every save, so the person tries it while the agent writes it.
+
+- The person confirms the first time, seeing what the plugin can read and write. Reloading doesn't ask again, unless it wants more.
+- **On a copy** of the document, in a window of its own, when the person asks. The agent proposes it when a mistake would cost more, such as with a plugin that changes or deletes many concepts.
+- What the agent tries by itself, such as clicks and tests, never runs on the real document.
+- While a plugin is being written, the format of its data often changes, and Nesso refuses it if there are records of the old one. It offers to delete those of that plugin, after asking.
+
 **Proposal:**
 
+- **One API** for plugins and agents: an agent writes small scripts with the same `nesso.list`, `nesso.apply`, and `nesso.run`, instead of making many calls. A script that works can become the command of a plugin. MCP then needs very few tools: run a script, read the documentation, work on a plugin.
+- **No build step:** a plugin is a folder with `package.json` and its code, also in TypeScript and JSX, which `rune-psychoscript` already accepts. It also has the reload on save, which keeps the old code when the new one doesn't start.
 - Agent permissions follow the same model as plugins: record types to read and write, with ready-made levels such as "read" and "read and edit".
 - Types, manifest schema, and documentation are generated from a single API definition, so they can't drift apart.
+- The components of Nesso for layout and text (see "Compatibility") come here, before agents write plugins on those of Rune.
 - Commands for writing a plugin:
 
 | Command | What it does |
