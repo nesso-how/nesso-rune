@@ -272,7 +272,8 @@ fn contents(import: &Import) -> String {
         date = date,
         maps = plural!("count.maps", import.projects),
         concepts = plural!("count.concepts", import.concepts),
-        relations = plural!("count.relations", import.relations)
+        relations = plural!("count.relations", import.relations),
+        ratings = plural!("count.ratings", import.ratings)
     )
 }
 

@@ -119,14 +119,15 @@ Errors are like the core's, with more codes, all in the host's `ErrorCode`. They
 | hidden default type | no type |
 | position of a concept on a map, bend of a relation | `maps.node`, `maps.curve`, with the same numbers |
 | color and text style of a concept on a map | the same in its `maps.node` |
-| plugin data | not read |
+| the ratings of the Review plugin, the last 20 of each concept | `review.answer` |
+| other plugin data | not read |
 
 - **It always adds**, with new ids, so importing twice makes two copies. Updating would mean choosing who wins when both apps changed a concept, too much for something done once or twice.
 - **Built-in relation types** are saved with a code, such as `partOf`, so they get the name that was shown, in the language of the backup, or English if it has none. A name the person changed stays.
 - **Left out and counted:** relations from a concept to itself, which the core refuses, and those that become identical because their types have the same name.
 - **What isn't valid on a map is left out**, such as a place that isn't a number. A concept without a valid place gets an automatic one, but loses its color and style: they are in the same record, which needs a place.
 - **Positions and bends need no conversion.** Only a bent relation that shares a side with others can move by some points, because the previous Nesso measured the bend from another place.
-- **The host names the record types of Maps here and nowhere else**, not as an example to follow, but because this code is deleted a few months after this app replaces the previous Nesso, and a way for plugins to take part in an import would outlive its only use. If the document doesn't have those types, a backup with positions is refused whole: importing it again later would make a second copy.
+- **The host names the record types of Maps and Review here and nowhere else**, not as an example to follow, but because this code is deleted a few months after this app replaces the previous Nesso, and a way for plugins to take part in an import would outlive its only use. If the document doesn't have those types, a backup that needs them is refused whole: importing it again later would make a second copy.
 - **Only the last format is read.** For an older one, the previous Nesso, once updated, makes a new backup.
 
 ### Saving

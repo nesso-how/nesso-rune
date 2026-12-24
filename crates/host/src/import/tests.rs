@@ -62,7 +62,22 @@ fn backup() -> Json {
                 "view": {},
             },
             "preferences": { "version": 8, "preferences": { "locale": "it" } },
-            "plugin-storage": null,
+            "plugin-storage": { "version": 4, "documentId": "urn:uuid:document", "plugins": [
+                { "pluginId": "@nesso-how/notes", "local": false, "revision": 1, "records": [
+                    { "key": "text", "value": "Not read" },
+                ] },
+                { "pluginId": "@nesso-how/review", "local": false, "revision": 3, "records": [
+                    { "key": "progress", "scope": { "kind": "concept", "id": "urn:c:sun" },
+                      "value": { "version": 2, "model": "FSRS-7", "card": {}, "logs": [
+                        { "rating": 1, "reviewTime": "2026-12-20T08:00:00.500Z" },
+                        { "rating": 3, "reviewTime": "2026-12-20T08:10:00.000Z" },
+                      ] } },
+                    { "key": "progress", "scope": { "kind": "concept", "id": "urn:c:deleted" },
+                      "value": { "version": 2, "model": "FSRS-7", "card": {}, "logs": [
+                        { "rating": 4, "reviewTime": "2026-12-20T08:00:00.000Z" },
+                      ] } },
+                ] },
+            ] },
         },
     })
 }
@@ -73,13 +88,15 @@ fn read_json(folder: &Folder, backup: &Json) -> Result<Import, Error> {
     read(&file)
 }
 
-/// A new document with the Maps plugin.
+/// A new document with the plugins that an import writes for.
 fn open(folder: &Folder) -> Storage {
     let mut storage = folder.open().unwrap();
-    let files = concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/maps");
-    let files = Sources::from_dir(files).unwrap();
     let mut plugins = Plugins::new(ScriptOptions::new(), |_, _, _, _| {}, "en", || 0);
-    plugins.enable(files, &mut storage).unwrap();
+    for name in ["maps", "review"] {
+        let files = format!("{}/../../plugins/{name}", env!("CARGO_MANIFEST_DIR"));
+        let files = Sources::from_dir(files).unwrap();
+        plugins.enable(files, &mut storage).unwrap();
+    }
     storage
 }
 
@@ -95,7 +112,7 @@ fn describe(document: &Document) -> Vec<String> {
         })
     };
     let mut records = content(document).0;
-    for type_name in ["maps.node", "maps.curve"] {
+    for type_name in ["maps.node", "maps.curve", "review.answer"] {
         records.extend(document.list(type_name, &Fields::new()).unwrap_or_default());
     }
     let mut lines: Vec<_> = records
@@ -108,7 +125,7 @@ fn describe(document: &Document) -> Vec<String> {
                 Value::Text(text) => format!(" {field}={text}"),
                 Value::Bool(value) => format!(" {field}={value}"),
                 Value::Number(value) => format!(" {field}={value}"),
-                value => panic!("{value:?}"),
+                Value::Date(date) => format!(" {field}={date}"),
             });
             format!("{}{}", record.type_name, fields.collect::<String>())
         })
@@ -117,7 +134,7 @@ fn describe(document: &Document) -> Vec<String> {
     lines
 }
 
-const IMPORTED: [&str; 23] = [
+const IMPORTED: [&str; 25] = [
     "concept name=Leaf",
     "concept name=Moss",
     "concept name=Sun note=A **star**",
@@ -141,6 +158,8 @@ const IMPORTED: [&str; 23] = [
     "relation-type name=Feeds",
     "relation-type name=unused",
     "relation-type name=è parte di",
+    "review.answer at=1797753600500 concept=Sun rating=1",
+    "review.answer at=1797754200000 concept=Sun rating=3",
 ];
 
 #[test]
@@ -154,8 +173,9 @@ fn a_backup_becomes_projects_in_one_undo_step() {
         import.projects,
         import.concepts,
         import.relations,
+        import.ratings,
     ];
-    assert_eq!(counts, [1, 2, 4, 3]);
+    assert_eq!(counts, [1, 2, 4, 3, 2]);
     assert_eq!((import.self_relations, import.identical_relations), (1, 1));
 
     storage.import(import, &person()).unwrap();
@@ -173,8 +193,15 @@ fn importing_again_adds_copies_but_reuses_relation_types() {
         let import = read_json(&folder, &backup()).unwrap();
         storage.import(import, &person()).unwrap();
     }
-    let mut twice: Vec<_> = IMPORTED[..20].iter().flat_map(|line| [*line; 2]).collect();
-    twice.extend(&IMPORTED[20..]);
+    let times = |line: &str| {
+        if line.starts_with("relation-type") {
+            1
+        } else {
+            2
+        }
+    };
+    let twice = IMPORTED.iter().flat_map(|line| vec![*line; times(line)]);
+    let twice: Vec<_> = twice.collect();
     assert_eq!(describe(storage.document()), twice);
 }
 
@@ -256,7 +283,7 @@ fn a_color_or_a_style_is_kept_only_if_it_is_valid() {
 }
 
 #[test]
-fn without_the_maps_plugin_nothing_is_imported() {
+fn without_the_plugins_nothing_is_imported() {
     let folder = Folder::new();
     let mut storage = folder.open().unwrap();
     let import = read_json(&folder, &backup()).unwrap();
@@ -319,6 +346,7 @@ fn an_import_needs_permission_for_all_it_writes() {
         "project",
         "relation",
         "relation-type",
+        "review.answer",
     ];
     for missing in all {
         let import = read_json(&folder, &backup()).unwrap();
@@ -410,6 +438,18 @@ fn a_backup_that_cannot_be_read_says_why() {
         (
             "/records/document/graph/@graph/4/@id",
             json!(PART_OF),
+            Damaged,
+        ),
+        ("/records/plugin-storage/version", json!(3), OlderFormat),
+        ("/records/plugin-storage/version", json!(5), NewerFormat),
+        (
+            "/records/plugin-storage/plugins/1/records/0/value/logs/0/rating",
+            json!(0),
+            Damaged,
+        ),
+        (
+            "/records/plugin-storage/plugins/1/records/0/value/logs/0/reviewTime",
+            json!("yesterday"),
             Damaged,
         ),
     ];

@@ -52,7 +52,6 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 
 In this order for now, each defined when its turn comes:
 
-2. **Review,** the second plugin. It comes before agents, so that they find an API that two very different plugins already use, and before Reading, because it is smaller and needs nothing uncertain such as PDF. Still to build is importing the ratings.
 3. **Agents,** in this order:
    1. CLI and permissions.
    2. The Export and Import plugins (see "Export and import"). They are small, and try the permissions and the commands of plugins before agents use them.
@@ -201,10 +200,9 @@ A theme is only data, without code, as in the current Nesso: it declares its lig
 
 **Review**
 
-How it works is in [its README](plugins/review/README.md). Still to build:
+How it works is in [its README](plugins/review/README.md). Relations and excerpts, statistics, and a review across all projects can come later.
 
-- **The import** brings the ratings of the current Nesso, as it does with the data of Maps: a backup already holds them, the last 20 of each concept. It has to come in the same import as the concepts, because they get new ids.
-- Relations and excerpts, statistics, and a review across all projects can come later.
+Before this app replaces the current Nesso, a long history has to stop slowing the view down: it reads and calculates every rating at each drawing, so at about 55,000 ratings it passes the 250 ms a view can take, and stops. The likely remedy is to calculate a concept again only when its ratings change.
 
 **Examples of other plugin records**
 
