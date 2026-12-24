@@ -119,11 +119,20 @@ def record(folder):
     # How far a pixel is outside the rounded edge.
     outside = f"hypot(max(abs(X+.5-{width}/2)-{width}/2+29,0),max(abs(Y+.5-{height}/2)-{height}/2+29,0))-29"
     one = f"color=black:s={width}x{height}:r={PLAYED},trim=end_frame=1"
+    # The buttons macOS draws on a window: Rune leaves them out, or adds guides around them (--chrome).
+    button = f"round(clip(X/{SCALE}/23,1,3))"
+    inside = f"7*{SCALE}+.5-hypot(X+.5-23*{SCALE}*{button},Y+.5-20*{SCALE})"
+    red, green, blue = (
+        f"if(eq({button},1),{close},if(eq({button},2),{minimize},{zoom}))"
+        for close, minimize, zoom in [(255, 254, 40), (95, 188, 200), (87, 46, 64)]
+    )
     filters = f"""
         [0]sendcmd=f={folder}/pointer.txt[app];
         [app][1]overlay=format=gbrp[pointed];
         {one},format=rgba,geq=r=220:g=223:b=227:a='255*clip({outside}+2.5,0,1)'[border];
-        [pointed][border]overlay=format=gbrp[framed];
+        [pointed][border]overlay=format=gbrp[bordered];
+        {one},format=rgba,geq=r='{red}':g='{green}':b='{blue}':a='255*clip({inside},0,1)'[buttons];
+        [bordered][buttons]overlay=format=gbrp[framed];
         {one},format=gray,geq=lum='255*clip(.5-({outside}),0,1)'[shape];
         [framed][shape]alphamerge,format=bgra
     """
