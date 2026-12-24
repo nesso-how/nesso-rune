@@ -5,7 +5,7 @@ use rune::PhysicalInput;
 
 impl Window {
     /// Holds Shift, or lets it go.
-    fn shift(&mut self, shift: bool) {
+    pub fn shift(&mut self, shift: bool) {
         let mods = Mods {
             shift,
             ..Mods::default()
@@ -20,7 +20,7 @@ impl Window {
     }
 
     /// What the panel counts.
-    fn counted(&self) -> String {
+    pub fn counted(&self) -> String {
         self.ui.state.details.count()
     }
 

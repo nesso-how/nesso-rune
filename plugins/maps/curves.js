@@ -1,5 +1,6 @@
-// The lines between the boxes of a map, `{ id, x, y, w, h }`. This runs at every frame of a drag,
-// for hundreds of relations: what looks written the long way is what was slow otherwise.
+// The lines between the boxes of a map, `{ id, x, y, w, h }`: its concepts, and what encloses several,
+// which has `members`. This runs at every frame of a drag, for hundreds of relations: what looks
+// written the long way is what was slow otherwise.
 
 // The sides of a box: where they face, and whether they are vertical.
 const RIGHT = { key: ">", x: 1, y: 0, vertical: true };
@@ -119,10 +120,17 @@ function spread(ends) {
   }
 }
 
-// The lines of `{ id, a, b, type, label, bend }`, where a and b are boxes and a label is
-// `{ text, w }`. A line is `{ ids, points, tip, label, middle, bends }`: with a tip it ends with an
-// arrowhead, and a label is in the middle. A segment that several relations share has the ids of
-// them all, and those in it can't be bent.
+const idsOf = ({ id, ids }) => ids ?? [id];
+
+// An end that encloses several concepts stays there.
+const movable = (end, box) => (box.members ? [] : [end]);
+
+// The lines of `{ id, ids, a, b, type, label, bend }`, where a and b are boxes, a label is
+// `{ text, w }`, and only one that stands for several relations has `ids`. A line is `{ ids, merged,
+// points, tip, label, middle, ends }`: with a tip it ends with an arrowhead, a label is in the
+// middle, `merged` is one that stands for several, and `ends` are those that can be moved, both only
+// if it can also be bent. A segment that several relations share has the ids of them all, and those
+// in it can't be bent.
 function route(relations) {
   const ends = [];
   const end = (id, box, side, to) => {
@@ -157,7 +165,8 @@ function route(relations) {
   }
   spread(ends);
 
-  const lines = alone.map(({ id, label, bend, rest, from, to }) => {
+  const lines = alone.map((relation) => {
+    const { a, b, label, bend, rest, from, to } = relation;
     const points = curve(from.point, from.side, to.point, to.side);
     let at = middle(points);
     if (bend) {
@@ -166,22 +175,29 @@ function route(relations) {
       for (const i of [2, 3, 4, 5]) points[i] += ((wanted[i % 2] - at[i % 2]) * 4) / 3;
       at = wanted;
     }
-    return { ids: [id], points, tip: true, label, middle: at, bends: true };
+    const ends = [...movable("source", a), ...movable("target", b)];
+    const merged = Boolean(relation.ids);
+    return { ids: idsOf(relation), merged, points, tip: true, label, middle: at, ends };
   });
-  for (const { side, length, label, reaches, root, leaves } of shared) {
-    const ids = leaves.map(({ id }) => id);
+  for (const { box, side, length, label, reaches, members, root, leaves } of shared) {
+    const ids = members.flatMap(({ relation }) => idsOf(relation));
+    const [near, far] = reaches ? ["target", "source"] : ["source", "target"];
     const [x, y] = root.point;
     const fork = [x + side.x * length, y + side.y * length];
     const line = (from, side1, to, side2) =>
       reaches ? curve(to, side2, from, side1) : curve(from, side1, to, side2);
     const points = line(root.point, side, fork, OPPOSITE.get(side));
-    lines.push({ ids, points, tip: reaches, label, middle: middle(points) });
+    const ends = movable(near, box);
+    lines.push({ ids, points, tip: reaches, label, middle: middle(points), ends });
     // Otherwise the branches would leave as one line.
     const fan = Math.min(40, 120 / (leaves.length - 1));
-    leaves.forEach(({ id, side: leafSide, point }, i) => {
+    leaves.forEach(({ side: leafSide, point }, i) => {
+      const { relation, other } = members[i];
       const points = line(fork, side, point, leafSide);
       points[(reaches ? 4 : 2) + (side.vertical ? 1 : 0)] += (i - (leaves.length - 1) / 2) * fan;
-      lines.push({ ids: [id], points, tip: !reaches });
+      const merged = Boolean(relation.ids);
+      const ends = movable(far, other);
+      lines.push({ ids: idsOf(relation), merged, points, tip: !reaches, ends });
     });
   }
   return lines;

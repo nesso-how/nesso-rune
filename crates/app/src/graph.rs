@@ -306,7 +306,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
     let on_hover = |nesso: &mut Nesso, id| nesso.graph.hovered = id;
     let camera = &nesso.graph.camera;
     let scene = scene(theme, camera, layers, "", None, Some(on_hover), on_event);
-    with_controls::<Nesso>(theme, camera, SHOW_ALL, scene)
+    with_controls::<Nesso>(theme, camera, SHOW_ALL, Vec::new(), scene)
 }
 
 /// A line from the first bubble to the edge of the second, and its tip. None if they touch.

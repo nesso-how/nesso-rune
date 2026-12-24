@@ -35,10 +35,10 @@ const bytes = (points) =>
 
 // A section is drawn along with a view, and the window has one camera for the scenes of both.
 let inView = false;
-ui.scene = ({ layers = [], whole, ...props }) => {
+ui.scene = ({ layers = [], whole, ...props }, children) => {
   if (!inView) throw new Error("ui.scene: only a view can have one, not a section or a list");
   const packed = layers.map((layer) => ({ ...layer, points: bytes(layer?.points) }));
-  return scene({ ...props, layers: packed, whole: [] });
+  return scene({ ...props, layers: packed, whole: [] }, children);
 };
 
 const plugin = require("../init.js");

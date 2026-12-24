@@ -8,7 +8,8 @@ use crate::{
     graph::{self, Graph},
     import::{self, Importing},
     messages::{self, Question},
-    plugins, remembered,
+    plugins::{self, Shortcuts},
+    remembered,
     search::{self, Search},
 };
 use nesso_core::{Author, Document, Permissions};
@@ -22,8 +23,8 @@ use nesso_ui::components::split_view::{PaneState, pane, split_view};
 use nesso_ui::{root, theme, tooltips};
 use rune::machine::Effects;
 use rune::{
-    AppHandle, ColorScheme, Cx, El, Key, KeyEvent, QuitReason, QuitResponse, Tx, WindowPlacement,
-    col,
+    AppHandle, ColorScheme, Cx, El, Key, KeyEvent, Mods, QuitReason, QuitResponse, Tx,
+    WindowPlacement, col,
 };
 use serde_json::{Value as Json, json};
 use std::{
@@ -49,6 +50,7 @@ pub struct Nesso {
     pub problems: Problems,
     /// Those of the open document. Shared, because a command of theirs changes the rest of this.
     pub plugins: Rc<Plugins>,
+    pub shortcuts: Shortcuts,
     /// Why the last change wasn't made.
     pub refused: Option<String>,
     /// Where to remember the window. None in a scene, which leaves no trace.
@@ -126,6 +128,7 @@ fn step(phase: &mut Phase, event: Event) -> Effects<Effect> {
 impl Nesso {
     pub fn new(handle: AppHandle<Self>) -> Self {
         let camera = Rc::<Camera>::default();
+        let shortcuts = Shortcuts::default();
         Self {
             phase: Phase::Opening,
             handle,
@@ -138,7 +141,8 @@ impl Nesso {
             search: Search::default(),
             import: Importing::default(),
             problems: Problems::default(),
-            plugins: Rc::new(plugins::none(camera.clone())),
+            plugins: Rc::new(plugins::none(camera.clone(), shortcuts.clone())),
+            shortcuts,
             camera,
             refused: None,
             folder: None,
@@ -310,7 +314,7 @@ impl Nesso {
     /// Enables the plugins in the document just opened, and shows it.
     pub fn start(&mut self) {
         if let Phase::Open(storage) = &mut self.phase {
-            let mut plugins = plugins::none(self.camera.clone());
+            let mut plugins = plugins::none(self.camera.clone(), self.shortcuts.clone());
             if let Err(error) = plugins.enable(plugins::bundled(), storage) {
                 self.refused = Some(error.message);
             }
@@ -367,7 +371,7 @@ pub fn poll(nesso: &mut Nesso, now: f64, tx: &mut Tx) -> bool {
     graph::poll(nesso, tx) || toast || picker
 }
 
-pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, _: &mut Tx) -> bool {
+pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, tx: &mut Tx) -> bool {
     // A dialog keeps the keys for itself.
     let dialog = nesso.question.is_some()
         || nesso.picker.is_open()
@@ -399,13 +403,24 @@ pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, _: &mut Tx) -> bool {
     }
     // A menu leaves the letters that none of its items starts with.
     let menu = nesso.details.menu.is_some() || nesso.explorer.menu.is_some();
-    if !menu && matches!(&key.key, Key::Text(text) if text.eq_ignore_ascii_case("f")) {
-        let camera = match nesso.explorer.open {
-            Some(_) => &nesso.camera,
-            None => &nesso.graph.camera,
-        };
-        camera.show_all();
-        return true;
+    if let Key::Text(letter) = &key.key
+        && !menu
+    {
+        let letter = letter.to_ascii_uppercase();
+        if letter == "F" {
+            let camera = match nesso.explorer.open {
+                Some(_) => &nesso.camera,
+                None => &nesso.graph.camera,
+            };
+            camera.show_all();
+            return true;
+        }
+        let press = letter.parse().ok();
+        let press = press.and_then(|letter: char| nesso.shortcuts.borrow().get(&letter)?.upgrade());
+        if let Some(press) = press.filter(|_| key.mods == Mods::NONE) {
+            press.run(nesso, tx, Vec::new());
+            return true;
+        }
     }
     details::on_key(nesso, &key.key)
 }

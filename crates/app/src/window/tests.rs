@@ -9,6 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod boxes;
 mod colors;
 mod connections;
 mod graph;
