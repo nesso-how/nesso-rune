@@ -28,7 +28,7 @@ fn a_project_goes_to_a_file_and_comes_back_as_a_copy() {
     fs::create_dir_all(&folder.0).unwrap();
     let file = folder.0.join("Memory.json");
     let mut window = Window::scene("explorer");
-    let concept = window.names("concept").len();
+    let concepts = window.names("concept").len();
     let rated = nesso_host::records(window.document(), "concept", None)[0]
         .id
         .to_string();
@@ -50,14 +50,14 @@ fn a_project_goes_to_a_file_and_comes_back_as_a_copy() {
     }
     assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 1);
 
-    let mut other = Window::scene("first-launch");
-    other.click_on("link", "Import JSON");
-    other.choose_file(Some(&file));
-    assert_eq!(other.names("project"), ["Memory"]);
-    assert_eq!(other.names("concept").len(), concept);
-    other.click("Undo");
-    assert!(other.names("concept").is_empty());
-    assert!(other.ui.state.done.is_none());
+    let projects = window.names("project").len();
+    window.choose_command("Import JSON");
+    window.choose_file(Some(&file));
+    assert_eq!(window.names("project").len(), projects + 1);
+    assert_eq!(window.names("concept").len(), concepts * 2);
+    window.click_on("button", "Undo");
+    assert_eq!(window.names("concept").len(), concepts);
+    assert!(window.ui.state.done.is_none());
 }
 
 #[test]

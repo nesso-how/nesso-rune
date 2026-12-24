@@ -163,6 +163,31 @@ fn a_file_takes_everything_to_an_empty_document_in_one_step() {
     assert!(to.storage.document().next_undo().is_none());
 }
 
+/// Its field has the name that JSON-LD often gives to what a record is.
+#[test]
+fn a_relation_keeps_its_type() {
+    let file = sample().export(json!({}));
+    let mut nodes = file["@graph"].as_array().unwrap().iter();
+    let relation = nodes.find(|it| it["@id"] == *uuid(5, 0)).unwrap();
+    assert_eq!(relation["@type"], "relation");
+    assert_eq!(relation["fields"]["type"], json!({ "@id": *uuid(4, 0) }));
+
+    let mut to = open(&ALL);
+    to.import(&file).unwrap();
+    let document = to.storage.document();
+    let relations = document.list("relation", &Fields::new()).unwrap();
+    let kinds = relations.iter().map(|it| match &it.fields["type"] {
+        Value::Ref(id) => document.get(id).unwrap().fields["name"].clone(),
+        other => other.clone(),
+    });
+    let mut kinds: Vec<_> = kinds.map(|name| format!("{name:?}")).collect();
+    kinds.sort();
+    assert_eq!(
+        kinds,
+        ["lights", "moves"].map(|name| format!("{:?}", text(name)))
+    );
+}
+
 #[test]
 fn personal_data_is_in_the_file_only_if_asked_for() {
     let mut nesso = sample();
@@ -297,11 +322,19 @@ fn a_file_that_is_not_right_changes_nothing() {
         (&edited("/nesso/types", json!({})), "have another form"),
         (
             &edited("/nesso/types/concept/version", 2.into()),
-            "version 2, and here 1",
+            "Update Nesso here",
+        ),
+        (
+            &edited("/nesso/types/maps.node/version", 2.into()),
+            "Update the maps plugin here",
+        ),
+        (
+            &edited("/nesso/types/maps.node/version", 0.into()),
+            "Update the maps plugin where the file was made",
         ),
         (
             &edited("/nesso/types/maps.node/key", json!([])),
-            "have another form",
+            "Update the maps plugin both here and where",
         ),
         (&edited("/@graph", json!({})), "@graph must be the list"),
         (&edited("/@graph/0", Json::Null), "@graph[0] must have"),

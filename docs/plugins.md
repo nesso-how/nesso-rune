@@ -93,7 +93,7 @@ export const sections = {
 | `get(id, fields)` | gives a record as `{ id, type, fields }`, or `null` |
 | `list(type, filter, fields)` | gives those of a type, by id; the filter, optional, is the fields they must have |
 | `apply(operations)` | makes a batch of `{ create: type, id, fields }`, `{ update: id, fields }`, and `{ delete: id }` |
-| `types()` | gives the record types of the document that the plugin can read, by name, each as in a manifest and always with its `key` and `personal`. A type whose plugin isn't enabled is `personal`, because nobody says otherwise |
+| `types()` | gives the record types of the document that the plugin can read, by name, each as in a manifest and always with its `key` and `personal`. `personal` is also `true` for a type whose plugin isn't enabled: only its manifest could say that it isn't, and leaving out too much can be corrected, while giving away too much can't |
 | `run(command, params)` | runs a command of Nesso and gives its result; undo and redo are refused, because they can't be part of another change. In an event it is different, see "Events" |
 | `select(ids, options)` | in an event, selects these records and no others; `[]` goes back to the project, and `{ rename: true }` lets the person write the name, if it is only one concept: over its rectangle, if the scene of the view has a colored one with that id alone, otherwise in the panel |
 | `measure(text, style)` | gives the width of a line of text in points; the style, optional, has `size` and `bold`. Italic is as wide, because our font has none and Rune slants the upright one |
@@ -141,7 +141,10 @@ export const commands = {
 - **The command gets the text of the file,** not its path nor its name. One that isn't UTF-8 text is refused. A command can take one file.
 - Only a `boolean` can have a label for now.
 - **A command that returns a file** gives `{ name, contents }`, both texts. The name is only a proposal, without folders.
-- **In the window** the commands are in the "…" menu of the right panel when nothing is selected, for the open project or for the graph. Only those are there whose required parameters Nesso can fill: a reference to a `project`, which is the open one, a file, and what has a label. Those that take a file are also on the page of an empty document.
+- **Where a command shows in the window:** in the "…" menu of the right panel when nothing is selected, for the open project or for the graph, and only if Nesso can fill all its required parameters. It can fill three kinds: a reference to a `project`, with the open one, a file, and what has a label. So:
+  - a command that requires a project isn't in the menu of the graph, and one where it is optional is in both, and runs without it from the graph;
+  - a command that requires anything else, such as a concept, isn't in the menu, and is for views, sections, and the terminal;
+  - an optional parameter of any other kind doesn't hide the command, which runs without it.
 - An error that the command throws is shown to the person as it is, so write it for them, with `nesso.text`.
 
 ## Views and sections

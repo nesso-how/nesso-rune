@@ -1,7 +1,7 @@
 //! The groups and projects on the left, and what a person can do to them.
 
 use crate::{
-    commands, details,
+    details,
     filter::Filter,
     import,
     messages::Question,
@@ -645,7 +645,7 @@ pub fn title(nesso: &Nesso) -> &str {
 }
 
 /// What to do when there is nothing yet.
-pub fn first_launch(nesso: &Nesso, theme: &'static Theme) -> El {
+pub fn first_launch(theme: &'static Theme) -> El {
     let new = Button::new(t!("new-project"))
         .variant(ButtonVariant::Submit)
         .icon(&icons::PLUS)
@@ -655,18 +655,10 @@ pub fn first_launch(nesso: &Nesso, theme: &'static Theme) -> El {
         .icon(&icons::DOWNLOAD)
         .on_press(import::open);
     let import = import.build(theme).key(import::KEY);
-    let links = commands::links(nesso, theme);
-    let links = links.map(|link| row().w_full().justify_center().child(link));
     empty_state(
         theme,
         t!("first-launch.title"),
         t!("first-launch.text"),
-        Some(
-            col()
-                .gap(8.0)
-                .child(new.build(theme))
-                .child(import)
-                .children(links),
-        ),
+        Some(col().gap(8.0).child(new.build(theme)).child(import)),
     )
 }

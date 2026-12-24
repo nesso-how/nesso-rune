@@ -72,10 +72,19 @@ function check(records: Item[], theirs: Types, ours: Types) {
     const their = Object.hasOwn(theirs, type) ? theirs[type] : null;
     const { version, key, fields } = ours[type];
     if (isObject(their) && isSame([their.version, their.key, their.fields], [version, key, fields])) continue;
+    const [plugin, own] = type.split(".");
+    const [en, it] = own ? [`the ${plugin} plugin`, `il plugin ${plugin}`] : ["Nesso", "Nesso"];
+    // With the same version nobody can say which side is older.
+    const [older, newer] = [their?.version < version, their?.version > version];
+    const where = older
+      ? { en: "where the file was made, then export it again", it: "dove è stato creato il file, poi esportalo di nuovo" }
+      : newer
+        ? { en: "here, then import the file again", it: "qui, poi importa di nuovo il file" }
+        : { en: "both here and where the file was made, then export it again", it: "sia qui sia dove è stato creato il file, poi esportalo di nuovo" };
     throw new Error(
       nesso.text({
-        en: `In the file ${type} records have another form: version ${their?.version}, and here ${version}. Update Nesso and the plugins on both sides, then export it again`,
-        it: `Nel file i dati ${type} hanno un'altra forma: versione ${their?.version}, e qui ${version}. Aggiorna Nesso e i plugin da entrambe le parti, poi esportalo di nuovo`,
+        en: `In the file ${type} records have another form: version ${their?.version}, and here ${version}. Update ${en} ${where.en}`,
+        it: `Nel file i dati ${type} hanno un'altra forma: versione ${their?.version}, e qui ${version}. Aggiorna ${it} ${where.it}`,
       }),
     );
   }

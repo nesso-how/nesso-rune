@@ -8,7 +8,6 @@ use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::checkbox::Checkbox;
 use nesso_ui::components::context_menu::{MenuItem, context_menu, menu_button};
 use nesso_ui::components::dialog::dialog;
-use nesso_ui::components::link::link;
 use nesso_ui::{Theme, t};
 use rune::machine::Effects;
 use rune::{El, FileDialogOptions, Tx, col};
@@ -223,15 +222,6 @@ fn start(request: Request) -> impl Fn(&mut Nesso, &mut Tx) {
         nesso.details.menu = None;
         handle(nesso, Event::Start(request.clone()), tx);
     }
-}
-
-/// Those that take a file, for a document with nothing in it yet.
-pub fn links(nesso: &Nesso, theme: &'static Theme) -> impl Iterator<Item = El> {
-    let requests = requests(nesso).filter(|it| it.command.dialogs.opens.is_some());
-    requests.map(|request| {
-        let link = link(theme, &request.command.label);
-        link.on_press(start(request)).build(theme)
-    })
 }
 
 pub fn view(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {

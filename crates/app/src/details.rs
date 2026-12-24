@@ -492,10 +492,10 @@ fn visit(nesso: &mut Nesso, entered: bool, _: &mut Tx) {
     }
 }
 
-/// Nothing if the document is empty, and empty while it is hidden.
+/// Nothing if there is nothing to be about, and empty while it is hidden.
 pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<El>) -> Option<El> {
     let details = &nesso.details;
-    if nesso.explorer.empty {
+    if details.subjects.is_empty() && details.concepts.is_empty() {
         return None;
     }
     if !details.pane.is_open() {

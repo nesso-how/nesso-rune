@@ -577,7 +577,7 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
                     center::view(nesso, theme, &mut overlays),
                 )
             } else if nesso.explorer.empty {
-                (Vec::new(), Some(explorer::first_launch(nesso, theme)))
+                (Vec::new(), Some(explorer::first_launch(theme)))
             } else {
                 let graph = graph::view(nesso, theme);
                 (center::actions(nesso, theme), Some(graph))
