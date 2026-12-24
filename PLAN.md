@@ -26,9 +26,9 @@ The basic app and review are done. The next ones, in this order for now, each de
    3. Themes as plugins, and the ready-made relation types.
    4. Commands for writing plugins.
    5. MCP.
-4. **Reading:** PDF, sources, excerpts.
-5. **Sync through a folder.** It comes before the release because the current Nesso has it, and whoever moves to this app would lose it.
-6. **Release:** installing external plugins, publishing, Windows and Linux, updates.
+4. **Sync through a folder.** It comes before the release because the current Nesso has it, and whoever moves to this app would lose it.
+5. **Release:** installing external plugins, publishing, Windows and Linux, updates.
+6. **Reading:** PDF, sources, excerpts. It comes after the release because the current Nesso doesn't have it, so nobody loses anything by moving.
 7. **Backend:** sign-in and encrypted sync.
 
 ### To try by hand
@@ -46,8 +46,8 @@ What needs gestures or a real window is merged after its tests and listed here. 
 Each one opens the milestone that needs its answer. If it fails, we stop and revisit the decision behind it.
 
 - **CLI** (3). An agent creates, tests, and fixes a plugin without help.
-- **PDF** (4). Try `reader-rune-view` from `anomalyco/darkline` (MIT or Apache 2.0): a viewer that embeds in Rune, with text selection. It uses a different Rune revision from ours. Succeeds if a saved passage is found again after reopening.
-- **Windows and Linux** (6). On Windows, a program with a window doesn't normally write to the terminal: check whether `nesso` needs a small second executable there. The storage locks the data folder, and waits until it is on disk, by opening it as a file: Windows normally refuses, so the document probably won't open there until that is changed. New ids also rest on weaker random sources there: check whether they are enough. On Linux, check that commands run on a machine without a display. There other users may also be able to read the data folder, which on macOS they can't: create it readable only by its owner. On Linux Rune has no native menus, so right-clicking in a note opens nothing until we show its menu with ours, through `Menu::from_popup_menu`.
+- **PDF** (6). Try `reader-rune-view` from `anomalyco/darkline` (MIT or Apache 2.0): a viewer that embeds in Rune, with text selection. It uses a different Rune revision from ours. Succeeds if a saved passage is found again after reopening.
+- **Windows and Linux** (5). On Windows, a program with a window doesn't normally write to the terminal: check whether `nesso` needs a small second executable there. The storage locks the data folder, and waits until it is on disk, by opening it as a file: Windows normally refuses, so the document probably won't open there until that is changed. New ids also rest on weaker random sources there: check whether they are enough. On Linux, check that commands run on a machine without a display. There other users may also be able to read the data folder, which on macOS they can't: create it readable only by its owner. On Linux Rune has no native menus, so right-clicking in a note opens nothing until we show its menu with ours, through `Menu::from_popup_menu`.
 
 ## 3. Design
 
@@ -319,7 +319,7 @@ The server receives **encrypted** data and can't read it. The declarations of pl
 
 ### Compatibility
 
-Five contracts can't change freely from when this app replaces the current Nesso, after milestone 6. From then on every format change converts the data already written. Until then a change can make a document unreadable: the current Nesso stays the main one, and its backup is imported again.
+Five contracts can't change freely from when this app replaces the current Nesso, after the release milestone. From then on every format change converts the data already written. Until then a change can make a document unreadable: the current Nesso stays the main one, and its backup is imported again.
 
 | Contract | Used by | Version |
 |---|---|---|
@@ -329,7 +329,7 @@ Five contracts can't change freely from when this app replaces the current Nesso
 | Plugin API and manifest | plugins | `major.minor`, as today |
 | Exported file | import, export | with the format of the document |
 
-Declare the plugin API 1.0 only when Maps, Reading, and Review all work on it.
+Declare the plugin API 1.0 only when Maps, Reading, and Review all work on it: so after the release, and until then plugins by others use a 0.x version, which can still change.
 
 **From 1.0 on,** so that plugins written by others keep working:
 
@@ -364,7 +364,7 @@ Prefer configuration of existing tools over scripts of our own.
 | What | When |
 |---|---|
 | `nesso plugin check` on bundled plugins | with the CLI |
-| A release workflow for macOS, started by a `v*` tag: `rune bundle` signs the app and has Apple approve it. Updates wait for milestone 6 | to decide |
+| A release workflow for macOS, started by a `v*` tag: `rune bundle` signs the app and has Apple approve it. Updates wait for the release milestone | to decide |
 | `retro`, a skill that looks at past sessions for repeated corrections | when there are enough sessions to learn from |
 | `SECURITY.md` | before giving the app to anyone |
 | `CHANGELOG.md`, the release process, and a `release` skill | with the release workflow |
@@ -377,7 +377,7 @@ Prefer configuration of existing tools over scripts of our own.
 - **A row of formatting buttons above the note**, and **pasting from the web with its formatting**. At first the note editor has only Markdown and shortcuts, and pastes plain text.
 - **Images, tables, formulas, and code blocks in notes.** They show as they are written, as in the current Nesso.
 - **Heavy views:** a view is always drawn in full, as at every frame of a drag (times in [the README of Maps](plugins/maps/README.md)). If a real one is slow, use Rune's `view.Memo`, similar to React's `useMemo`, for its parts. It can't hold a `Scene`: a map would keep the layers that don't change in variables of the plugin. To check in use, on real maps and on a slower computer.
-- **Replacing the current Nesso:** how its users move to this one, such as whether its own update installs this app, is decided at the end of milestone 6, when this app can take its place. The backend comes after. The import and its dialog are deleted a few months after that; whoever comes later can import with an earlier version and then update.
+- **Replacing the current Nesso:** how its users move to this one, such as whether its own update installs this app, is decided at the end of the release milestone, when this app can take its place. Reading and the backend come after. The import and its dialog are deleted a few months after that; whoever comes later can import with an earlier version and then update.
 - **Reading plugin:** highlighting creates an excerpt, which becomes a concept when you rewrite it in your own words. Agreed direction, to pick up when the plugin is designed. Sources and excerpts open inside the project and don't appear in the Explorer.
 - **Fixed content in the right panel**, such as a timer or a chat: only if a real plugin needs it.
 - **Functions shared between plugins:** when a real case needs them. OpenCode Rune already has a similar model (`Contracts`).

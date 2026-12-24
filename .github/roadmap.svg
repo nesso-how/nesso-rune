@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="840" height="296" viewBox="0 0 840 296" role="img" aria-labelledby="title">
-  <title id="title">Roadmap: basic app (done), review (done), agents (now), reading, folder sync, release, server</title>
+  <title id="title">Roadmap: basic app (done), review (done), agents (now), folder sync, release, reading, server</title>
   <!-- When a milestone ends, make it and the link after it "done", the next one "now", and update the title and the last line. -->
   <style>
     svg { --bg: #fff; --text: #2f3237; --muted: #62666d; --border: #dcdfe3; --line: #8d929a; --now: #1a202b; --on-now: #fff; --done: #dceee8; --done-line: #6fae98; --accent: #2f8f6f }
@@ -58,9 +58,9 @@
   <g class="done" transform="translate(112 86)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Basic app</text></g>
   <g class="done" transform="translate(318 66)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Review</text></g>
   <g class="now" transform="translate(524 96)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Agents</text></g>
-  <g transform="translate(724 74)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Reading</text></g>
-  <g transform="translate(662 196)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Folder sync</text></g>
-  <g transform="translate(430 214)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Release</text></g>
+  <g transform="translate(724 74)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Folder sync</text></g>
+  <g transform="translate(662 196)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Release</text></g>
+  <g transform="translate(430 214)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Reading</text></g>
   <g transform="translate(190 192)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Server</text></g>
 
   <circle cx="37" cy="267" r="4" fill="var(--accent)"/>

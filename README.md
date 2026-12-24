@@ -18,14 +18,14 @@ Nesso today is built around concepts and maps. The redesign covers the whole pat
 
 ## Roadmap
 
-[![Roadmap: basic app (done), review (done), agents (now), reading, folder sync, release, server](.github/roadmap.svg)](PLAN.md#2-milestones)
+[![Roadmap: basic app (done), review (done), agents (now), folder sync, release, reading, server](.github/roadmap.svg)](PLAN.md#2-milestones)
 
 1. **Basic app** (done): projects in groups, concepts with notes in Markdown, maps, a graph across projects, search, undo, and daily backups. It can import a backup of the current Nesso, which stays as it is.
 2. **Review** (done): questions about each concept, when you are about to forget it.
 3. **Agents** (now): agents and scripts already work from the terminal, and read or edit only if you let them. Next come export and import, settings, themes, commands for writing plugins, and MCP.
-4. **Reading:** PDFs and other sources, with excerpts to keep.
-5. **Folder sync:** the same document on all your computers, through a folder they already share.
-6. **Release:** plugins made by others, Windows and Linux, and updates. From here on it can replace the current Nesso.
+4. **Folder sync:** the same document on all your computers, through a folder they already share.
+5. **Release:** plugins made by others, Windows and Linux, and updates. From here on it can replace the current Nesso.
+6. **Reading:** PDFs and other sources, with excerpts to keep.
 7. **Server:** sync through a server that can't read your data.
 
 ## Try it
