@@ -19,7 +19,6 @@ macro_rules! icons {
 
 icons! {
     ARROW_DOWN = r#"<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>"#;
-    ARROW_LEFT = r#"<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>"#;
     ARROW_RIGHT = r#"<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>"#;
     ARROW_UP = r#"<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>"#;
     ARROW_UP_DOWN = r#"<path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/>"#;

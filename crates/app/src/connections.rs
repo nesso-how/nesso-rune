@@ -13,7 +13,7 @@ use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::list_row::{ControlSize, ListRow};
 use nesso_ui::components::text_field::field;
 use nesso_ui::{Theme, icons};
-use rune::{El, Span, Tx, col, icon, rich, row, text};
+use rune::{El, Tx, col, row, text};
 use serde_json::{Value as Json, json};
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -128,48 +128,48 @@ pub fn kind(document: &Document, relation: &Record) -> String {
     name.unwrap_or_default().trim().to_owned()
 }
 
-/// Nothing without connections.
-pub fn view(nesso: &Nesso, theme: &'static Theme) -> Option<El> {
-    let all = &nesso.details.connections.all;
-    let rows = all
-        .iter()
-        .map(|connection| connection_row(theme, connection));
-    (!all.is_empty()).then(|| list(theme, "Connections", rows))
+/// A list for each direction that has connections.
+pub fn view(nesso: &Nesso, theme: &'static Theme) -> impl Iterator<Item = El> {
+    let lists = [("Connects to", true), ("Connected from", false)];
+    lists.into_iter().filter_map(move |(label, leaves)| {
+        let all = nesso.details.connections.all.iter();
+        let mut those = all.filter(|c| c.leaves == leaves).peekable();
+        those.peek()?;
+        Some(list(theme, label, those.map(|c| connection_row(theme, c))))
+    })
 }
 
 /// It opens the other concept.
 fn connection_row(theme: &'static Theme, connection: &Connection) -> El {
-    let Connection { kind, here, .. } = connection;
-    let other = name(&connection.other);
-    // The type reads in the direction of the arrow.
-    let (title, start) = match (kind.is_empty(), connection.leaves) {
-        (true, _) => (other.to_owned(), 0),
-        (_, true) => (format!("{kind} {other}"), 0),
-        (_, false) => (format!("{other} {kind}"), other.len() + 1),
-    };
-    let arrow = if connection.leaves {
-        &icons::ARROW_RIGHT
-    } else {
-        &icons::ARROW_LEFT
-    };
-    let ink = if *here {
+    let muted = theme.c.text_muted;
+    let ink = if connection.here {
         theme.c.text_base
     } else {
-        theme.c.text_muted
+        muted
     };
-    let (shown, bold) = (title.clone(), Span::new(start, start + kind.len()).bold());
-    let row = ListRow::new(title)
+    let words = [name(&connection.other), &connection.kind];
+    let words = words.into_iter().filter(|word| !word.is_empty());
+    let label = words.clone().collect::<Vec<_>>().join(", ");
+    let words = words.zip([ink, muted]).map(|(word, ink)| {
+        let word = text(word.to_owned()).font(theme.ty.ui).color(ink);
+        word.wrap().max_w_full()
+    });
+    // The type goes under the name if it doesn't fit beside it.
+    let title = row().w_full().flex_wrap().justify_between();
+    let title = title.gaps(0.0, 12.0).children(words);
+    let row = ListRow::new(label)
         .key(&*connection.relation)
-        .title_with(move |font, _| rich(shown, vec![bold]).font(font).color(ink).w_full())
-        .leading(icon(arrow, 14.0).color(theme.c.icon_muted));
-    if !here {
-        return row.build(theme).help("Not in this project");
+        .control_size(ControlSize::Small)
+        .title_with(|_, _| title);
+    if !connection.here {
+        return row.build(theme).px(10.0).help("Not in this project");
     }
     let id = connection.other.id.to_string();
     row.on_press(move |nesso: &mut Nesso| {
         select(nesso, Some(id.clone()));
     })
     .build(theme)
+    .px(10.0)
 }
 
 /// The type of the selected relations, if they have the same, and what they connect.

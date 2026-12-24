@@ -231,14 +231,15 @@ fn find(nesso: &Nesso, name: &str) -> String {
 /// which is also in another project.
 fn connected(nesso: &mut Nesso) -> String {
     concept(nesso);
-    let outside = create(nesso, "concept", json!({ "name": "Savings method" }));
+    let outside = json!({ "name": "Savings method for syllables" });
+    let outside = create(nesso, "concept", outside);
     // By name.
     let [curve, spaced, working] = [0, 1, 2].map(|i| nesso.details.concepts[i].id.to_string());
     let methods = &*nesso.details.projects[1].0.id;
     let shared = json!({ "project": methods, "concept": spaced });
     nesso.run("project.add-concept", shared);
     connect(nesso, &curve, &working, "");
-    connect(nesso, &curve, &outside, "is measured with");
+    connect(nesso, &curve, &outside, "is measured in experiments with");
     connect(nesso, &spaced, &curve, "slows down")
 }
 

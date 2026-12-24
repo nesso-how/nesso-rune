@@ -25,27 +25,45 @@ fn a_connection_opens_the_other_concept() {
     let mut window = Window::scene("connections");
     // Each row is only in the panel of the concept the other opens.
     for _ in 0..2 {
-        window.click_on("list-item", "Spaced repetition slows down");
-        window.click_on("list-item", "slows down Forgetting curve");
+        window.click_on("list-item", "Spaced repetition, slows down");
+        window.click_on("list-item", "Forgetting curve, slows down");
     }
+}
+
+/// Whether the panel shows the connections that leave the concept, and those that arrive.
+fn lists(window: &Window) -> [bool; 2] {
+    ["Connects to", "Connected from"].map(|name| window.shows(name, &["list"]))
+}
+
+#[test]
+fn a_connection_is_in_the_list_of_its_direction() {
+    let mut window = Window::scene("connections");
+    assert_eq!(lists(&window), [true, true]);
+    window.click_on("list-item", "Working memory");
+    assert_eq!(lists(&window), [false, true]);
+    window.click_on("list-item", "Forgetting curve");
+    window.click_on("list-item", "Spaced repetition, slows down");
+    assert_eq!(lists(&window), [true, false]);
 }
 
 #[test]
 fn a_connection_outside_the_project_does_not_open() {
     let mut window = Window::scene("connections");
-    window.click_on("list-item", "is measured with Savings method");
+    window.click_on(
+        "list-item",
+        "Savings method for syllables, is measured in experiments with",
+    );
     assert_eq!(window.selected(), Some("Forgetting curve"));
 }
 
 #[test]
 fn only_one_concept_alone_shows_its_connections() {
     let mut window = Window::scene("map");
-    let shown = |window: &Window| window.shows("Connections", &["list"]);
-    assert!(!shown(&window));
+    assert_eq!(lists(&window), [false, false]);
     window.click_on("label", "Memory");
-    assert!(shown(&window));
+    assert_eq!(lists(&window), [true, true]);
     window.shift_click("Sleep");
-    assert!(!shown(&window));
+    assert_eq!(lists(&window), [false, false]);
 }
 
 #[test]
@@ -103,7 +121,7 @@ fn the_type_of_a_relation_changes_and_goes_away() {
     window.click_on("text-input", "Type");
     window.write("measured");
     window.press(Key::Enter);
-    let measured = "Spaced repetition > is measured with > Forgetting curve";
+    let measured = "Spaced repetition > is measured in experiments with > Forgetting curve";
     assert!(relations(&window).contains(&measured.into()));
 
     window.shortcut('z');
@@ -196,7 +214,7 @@ fn a_concept_from_outside_joins_the_project_in_the_same_step() {
     let mut window = Window::scene("connections");
     let before = relations(&window);
     connect(&mut window, "savings");
-    let relation = "Forgetting curve > - > Savings method";
+    let relation = "Forgetting curve > - > Savings method for syllables";
     assert!(relations(&window).contains(&relation.into()));
     assert_eq!(window.here(), 4);
     window.click("Invert");
