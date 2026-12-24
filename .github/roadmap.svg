@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="296" viewBox="0 0 840 296" role="img" aria-labelledby="title">
+  <title id="title">Roadmap: basic app (now), review, agents, reading, folder sync, release, server</title>
+  <!-- When a milestone ends, make it and the link after it "done", the next one "now", and update the title and the last line. -->
+  <style>
+    svg { --bg: #fff; --text: #2f3237; --muted: #62666d; --border: #dcdfe3; --line: #8d929a; --now: #1a202b; --on-now: #fff; --done: #dceee8; --done-line: #6fae98; --accent: #2f8f6f }
+    @media (prefers-color-scheme: dark) {
+      svg { --bg: #1c1d20; --text: #e3e5e8; --muted: #9a9fa7; --border: #3d4047; --line: #6d7179; --now: #e6e8ec; --on-now: #1a202b; --done: #2f413f; --done-line: #5d9a86; --accent: #6cc9a6 }
+    }
+    text { font: 17px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--muted); text-anchor: middle }
+    .box { fill: var(--bg); stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 5 5 }
+    .done .box { fill: var(--done); stroke: var(--done-line); stroke-dasharray: none }
+    .done text { fill: var(--text) }
+    .now .box { fill: var(--now); stroke: var(--now); stroke-dasharray: none }
+    .now text { fill: var(--on-now) }
+    .links { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 5 5; marker-end: url(#arrow) }
+    .links .done { stroke: var(--done-line); stroke-dasharray: none }
+
+    .ring { fill: none; stroke: var(--accent); stroke-width: 2; opacity: 0 }
+    .now .ring { animation: ring 2.4s ease-out infinite }
+    @keyframes ring { 0% { opacity: .9; transform: none } 80%, 100% { opacity: 0; transform: scale(1.14, 1.42) } }
+    .signal { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 16 400 }
+    .signal use { opacity: 0; animation: signal 8s linear infinite }
+    @keyframes signal { 0% { opacity: 1; stroke-dashoffset: 0 } 10% { opacity: 1; stroke-dashoffset: -90 } 10.1%, 100% { opacity: 0; stroke-dashoffset: -90 } }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important } }
+  </style>
+  <defs>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="12" cy="12" r="1" fill="var(--border)"/></pattern>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 1L10 5L0 9Z" fill="var(--line)" stroke="none"/></marker>
+    <rect id="box" x="-68" y="-23" width="136" height="46" rx="10"/>
+    <path id="link1" d="M182 86C216 86 214 66 248 66"/>
+    <path id="link2" d="M388 66C422 66 420 96 454 96"/>
+    <path id="link3" d="M594 96C626 96 622 74 654 74"/>
+    <path id="link4" d="M724 99C724 140 662 132 662 171"/>
+    <path id="link5" d="M592 196C546 196 546 214 500 214"/>
+    <path id="link6" d="M360 214C310 214 310 192 260 192"/>
+  </defs>
+
+  <rect x=".5" y=".5" width="839" height="295" rx="14" fill="var(--bg)"/>
+  <rect x=".5" y=".5" width="839" height="295" rx="14" fill="url(#dots)" stroke="var(--border)"/>
+
+  <g class="links">
+    <use href="#link1"/>
+    <use href="#link2"/>
+    <use href="#link3"/>
+    <use href="#link4"/>
+    <use href="#link5"/>
+    <use href="#link6"/>
+  </g>
+  <g class="signal">
+    <use href="#link1"/>
+    <use href="#link2" style="animation-delay: .9s"/>
+    <use href="#link3" style="animation-delay: 1.8s"/>
+    <use href="#link4" style="animation-delay: 2.7s"/>
+    <use href="#link5" style="animation-delay: 3.6s"/>
+    <use href="#link6" style="animation-delay: 4.5s"/>
+  </g>
+
+  <g class="now" transform="translate(112 86)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Basic app</text></g>
+  <g transform="translate(318 66)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Review</text></g>
+  <g transform="translate(524 96)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Agents</text></g>
+  <g transform="translate(724 74)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Reading</text></g>
+  <g transform="translate(662 196)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Folder sync</text></g>
+  <g transform="translate(430 214)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Release</text></g>
+  <g transform="translate(190 192)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Server</text></g>
+
+  <circle cx="37" cy="267" r="4" fill="var(--accent)"/>
+  <text x="50" y="272" style="font-size: 14px; text-anchor: start">Now: Basic app, 1 of 7</text>
+</svg>
