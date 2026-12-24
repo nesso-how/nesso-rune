@@ -4,6 +4,7 @@
 use crate::{
     filter::{Filter, read_id},
     window::Nesso,
+    zoom::Zoom,
 };
 use rune::{Tx, WindowPlacement};
 use serde_json::{Value as Json, json};
@@ -43,6 +44,7 @@ pub fn collect(nesso: &Nesso) -> Json {
         "details-open": nesso.details.pane.is_open(),
         "window": place,
         "dark": nesso.dark,
+        "zoom": nesso.zoom.steps(),
     })
 }
 
@@ -54,6 +56,7 @@ pub fn apply(nesso: &mut Nesso, window: &Json) {
     let closed = window["closed-groups"].as_array().into_iter().flatten();
     nesso.graph.closed = closed.filter_map(read_id).collect();
     nesso.place = place(window);
+    nesso.zoom = Zoom::new(window["zoom"].as_i64().unwrap_or_default());
     if let Some(dark) = window["dark"].as_bool() {
         nesso.set_dark(dark);
     }

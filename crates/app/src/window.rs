@@ -12,6 +12,7 @@ use crate::{
     plugins::{self, Handled, Handlers},
     remembered,
     search::{self, Search},
+    zoom::{self, Zoom},
 };
 use nesso_core::{Author, Document, Permissions};
 use nesso_host::{
@@ -19,14 +20,14 @@ use nesso_host::{
     storage::{Problems, Recovery, Storage, recovery, restore, start_from_empty},
 };
 use nesso_ui::components::icon_button::icon_button;
-use nesso_ui::components::panel_header::{after_button, title, window_header};
+use nesso_ui::components::panel_header::{HEIGHT, after_button, window_header};
 use nesso_ui::components::scene::Camera;
 use nesso_ui::components::split_view::{PaneState, pane, split_view};
 use nesso_ui::{Theme, root, t, theme, tooltips};
 use rune::machine::Effects;
 use rune::{
     AppHandle, ColorScheme, Cx, El, Icon, Key, KeyEvent, Mods, QuitReason, QuitResponse, Tx,
-    WindowPlacement, col, el, row,
+    WindowPlacement, col, el,
 };
 use serde_json::{Value as Json, json};
 use std::{
@@ -64,6 +65,7 @@ pub struct Nesso {
     pub place: Option<WindowPlacement>,
     /// Follows the system until the person chooses.
     pub dark: Option<bool>,
+    pub zoom: Zoom,
     /// The view of the open project, the first until the person chooses.
     pub view: Option<String>,
 }
@@ -155,6 +157,7 @@ impl Nesso {
             scene: None,
             place: None,
             dark: None,
+            zoom: Zoom::default(),
             view: None,
         }
     }
@@ -387,6 +390,9 @@ pub fn poll(nesso: &mut Nesso, now: f64, tx: &mut Tx) -> bool {
 }
 
 pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, tx: &mut Tx) -> bool {
+    if zoom::on_key(nesso, key, tx) {
+        return true;
+    }
     if nesso.has_dialog() || !matches!(nesso.phase, Phase::Open(_)) {
         return false;
     }
@@ -492,6 +498,9 @@ pub fn panel_button(
 pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
     // When a button goes away, its focus would go to another one, and Space would press that.
     cx.no_focus_rescue();
+    let zoom = nesso.zoom.factor();
+    cx.zoom(zoom);
+    cx.titlebar_height(HEIGHT * zoom);
     let dark = nesso.dark.unwrap_or(cx.system_dark());
     let theme = theme(dark);
     cx.help_look(tooltips(theme));
@@ -545,11 +554,7 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
                 let graph = graph::view(nesso, theme);
                 (center::actions(nesso, theme), Some(graph))
             };
-            let mut title = title(theme, explorer::title(nesso));
-            if let Some(tabs) = center::tabs(nesso, theme) {
-                title = row().gap(12.0).center_y().child(title.shrink().min_w(0.0));
-                title = title.child(tabs);
-            }
+            let mut title = center::tabs(nesso, theme).unwrap_or_else(el);
             // Next to a hidden panel the header reaches the edge of the window.
             let (mut start, mut end) = (0.0, system.trailing);
             if !nesso.sidebar.is_open() {

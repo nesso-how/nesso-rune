@@ -19,6 +19,7 @@ mod remembered;
 mod scenes;
 mod search;
 mod window;
+mod zoom;
 
 use nesso_host::storage::{data_folder, previous_folder};
 use nesso_ui::components::panel_header;
@@ -39,7 +40,8 @@ fn app() -> App<Nesso> {
         ..AppSpec::without_init("Nesso", (1100.0, 720.0), window::view)
     });
     let handle = app.handle();
-    app.init(move || Nesso::new(handle))
+    zoom::menu(app)
+        .init(move || Nesso::new(handle))
         .titlebar(Titlebar::new(panel_header::HEIGHT))
         .standard_menus()
         .on_placement(remembered::on_placement)

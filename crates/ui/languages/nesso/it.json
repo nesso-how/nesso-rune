@@ -197,6 +197,9 @@
   "format.numbers": "Elenco numerato",
   "format.tasks": "Elenco di attività",
 
+  "zoom.in": "Ingrandisci",
+  "zoom.out": "Riduci",
+  "zoom.reset": "Dimensioni reali",
   "system.about": "Informazioni su {{app}}",
   "system.services": "Servizi",
   "system.hide": "Nascondi {{app}}",
@@ -216,6 +219,7 @@
   "system.smart-quotes": "Virgolette smart",
   "system.smart-dashes": "Trattini smart",
   "system.text-replacement": "Sostituzione testo",
+  "system.view": "Vista",
   "system.window": "Finestra",
   "system.minimize": "Contrai",
   "system.maximize": "Ingrandisci",

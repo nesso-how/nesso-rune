@@ -197,6 +197,9 @@
   "format.numbers": "Numbered list",
   "format.tasks": "Task list",
 
+  "zoom.in": "Zoom In",
+  "zoom.out": "Zoom Out",
+  "zoom.reset": "Actual Size",
   "system.about": "About {{app}}",
   "system.services": "Services",
   "system.hide": "Hide {{app}}",
@@ -216,6 +219,7 @@
   "system.smart-quotes": "Smart Quotes",
   "system.smart-dashes": "Smart Dashes",
   "system.text-replacement": "Text Replacement",
+  "system.view": "View",
   "system.window": "Window",
   "system.minimize": "Minimize",
   "system.maximize": "Maximize",
