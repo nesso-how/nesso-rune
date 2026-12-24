@@ -407,13 +407,9 @@ pub fn scene<S: 'static>(
                     let (width, edge) = border.unwrap_or((0.0, color));
                     plane.extend(rects.iter().map(|[x, y, w, h]| {
                         let rect = el().absolute(*x, *y).size(*w, *h).radius(radius);
-                        let rect = rect.fill(color).border(width, edge);
-                        let rect = if dashed {
-                            rect.border_dash(3.0, 2.0)
-                        } else {
-                            rect
-                        };
-                        ([color, edge], rect)
+                        // A dash of zero is a solid border.
+                        let rect = rect.border_dash(if dashed { 3.0 } else { 0.0 }, 2.0);
+                        ([color, edge], rect.fill(color).border(width, edge))
                     }));
                 }
                 boxes.extend(rects.into_iter().zip(targets.each(at)));
