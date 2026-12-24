@@ -46,7 +46,7 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 
 In this order for now, each defined when its turn comes:
 
-2. **Review,** the second plugin. It comes before agents, so that they find an API that two very different plugins already use, and before Reading, because it is smaller and needs nothing uncertain such as PDF.
+2. **Review,** the second plugin. It comes before agents, so that they find an API that two very different plugins already use, and before Reading, because it is smaller and needs nothing uncertain such as PDF. Its first step is translating the app (see "Languages"), while there are few texts and before a second plugin adds its own.
 3. **Agents,** in this order:
    1. CLI and permissions.
    2. Settings: appearance, active plugins, and the agents connected, with their permissions.
@@ -169,6 +169,17 @@ How they work is in `ARCHITECTURE.md`; still to build:
 - **In the header,** a plugin has only the tab of its view, so it doesn't compete for room with the buttons there.
 - No lock for the map, which the current Nesso has.
 - **On the graph,** as today: filters by project and by group, and colored outlines around their concepts. The window remembers the filter and the closed groups. Two additions: "Show on graph" in the menu of a project opens the graph with that project included, and a button next to "Show everything", there only while a filter is active, says how many projects are included or hidden and clears it. **Proposal:** leave the relations without a color, unlike today, because the rings around the concepts already say which project they are in. To choose by looking at both.
+
+**Languages**
+
+The app is in English and Italian at first, in the language of the system; choosing it by hand comes with the settings, and Chinese, which the current Nesso has, later. The app's texts go through `rune-i18n`, which has plurals, dates, and the languages of the system. A text without a translation shows in English.
+
+Each plugin brings its own translations. **Proposal:** a text is written in the same way in the manifest and in the code, either plain or by language, with English required:
+
+- In the manifest: `"label": { "en": "Review", "it": "Ripasso" }`.
+- In the code: `nesso.text({ en: "Start", it: "Inizia" })` gives the one to show, and a view is drawn again when the language changes. There are no files of messages or keys to keep aligned.
+
+Dates and durations, such as "in 3 days", are decided with Review, the first that shows them.
 
 **Themes**
 
