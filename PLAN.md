@@ -113,7 +113,7 @@ Still to build:
 
 - **A command that needs the window**, such as selecting a concept or opening a note, declares it and returns a clear error without one. All others work without a window.
 
-The interface shows "Rename" and "Pin", though both run `project.update`. Which permissions agents get is decided in milestone 3, and with them whether an agent can run the commands of plugins: until then only a person can.
+The interface shows "Rename" and "Pin", though both run `project.update`. Until agents have permissions (see "Agents"), only a person can run the commands of plugins.
 
 ### Plugins
 
@@ -269,7 +269,9 @@ Still to build:
 ### Agents
 
 - The **CLI** is the main entry point: JSON output, composable, natural for plugin authors. **MCP** is a thin adapter (`nesso mcp`) for clients without a terminal, such as Claude Desktop and ChatGPT.
-- An agent receives **permissions** on first connection, which can be revoked. Within them it edits without confirmation; every change carries its name and can be undone.
+- The first time an agent connects, the person gives it one of two **permissions**, and can change or revoke it in the settings: **read** the whole document, or **read and edit**, which includes the commands of the plugins installed. Within them it works without confirmation; every change carries its name and can be undone.
+- Not by record type, as for plugins: a plugin declares the little it needs, while an agent is asked for something different each time. The request says that the agent sees everything, and that what it reads can reach the service it runs on. Leaving out single projects can come later.
+- Without a window only agents already allowed can work. A new one gets an error that says to open Nesso.
 - Installing a plugin, widening permissions, and publishing always need a person's confirmation.
 - Limit: a program running under the user's account can still read Nesso's files. Permissions prevent mistakes and abuse through Nesso, not a hostile program.
 
@@ -285,7 +287,6 @@ Still to build:
 **Proposal:**
 
 - **No build step:** a plugin is a folder with `package.json` and its code, also in TypeScript and JSX, which `rune-psychoscript` already accepts. It also has the reload on save, which keeps the old code when the new one doesn't start.
-- Agent permissions follow the same model as plugins: record types to read and write, with ready-made levels such as "read" and "read and edit".
 - Types, manifest schema, and documentation are generated from a single API definition, so they can't drift apart.
 - The components of Nesso for layout and text (see "Compatibility") come here, before agents write plugins on those of Rune.
 - Commands for writing a plugin:
