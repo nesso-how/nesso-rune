@@ -207,6 +207,14 @@ Dates and durations, such as "in 3 days", are decided with Review, the first tha
 
 A theme is only data, without code, as in the current Nesso: it declares its light and dark colors. The one in use is chosen in the settings.
 
+**Review**
+
+As in the current Nesso: recall a concept from its name and the types of its relations, reveal its note and connections, and rate it from 1 to 4. The dates are calculated in the same way. At first it reviews only concepts, those of the open project; a concept in several projects has one date. Relations and excerpts, and a review across all projects, can come later.
+
+- **A round** has at most 20 concepts, first those that are due, from the oldest, then new ones, at most 10. Another round can start right after. Today a round holds everything, with the new ones first, so a first one can be of 80. The two numbers are fixed, with no setting.
+- **Only concepts with a note or a relation in the project:** the others have nothing to compare the answer with.
+- **The import** will bring the review data of the current Nesso, as it does with that of Maps: a backup already holds it. It has to come in the same import as the concepts, because they get new ids.
+
 **Examples of other plugin records**
 
 **Proposal.** Decided when each plugin is designed.
@@ -399,7 +407,6 @@ Prefer configuration of existing tools over scripts of our own.
 - **A row of formatting buttons above the note**, and **pasting from the web with its formatting**. At first the note editor has only Markdown and shortcuts, and pastes plain text.
 - **Images, tables, formulas, and code blocks in notes.** They show as they are written, as in the current Nesso.
 - **Heavy views:** a view is always drawn in full, as at every frame of a drag (times in `ARCHITECTURE.md`). If a real one is slow, use Rune's `view.Memo`, similar to React's `useMemo`. To check during the trial, on real maps and on a slower computer.
-- **Review plugin:** at first it reviews only concepts, with the same dates as in the current Nesso. Relations and excerpts can come later. The import will bring the review data of the current Nesso, as it does with that of Maps: a backup already holds it. It has to come in the same import as the concepts, because they get new ids.
 - **Replacing the current Nesso:** how its users move to this one, such as whether its own update installs this app, is decided at the end of milestone 6, when this app can take its place. The backend comes after. The import and its dialog are deleted a few months after that; whoever comes later can import with an earlier version and then update.
 - **Reading plugin:** highlighting creates an excerpt, which becomes a concept when you rewrite it in your own words. Agreed direction, to pick up when the plugin is designed. Sources and excerpts open inside the project and don't appear in the Explorer.
 - **Fixed content in the right panel**, such as a timer or a chat: only if a real plugin needs it.
