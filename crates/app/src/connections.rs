@@ -5,7 +5,8 @@ use crate::{
     explorer::name,
     window::Nesso,
 };
-use nesso_core::{Document, Fields, Id, Record, Value};
+use nesso_core::{Document, Id, Record};
+use nesso_host::records;
 use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::choice::{Choice, ComboboxState, choice};
 use nesso_ui::components::icon_button::icon_button;
@@ -54,11 +55,7 @@ impl Connections {
             self.choice = ComboboxState::default();
         }
         let here: BTreeSet<&Id> = concepts.iter().map(|concept| &concept.id).collect();
-        let relations = |filter| {
-            let relations = document.list("relation", &filter);
-            relations.expect("the core declares relations with these fields")
-        };
-        let every = relations(Fields::new());
+        let every = records(document, "relation", None);
         let kinds: BTreeSet<_> = every.iter().map(|each| kind(document, each)).collect();
         self.kinds = kinds.into_iter().filter(|kind| !kind.is_empty()).collect();
         let first = subjects.first();
@@ -75,7 +72,7 @@ impl Connections {
         };
         for (end, far) in [("source", "target"), ("target", "source")] {
             let Some(concept) = concept else { break };
-            for relation in relations([(end.into(), Value::Ref(concept.id.clone()))].into()) {
+            for relation in records(document, "relation", Some((end, &concept.id))) {
                 let other = relation.reference(far).and_then(|id| document.get(id));
                 self.all.extend(other.map(|other| Connection {
                     relation: relation.id.to_string(),

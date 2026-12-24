@@ -5,8 +5,7 @@ use crate::messages::Question;
 use crate::search;
 use crate::window::{Nesso, Phase, Start, load};
 use crate::{clipboard, details};
-use nesso_core::{Fields, Value};
-use nesso_host::{Error, ErrorCode, import::read, ordered, storage::Storage};
+use nesso_host::{Error, ErrorCode, import::read, ordered, records, storage::Storage};
 use rune::{PointerPress, TextEdit};
 use serde_json::{Value as Json, json};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -316,8 +315,7 @@ fn boxes(nesso: &mut Nesso) {
 fn cut(nesso: &mut Nesso) {
     boxes(nesso);
     let document = nesso.document().expect("the scene is open");
-    let memberships = document.list("membership", &Fields::new());
-    let memberships = memberships.expect("the core declares memberships");
+    let memberships = records(document, "membership", None);
     for (membership, color) in memberships.iter().zip(["peach", "sky", "#1d2b53", "sage"]) {
         let style = json!({ "membership": *membership.id, "color": color });
         nesso.run("maps.style", style);
@@ -411,10 +409,8 @@ fn several(nesso: &mut Nesso, concepts: bool, relations: bool) {
         nesso.run("project.add-concept", shared);
     }
     if relations {
-        let includes = Fields::from([("source".into(), Value::Ref(memory.into()))]);
         let document = nesso.document().expect("the sample is open");
-        let includes = document.list("relation", &includes);
-        let includes = includes.expect("the type is declared");
+        let includes = records(document, "relation", Some(("source", &memory)));
         selected.extend(includes.iter().map(|relation| relation.id.to_string()));
     }
     details::select(nesso, selected);
@@ -455,8 +451,7 @@ fn create(nesso: &mut Nesso, what: &str, fields: Json) -> String {
 /// Counts the records of that type to choose the id, so a scene looks the same every time.
 fn create_with(nesso: &mut Nesso, command: &str, what: &str, mut fields: Json) -> String {
     let document = nesso.document().expect("the sample is open");
-    let records = document.list(what, &Fields::new());
-    let count = records.expect("the type is declared").len();
+    let count = records(document, what, None).len();
     // The first letter keeps apart the types, which can't share an id.
     let kind = what.as_bytes()[0];
     fields["id"] = format!("{kind:08x}-0000-4000-8000-{count:012}").into();
