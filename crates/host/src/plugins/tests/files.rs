@@ -452,3 +452,55 @@ proptest! {
         to.import(&file).unwrap();
     }
 }
+
+/// A plugin that does the same in a command with a file, in one without, and in a view.
+fn with_everywhere(code: &str) -> Nesso {
+    let mut manifest = manifest();
+    manifest["commands"] = json!({
+        "file": { "label": "File", "returns": "file" },
+        "plain": { "label": "Plain" },
+    });
+    manifest["views"] = json!({ "slow": { "label": "Slow" } });
+    let code = format!(
+        r#"const nesso = require("nesso");
+        const run = () => {{ {code} }};
+        module.exports = {{ commands: {{ file: run, plain: run }}, views: {{ slow: run }} }};"#
+    );
+    let mut nesso = Nesso::new();
+    nesso.add(&manifest, &code).unwrap();
+    nesso
+}
+
+/// It would never end, if any of the others had the time of a command with a file.
+#[test]
+fn only_a_command_with_a_file_has_more_time() {
+    let mut nesso = with_everywhere(
+        r#"const forever = nesso.list("project").length > 0;
+        // Without the functions of nesso, whose time doesn't count.
+        for (const start = Date.now(); forever || Date.now() - start < 400; ) {}
+        return { name: "all.txt", contents: "" };"#,
+    );
+    nesso.plugins.file_time = Duration::from_secs(3600);
+    nesso.run("tally.file", json!({})).unwrap();
+
+    nesso.run("project.create", json!({ "name": "" })).unwrap();
+    let error = nesso.run("tally.plain", json!({})).unwrap_err();
+    assert!(error.message.contains("too long"), "{error}");
+    let (plugins, storage) = (&nesso.plugins, &nesso.storage);
+    let drawn = plugins.draw::<Nesso>("tally.views.slow", None, &[], &[], false, storage);
+    let problem = drawn.err().unwrap();
+    assert!(problem.contains("ran longer than"), "{problem}");
+}
+
+#[test]
+fn a_command_with_a_file_that_never_ends_changes_nothing() {
+    let code = r#"nesso.run("project.create", { name: "Lost" }); while (true) {}"#;
+    let mut nesso = with_everywhere(code);
+    nesso.plugins.file_time = TIME;
+    let before = nesso.records();
+    let error = nesso.run("tally.file", json!({})).unwrap_err();
+    assert!(error.message.contains("too long"), "{error}");
+    assert_eq!(nesso.records(), before);
+    // The plugin itself wasn't running, so it keeps its variables.
+    assert_eq!(nesso.plugins.restarts(), 0);
+}

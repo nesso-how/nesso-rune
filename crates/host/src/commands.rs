@@ -30,6 +30,13 @@ pub struct Dialogs {
     pub saves: bool,
 }
 
+impl Dialogs {
+    /// Whether the command takes or gives a file.
+    pub fn has_file(&self) -> bool {
+        self.saves || self.opens.is_some()
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum Action {
     /// These three act on a record type.

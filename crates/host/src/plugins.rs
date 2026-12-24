@@ -28,6 +28,7 @@ use std::{
     io::{self, Read},
     path::Path,
     rc::Rc,
+    time::Duration,
 };
 pub use theme::Theme;
 
@@ -37,6 +38,12 @@ const ENTRY: &str = "nesso/entry.js";
 const SCRIPT: &str = "run";
 
 const MINUTE: i64 = 60_000;
+
+/// How long a script can run at a time.
+const TIME: Duration = Duration::from_millis(250);
+
+/// The same for a command that takes or gives a file.
+const FILE_TIME: Duration = Duration::from_secs(5);
 
 /// The plugins that are enabled.
 pub struct Plugins {
@@ -49,6 +56,8 @@ pub struct Plugins {
     around: Around,
     language: &'static str,
     pub(crate) clock: fn() -> i64,
+    /// [`FILE_TIME`], except in tests.
+    file_time: Duration,
 }
 
 /// What the window does with an event of a plugin: from its own state, it calls
@@ -141,6 +150,7 @@ impl Plugins {
             around,
             language,
             clock,
+            file_time: FILE_TIME,
         }
     }
 
@@ -184,7 +194,7 @@ impl Plugins {
             permissions: manifest.permissions,
             visit: None,
         };
-        let mut plugin = self.start(&id, files, caller, None);
+        let mut plugin = self.start(&id, files, caller, None, TIME);
         let (exported, _) = query(&plugin.script, "exported", []);
         let exported =
             exported.map_err(|error| refuse(plugin.script.error().unwrap_or(error).message))?;
@@ -228,6 +238,7 @@ impl Plugins {
         files: Sources,
         caller: Caller,
         program: Option<CompiledModule>,
+        time: Duration,
     ) -> Plugin {
         let lent = Rc::<RefCell<Lent>>::default();
         let logged = Rc::<RefCell<Option<String>>>::default();
@@ -237,6 +248,7 @@ impl Plugins {
         let (language, clock) = (self.language, self.clock);
         let options = self.options.clone();
         let options = options
+            .time_limit(time)
             .setup(move |host| {
                 let nesso = register(host, functions.clone(), impersonal.clone(), language, clock);
                 if let Some(program) = program.clone() {
@@ -283,7 +295,7 @@ impl Plugins {
         let program = Runtime::make().compile_module_with(code, SCRIPT, &options);
         let program = program.map_err(|error| failed(ScriptError::from(error).message))?;
         let files = Sources::single(r#"exports.commands = { run: require("program") }"#);
-        let mut script = self.start(&SCRIPT.into(), files, caller.clone(), Some(program));
+        let mut script = self.start(&SCRIPT.into(), files, caller.clone(), Some(program), TIME);
         script.commands.push(Command {
             id: SCRIPT.into(),
             label: SCRIPT.into(),
@@ -292,7 +304,7 @@ impl Plugins {
             action: Action::Plugin,
         });
         let commands = vec![(SCRIPT.into(), json!({}))];
-        let answer = script.run(commands, &caller.author, storage);
+        let answer = self.run_in(&script, commands, &caller.author, storage);
         answer.map_err(|error| match error.code {
             ErrorCode::PluginFailed => Error::new(ErrorCode::ScriptFailed, error.message),
             _ => error,
@@ -360,7 +372,55 @@ impl Plugins {
             Author::Person => &plugin.caller.author,
             author => author,
         };
-        plugin.run(commands, author, storage)
+        self.run_in(plugin, commands, author, storage)
+    }
+
+    /// One undo step, with this author and the name of the first command.
+    fn run_in(
+        &self,
+        plugin: &Plugin,
+        commands: Vec<(String, Json)>,
+        author: &Author,
+        storage: &mut Storage,
+    ) -> Result<Json, Error> {
+        let mut stopped = false;
+        let name = commands
+            .first()
+            .map_or("", |(command, _)| command)
+            .to_owned();
+        let caller = Caller {
+            author: author.clone(),
+            ..plugin.caller.clone()
+        };
+        let result = storage.lend(&name, &caller, |mut transaction| {
+            let mut result = Ok(Json::Null);
+            for (command, params) in commands {
+                let mut own = plugin.commands.iter();
+                if own.any(|own| own.id == command && own.dialogs.has_file()) {
+                    let copy = self.copy(plugin);
+                    (transaction, result, _) = copy.run_one(&command, params, transaction);
+                } else {
+                    (transaction, result, stopped) = plugin.run_one(&command, params, transaction);
+                }
+                if result.is_err() {
+                    break;
+                }
+            }
+            (transaction, result)
+        });
+        if stopped {
+            plugin.restart();
+        }
+        result
+    }
+
+    /// The plugin started again, for one command with a file. The time limit is of a whole script,
+    /// so this way what else the plugin does can't have the longer one.
+    fn copy(&self, plugin: &Plugin) -> Plugin {
+        let (name, files) = (plugin.script.name().into(), plugin.script.sources());
+        let mut copy = self.start(&name, files, plugin.caller.clone(), None, self.file_time);
+        copy.commands.clone_from(&plugin.commands);
+        copy
     }
 
     pub fn views(&self) -> impl Iterator<Item = &View> {
@@ -495,38 +555,6 @@ impl Plugin {
     fn restart(&self) {
         self.script.reload(self.script.sources()).ok();
         self.restarts.update(|times| times + 1);
-    }
-
-    /// One undo step, with this author and the name of the first command.
-    fn run(
-        &self,
-        commands: Vec<(String, Json)>,
-        author: &Author,
-        storage: &mut Storage,
-    ) -> Result<Json, Error> {
-        let mut stopped = false;
-        let name = commands
-            .first()
-            .map_or("", |(command, _)| command)
-            .to_owned();
-        let caller = Caller {
-            author: author.clone(),
-            ..self.caller.clone()
-        };
-        let result = storage.lend(&name, &caller, |mut transaction| {
-            let mut result = Ok(Json::Null);
-            for (command, params) in commands {
-                (transaction, result, stopped) = self.run_one(&command, params, transaction);
-                if result.is_err() {
-                    break;
-                }
-            }
-            (transaction, result)
-        });
-        if stopped {
-            self.restart();
-        }
-        result
     }
 
     /// Also says whether the script was stopped.
