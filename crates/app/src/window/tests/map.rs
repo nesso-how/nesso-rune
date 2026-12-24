@@ -2,6 +2,7 @@ use super::*;
 use nesso_core::Value;
 use nesso_host::Sources;
 use rune::PointerPress;
+use std::sync::Arc;
 
 /// On the empty space of the map.
 const EMPTY: (f32, f32) = (420.0, 200.0);
@@ -25,13 +26,24 @@ impl Window {
         (x + dx, y + dy)
     }
 
-    fn nodes(&self) -> usize {
+    pub fn nodes(&self) -> usize {
         self.count("maps.node")
     }
 
-    fn count(&self, record_type: &str) -> usize {
-        let records = self.document().list(record_type, &Fields::new());
-        records.unwrap().len()
+    pub fn records(&self, type_name: &str, by: Option<(&str, &str)>) -> Vec<Arc<Record>> {
+        nesso_host::records(self.document(), type_name, by)
+    }
+
+    /// The name of the concept that a `maps.node` is about.
+    pub fn name_of(&self, node: &Record) -> &str {
+        let document = self.document();
+        let membership = document.get(node.reference("membership").unwrap());
+        let concept = document.get(membership.unwrap().reference("concept").unwrap());
+        concept.unwrap().text("name").unwrap()
+    }
+
+    pub fn count(&self, record_type: &str) -> usize {
+        self.records(record_type, None).len()
     }
 
     /// The names of the source, the type, and the target of the selected relation.
@@ -179,8 +191,8 @@ fn a_map_opens_showing_everything() {
     let mut window = Window::scene("explorer");
     let project = window.ui.state.explorer.open.clone();
     // Far from the others, and the camera away from them all.
-    let far = window.document().list("membership", &Fields::new());
-    let place = json!({ "membership": &*far.unwrap()[0].id, "x": 9000, "y": 9000 });
+    let far = window.records("membership", None);
+    let place = json!({ "membership": &*far[0].id, "x": 9000, "y": 9000 });
     window.run("maps.move", place);
     window.pull(EMPTY, (EMPTY.0 + 2000.0, EMPTY.1));
     window.update(|nesso| details::go(nesso, None, None));
@@ -687,12 +699,8 @@ fn a_stored_color_that_is_not_valid_is_drawn_as_none() {
         let files = plugins::bundled().with("init.js", format!("{maps}{code}"));
         enable(nesso, files);
     });
-    let membership = &window
-        .document()
-        .list("membership", &Fields::new())
-        .unwrap()[0]
-        .id;
-    let params = json!({ "membership": &**membership, "x": 0, "y": 0 });
+    let membership = &window.records("membership", None)[0];
+    let params = json!({ "membership": &*membership.id, "x": 0, "y": 0 });
     window.run("maps.move", params);
     let gold = Fields::from([("color".into(), Value::Text("gold".into()))]);
     let painted = window.document().list("maps.node", &gold).unwrap();

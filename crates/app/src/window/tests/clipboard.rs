@@ -39,7 +39,8 @@ impl Window {
         self.answer(request, text);
     }
 
-    fn here(&self) -> usize {
+    /// How many concepts the open project has.
+    pub fn here(&self) -> usize {
         self.ui.state.details.concepts.len()
     }
 
@@ -239,22 +240,19 @@ impl Window {
     /// relations are bent.
     fn on_map(&self, project: &str) -> (BTreeMap<String, Option<Fields>>, usize) {
         let document = self.document();
-        let list = |of: &str, field: &str, id: &str| {
-            let by = Fields::from([(field.into(), Value::Ref(id.into()))]);
-            document.list(of, &by).unwrap()
-        };
-        let concepts = list("membership", "project", project)
-            .into_iter()
-            .map(|it| {
-                let concept = document.get(it.reference("concept").unwrap()).unwrap();
-                let node = list("maps.node", "membership", &it.id).pop();
-                let mut fields = node.map(|it| it.fields.clone());
-                fields
-                    .iter_mut()
-                    .for_each(|it| drop(it.remove("membership")));
-                (concept.text("name").unwrap().to_owned(), fields)
-            });
-        let bent = list("maps.curve", "project", project).len();
+        let by = Some(("project", project));
+        let concepts = self.records("membership", by).into_iter().map(|it| {
+            let concept = document.get(it.reference("concept").unwrap()).unwrap();
+            let node = self
+                .records("maps.node", Some(("membership", &it.id)))
+                .pop();
+            let mut fields = node.map(|it| it.fields.clone());
+            fields
+                .iter_mut()
+                .for_each(|it| drop(it.remove("membership")));
+            (concept.text("name").unwrap().to_owned(), fields)
+        });
+        let bent = self.records("maps.curve", by).len();
         (concepts.collect(), bent)
     }
 }
@@ -266,11 +264,10 @@ fn cut_concepts_move_as_they_are_on_the_map_in_one_step() {
     window.scroll_down();
     window.click("Bold");
     let from = window.opened();
-    let sleep = Fields::from([("concept".into(), Value::Ref(window.concept("Sleep").into()))]);
-    let sleep = window.document().list("membership", &sleep).unwrap()[0]
-        .id
-        .to_string();
-    window.run("maps.style", json!({ "membership": sleep, "color": "sky" }));
+    let sleep = window.concept("Sleep");
+    let sleep = &window.records("membership", Some(("concept", &sleep)))[0].id;
+    let style = json!({ "membership": &**sleep, "color": "sky" });
+    window.run("maps.style", style);
     let before = window.on_map(&from);
     let text = window.cut();
     assert_eq!(

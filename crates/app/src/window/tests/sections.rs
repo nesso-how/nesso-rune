@@ -117,7 +117,7 @@ fn only_a_view_can_have_a_scene() {
 fn a_section_gets_only_the_records_it_is_about() {
     let mut window = with_sections("map");
     let all = |window: &Window, record_type: &str| -> Vec<String> {
-        let all = window.document().list(record_type, &Fields::new()).unwrap();
+        let all = window.records(record_type, None);
         all.iter().map(|record| record.id.to_string()).collect()
     };
     let [concepts, relations] = ["concept", "relation"].map(|name| all(&window, name));
@@ -160,14 +160,9 @@ fn a_closed_section_stays_closed_and_runs_nothing() {
 
 /// The concepts of the map that have this style.
 fn styled(window: &Window, style: &str) -> Vec<String> {
-    let document = window.document();
     let on = Fields::from([(style.into(), Value::Bool(true))]);
-    let nodes = document.list("maps.node", &on).unwrap();
-    let names = nodes.iter().map(|node| {
-        let membership = document.get(node.reference("membership").unwrap()).unwrap();
-        let concept = document.get(membership.reference("concept").unwrap());
-        concept.unwrap().text("name").unwrap().to_owned()
-    });
+    let nodes = window.document().list("maps.node", &on).unwrap();
+    let names = nodes.iter().map(|node| window.name_of(node).to_owned());
     let mut names: Vec<_> = names.collect();
     names.sort();
     names
@@ -177,10 +172,6 @@ fn styled(window: &Window, style: &str) -> Vec<String> {
 fn a_style_is_given_to_every_selected_concept_in_one_step() {
     let names = ["Forgetting curve", "Spaced repetition", "Working memory"];
     let mut window = Window::scene("explorer");
-    let nodes = |window: &Window| {
-        let nodes = window.document().list("maps.node", &Fields::new());
-        nodes.unwrap().len()
-    };
     let places = |window: &Window| names.map(|name| window.place(name));
     let before = places(&window);
     window.click_on("label", names[0]);
@@ -188,14 +179,14 @@ fn a_style_is_given_to_every_selected_concept_in_one_step() {
     window.click("Italic");
     assert_eq!(styled(&window, "italic"), names[..2]);
     // None of them had a saved place.
-    assert_eq!(nodes(&window), 3);
+    assert_eq!(window.nodes(), 3);
     let near = |window: &Window| {
         let now = places(window).into_iter().zip(before);
         now.into_iter().all(|(now, before)| map::near(now, before))
     };
     assert!(near(&window));
     window.shortcut('z');
-    assert_eq!(nodes(&window), 0);
+    assert_eq!(window.nodes(), 0);
     assert!(near(&window));
     window.click("Redo");
 
@@ -215,11 +206,10 @@ fn a_style_is_given_to_every_selected_concept_in_one_step() {
 #[test]
 fn the_style_command_changes_only_what_it_is_given() {
     let mut window = Window::scene("map");
-    let memberships = window.document().list("membership", &Fields::new());
-    let membership = memberships.unwrap()[0].id.to_string();
+    let membership = window.records("membership", None)[0].id.to_string();
     let look = |window: &Window| {
-        let of = Fields::from([("membership".into(), Value::Ref(membership.as_str().into()))]);
-        let nodes = window.document().list("maps.node", &of).unwrap();
+        let of = Some(("membership", &*membership));
+        let nodes = window.records("maps.node", of);
         let mut fields = nodes[0].fields.clone();
         fields.retain(|name, _| !["membership", "x", "y"].contains(&&**name));
         fields

@@ -11,7 +11,7 @@ pub fn ends<'a>(document: &'a Document, relation: &Record) -> [&'a str; 3] {
 /// The relations, as "source > type > target".
 pub fn relations(window: &Window) -> Vec<String> {
     let document = window.document();
-    let relations = document.list("relation", &Fields::new()).unwrap();
+    let relations = window.records("relation", None);
     let relations = relations.iter().map(|it| ends(document, it).join(" > "));
     let mut relations: Vec<_> = relations.collect();
     relations.sort();
@@ -167,11 +167,6 @@ fn connect(window: &mut Window, query: &str) {
     window.press(Key::Enter);
 }
 
-/// How many concepts the open project has.
-fn here(window: &Window) -> usize {
-    window.ui.state.details.concepts.len()
-}
-
 #[test]
 fn a_concept_is_connected_to_another_of_the_project() {
     let mut window = Window::scene("concept");
@@ -203,12 +198,12 @@ fn a_concept_from_outside_joins_the_project_in_the_same_step() {
     connect(&mut window, "savings");
     let relation = "Forgetting curve > - > Savings method";
     assert!(relations(&window).contains(&relation.into()));
-    assert_eq!(here(&window), 4);
+    assert_eq!(window.here(), 4);
     window.click("Invert");
     undo(&mut window);
     undo(&mut window);
     assert_eq!(relations(&window), before);
-    assert_eq!(here(&window), 3);
+    assert_eq!(window.here(), 3);
 }
 
 #[test]
@@ -221,7 +216,7 @@ fn a_concept_is_connected_to_a_new_one_in_one_step() {
     window.press(Key::Down);
     window.press(Key::Enter);
     assert_eq!(relations(&window), ["Forgetting curve > - > Memory"]);
-    assert_eq!(here(&window), 4);
+    assert_eq!(window.here(), 4);
     // The cursor is in its type.
     window.write("shows");
     window.press(Key::Enter);

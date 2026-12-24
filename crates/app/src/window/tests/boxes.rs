@@ -339,11 +339,7 @@ fn a_shared_arrow_branches_to_a_box() {
 #[test]
 fn a_relation_goes_to_a_concept_in_a_box_never_to_the_box() {
     let mut window = Window::boxes();
-    let before = window
-        .document()
-        .list("relation", &Fields::new())
-        .unwrap()
-        .len();
+    let before = window.count("relation");
     window.click_on("label", "Sleep");
     let dot = window.beside("Sleep", 50.0, -22.0);
     window.pull(dot, window.place(INSIDE[1]));
