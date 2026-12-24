@@ -208,6 +208,29 @@ pub fn finish_edit(nesso: &mut Nesso) -> bool {
     save(nesso)
 }
 
+/// Shows what someone else changed. What the person wrote and isn't saved yet stays in its field.
+pub fn show_changes(nesso: &mut Nesso) {
+    let details = &nesso.details;
+    let before = details.subject().cloned();
+    let unsaved = |field, edit: &TextEdit| {
+        let saved = before.as_ref()?.text(field).unwrap_or_default();
+        (edit.text != saved).then(|| edit.clone())
+    };
+    let (name, note) = (
+        unsaved("name", &details.name),
+        unsaved("note", &details.note.edit),
+    );
+    nesso.show();
+    let details = &mut nesso.details;
+    if before.map(|it| it.id.clone()) == details.subject().map(|it| it.id.clone()) {
+        for (field, edit) in [(&mut details.name, name), (&mut details.note.edit, note)] {
+            if let Some(edit) = edit {
+                *field = edit;
+            }
+        }
+    }
+}
+
 fn save(nesso: &mut Nesso) -> bool {
     let details = &nesso.details;
     let Some(subject) = details.subject().cloned() else {

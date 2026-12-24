@@ -139,8 +139,8 @@ pub fn notifications(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>)
         button.on_press(close)
     };
     let full = "The disk is full; free some space, then try again";
-    let asks =
-        "It would see your whole document, and what it reads can reach the service it runs on.";
+    let asks = "It would see all of it, and what it reads can reach the service it runs on. \
+                Changes can be undone until you close Nesso.";
     let shown = [
         toast(
             theme,
@@ -154,9 +154,9 @@ pub fn notifications(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>)
             theme,
             "agent",
             Tone::Question,
-            "claude wants to use Nesso",
+            "claude wants to use the document",
             Some(asks),
-            ["Don't allow", "Allow"].map(button),
+            ["Refuse", "Read only", "Read and edit"].map(button),
         ),
         toast(
             theme,

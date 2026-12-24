@@ -1,5 +1,6 @@
 //! The `nesso` program: the window or, with a command, the CLI. MCP comes later.
 
+mod agents;
 mod center;
 mod cli;
 mod clipboard;
@@ -21,7 +22,10 @@ mod search;
 mod window;
 mod zoom;
 
-use nesso_host::storage::{data_folder, previous_folder};
+use nesso_host::{
+    cli::unknown_option,
+    storage::{data_folder, previous_folder},
+};
 use nesso_ui::components::panel_header;
 use nesso_ui::{FAMILIES, FONTS, language};
 use rune::{App, AppSpec, Titlebar, tooling::Args};
@@ -54,6 +58,10 @@ fn main() -> ExitCode {
         return cli::run(args);
     }
     let args = Args::parse();
+    if let Some(unknown) = rune::extra_args().first() {
+        eprintln!("{}", unknown_option(unknown));
+        return ExitCode::FAILURE;
+    }
     // A scene brings its own document.
     let is_real = args.scene.is_none() && !args.headless();
     match env::var("NESSO_LANGUAGE") {

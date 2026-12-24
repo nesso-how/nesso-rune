@@ -1,11 +1,16 @@
 //! What is typed after `nesso` in a terminal, and its answer. `nesso help` describes it.
 
+mod socket;
+
+pub use crate::agents::{Access, allow};
+pub use socket::{Answer, Waiting, listen};
+
 use crate::{
     Caller, Command, Error, ErrorCode, Plugins, Sources,
-    agents::{NAMELESS, caller},
+    agents::{NAMELESS, access, caller, no_permission, read_only},
     commands::{commands, expected, find},
     plugins::Manifest,
-    storage::Storage,
+    storage::{Storage, when_free},
 };
 use nesso_core::{ErrorCode as Core, FieldKind, Permissions, nesso_types};
 use serde_json::{Map, Number, Value as Json, json};
@@ -27,33 +32,65 @@ enum Asked {
     Script(String),
 }
 
-/// Does what these arguments ask, with nobody else having the document open, and gives what to
+/// Does what these arguments ask, in the open window or here if there isn't one, and gives what to
 /// print. `plugins` has none enabled yet, and `files` are those to enable.
 pub fn run(
     args: Vec<String>,
     input: impl Read,
     folder: impl FnOnce() -> Result<PathBuf, Error>,
+    plugins: Plugins,
+    files: impl IntoIterator<Item = Sources>,
+) -> Answer {
+    let answer = answer(args, input, folder, plugins, files);
+    answer.unwrap_or_else(|error| Err(failure(&error)))
+}
+
+/// Who can answer.
+enum Answers {
+    Window(Answer),
+    /// Nobody else has the document open.
+    Us(Caller, Storage),
+}
+
+fn answer(
+    args: Vec<String>,
+    input: impl Read,
+    folder: impl FnOnce() -> Result<PathBuf, Error>,
     mut plugins: Plugins,
     files: impl IntoIterator<Item = Sources>,
-) -> Result<String, Error> {
+) -> Result<Answer, Error> {
     let request = Request::read(args, input)?;
     if let Asked::Help(words) = &request.asked {
-        return help(words, files);
+        return help(words, files).map(Ok);
     }
     let folder = folder()?;
-    // First, so that who has no permission leaves no trace, not even an empty document.
-    let caller = caller(&folder, &request.agent)?;
-    let mut storage = Storage::open(&folder, plugins.clock, |_| {})?;
+    // The window can open or close at any time, and another command can be running.
+    let answers = when_free(|| {
+        if let Some(answer) = socket::ask(&folder, &request)? {
+            return Ok(Answers::Window(answer));
+        }
+        // First, so that who has no permission leaves no trace, not even an empty document.
+        let access = access(&folder, &request.agent)?;
+        let access = access.ok_or_else(|| no_permission(&request.agent))?;
+        let storage = Storage::open(&folder, plugins.clock, |_| {})?;
+        Ok(Answers::Us(caller(&request.agent, access), storage))
+    })?;
+    let (caller, mut storage) = match answers {
+        Answers::Window(answer) => return Ok(answer),
+        Answers::Us(caller, storage) => (caller, storage),
+    };
     // As in the window, a plugin that can't be enabled doesn't stop the rest.
     for files in files {
         plugins.enable(files, &mut storage).ok();
     }
-    let answer = only_reading(caller, |caller| {
-        request.answer(caller, &plugins, &mut storage)
+    let answer = request.check_agent(&plugins).and_then(|()| {
+        only_reading(caller, |caller| {
+            request.answer(caller, &plugins, &mut storage)
+        })
     });
     // An answer is true only once its changes are on disk.
     storage.close().map_err(|(_, error)| error)?;
-    Ok(answer?.to_string())
+    Ok(Ok(answer?.to_string()))
 }
 
 /// Until the history is on disk: a change would lose its undo step when the document closes.
@@ -66,59 +103,100 @@ fn only_reading(
         permissions: Permissions::Read,
         ..caller
     };
-    answer(&reader).map_err(|error| match error.code {
-        ErrorCode::Core(Core::PermissionDenied) if can_edit => {
-            let message = "With Nesso closed you can only read, because a change couldn't be \
-                           undone; ask the person to open Nesso, then try again";
-            Error::new(ErrorCode::WindowClosed, message)
+    answer(&reader).map_err(|error| {
+        if !can_edit || !denied(&error) {
+            return error;
         }
-        _ => error,
+        let message = "With Nesso closed you can only read, because a change couldn't be undone; \
+                       ask the person to open Nesso, then try again";
+        Error::new(ErrorCode::WindowClosed, message)
     })
 }
 
+/// For lack of a permission.
+fn denied(error: &Error) -> bool {
+    error.code == ErrorCode::Core(Core::PermissionDenied)
+}
+
+/// What to print for an option that nobody knows, which would otherwise open the window.
+pub fn unknown_option(option: &str) -> String {
+    let problem = format!("{option} isn't an option of nesso; see nesso help");
+    failure(&refuse(&problem))
+}
+
 /// What to print for an error.
-pub fn failure(error: &Error) -> String {
+fn failure(error: &Error) -> String {
     let (code, message) = (error.code.as_str(), &error.message);
     json!({ "error": { "code": code, "message": message } }).to_string()
 }
 
 impl Request {
     /// `input` is read only for a script that is nowhere else.
-    fn read(mut args: Vec<String>, mut input: impl Read) -> Result<Self, Error> {
-        let mut agent = NAMELESS.into();
-        let is_name = |arg: &String| arg == "--as" || arg.starts_with("--as=");
-        if let Some(at) = args.iter().position(is_name) {
-            agent = match args.remove(at).strip_prefix("--as=") {
-                Some(name) => name.into(),
-                None if at < args.len() => args.remove(at),
-                None => return Err(refuse("--as needs a name, like --as claude")),
-            };
-        }
-        let asked = match args.first().map(String::as_str) {
-            Some(_) if args.last().is_some_and(|last| last == "--help") => {
-                args.pop();
-                Asked::Help(args)
+    fn read(args: Vec<String>, mut input: impl Read) -> Result<Self, Error> {
+        let (mut agent, mut code, mut words) = (None, None, Vec::new());
+        let mut args = args.into_iter();
+        while let Some(arg) = args.next() {
+            if agent.is_none() && arg == "--as" {
+                let name = args.next();
+                agent = Some(name.ok_or_else(|| refuse("--as needs a name, like --as claude"))?);
+            } else if agent.is_none() && arg.starts_with("--as=") {
+                agent = Some(arg["--as=".len()..].into());
+            } else if code.is_none() && arg == "-e" && words == ["run"] && args.len() > 0 {
+                // Apart from the rest, because it can look like a flag.
+                code = args.next();
+            } else {
+                words.push(arg);
             }
-            None => Asked::Help(args),
-            Some("help" | "-h") => Asked::Help(args.split_off(1)),
-            Some("run") => Asked::Script(match &args[1..] {
-                [] => {
+        }
+        let asked = match words.first().map(String::as_str) {
+            Some(_) if words.last().is_some_and(|last| last == "--help") => {
+                words.pop();
+                Asked::Help(words)
+            }
+            None => Asked::Help(words),
+            Some("help" | "-h") => Asked::Help(words.split_off(1)),
+            Some("run") => Asked::Script(match (code, &words[1..]) {
+                (Some(code), []) => code,
+                (None, []) => {
                     let mut code = String::new();
                     let read = input.read_to_string(&mut code);
                     read.map_err(|error| refuse(&format!("run: can't read the input: {error}")))?;
                     code
                 }
-                [flag, code] if flag == "-e" => code.clone(),
-                [file] if !file.starts_with('-') => fs::read_to_string(file)
+                (None, [file]) if !file.starts_with('-') => fs::read_to_string(file)
                     .map_err(|error| refuse(&format!("run: can't read {file}: {error}")))?,
                 _ => {
                     let problem = "run: pass a file, -e and the code, or the code as input";
                     return Err(refuse(problem));
                 }
             }),
-            Some(_) => Asked::Command(args),
+            Some(_) => Asked::Command(words),
         };
+        let agent = agent.unwrap_or_else(|| NAMELESS.into());
         Ok(Self { agent, asked })
+    }
+
+    /// The arguments that [`read`](Self::read) gives this for, without files or an input.
+    fn args(&self) -> Vec<String> {
+        let mut args = vec!["--as".to_owned(), self.agent.clone()];
+        match &self.asked {
+            Asked::Script(code) => args.extend(["run".into(), "-e".into(), code.clone()]),
+            Asked::Command(words) => args.extend(words.iter().cloned()),
+            Asked::Help(_) => unreachable!("it needs no document"),
+        }
+        args
+    }
+
+    /// Only who has the document open knows the plugins.
+    fn check_agent(&self, plugins: &Plugins) -> Result<(), Error> {
+        if !plugins.has(&self.agent) {
+            return Ok(());
+        }
+        let message = format!(
+            "{:?} is the name of a plugin; choose another with --as",
+            self.agent
+        );
+        Err(refuse(&message))
     }
 
     fn answer(
@@ -127,13 +205,21 @@ impl Request {
         plugins: &Plugins,
         storage: &mut Storage,
     ) -> Result<Json, Error> {
-        if plugins.has(&self.agent) {
-            let message = format!(
-                "{:?} is the name of a plugin; choose another with --as",
-                self.agent
-            );
-            return Err(refuse(&message));
-        }
+        self.run(caller, plugins, storage).map_err(|error| {
+            // For who can edit it is about a plugin.
+            if caller.permissions == Permissions::Read && denied(&error) {
+                return read_only(&self.agent);
+            }
+            error
+        })
+    }
+
+    fn run(
+        &self,
+        caller: &Caller,
+        plugins: &Plugins,
+        storage: &mut Storage,
+    ) -> Result<Json, Error> {
         match &self.asked {
             Asked::Script(code) => plugins.run_script(code, caller, storage),
             Asked::Command(words) => {

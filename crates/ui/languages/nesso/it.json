@@ -138,6 +138,12 @@
   "notice.backup": "Manca il backup di oggi",
   "notice.refused": "Non ha funzionato",
 
+  "agent.title": "{{agent}} vuole usare il documento",
+  "agent.text": "Lo vedrebbe tutto, e ciò che legge può arrivare al servizio su cui funziona. Le modifiche si possono annullare finché non chiudi Nesso.",
+  "agent.refuse": "Rifiuta",
+  "agent.read": "Solo lettura",
+  "agent.edit": "Lettura e modifica",
+
   "import": "Importa",
   "import.name": "Importa da Nesso",
   "import.latest": "Ultimo backup",

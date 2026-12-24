@@ -119,6 +119,14 @@ fn measure() {
                 .of("Zoom the map of 200 concepts")
                 .push(window.time(|ui| ui.wheel_event(wheel)));
         }
+        times
+            .of("Change 500 concepts from a script")
+            .push(window.time(|ui| ui.state.handle.update(|nesso, _| change_many(nesso))));
+        let changed = window.document().list("concept", &Fields::new()).unwrap();
+        let changed = changed
+            .iter()
+            .filter(|it| it.text("note") == Some("Changed"));
+        assert_eq!(changed.count(), 500);
         window.shortcut('a');
         let text = window.cut();
         window.open_new_project();
@@ -266,6 +274,22 @@ impl Window {
         assert_eq!(bold(self), before + CONCEPTS / PROJECTS);
         time
     }
+}
+
+fn change_many(nesso: &mut Nesso) {
+    let plugins = nesso.plugins.clone();
+    let Phase::Open(storage) = &mut nesso.phase else {
+        panic!("it isn't open")
+    };
+    let agent = Caller {
+        author: Author::Agent("claude".into()),
+        permissions: Permissions::All,
+        visit: None,
+    };
+    let code = "nesso.apply(nesso.list('concept').slice(0, 500)
+        .map(({ id }) => ({ update: id, fields: { note: 'Changed' } })))";
+    plugins.run_script(code, &agent, storage).unwrap();
+    details::show_changes(nesso);
 }
 
 /// 500 concepts 10 times each, and opens a project that has some.

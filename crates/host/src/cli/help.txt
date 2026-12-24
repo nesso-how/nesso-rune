@@ -4,13 +4,14 @@ Nesso from the terminal, for people and agents.
   nesso run FILE                     runs a script; also run -e CODE, or run < FILE
   nesso help COMMAND                 explains one command: nesso help concept create
 
-Add --as NAME to say who you are, such as --as claude. The person gives each name permission to read,
-or to read and edit; without a name you are "Terminal". Your changes carry the name.
+Add --as NAME to say who you are, such as --as claude; without a name you are "Terminal". Your
+changes carry the name. The first time, Nesso asks the person whether you can read, or read and edit,
+and the command waits up to a minute for the answer.
 
 Changes need Nesso open, because with it closed they couldn't be undone. Until then you can only read.
 
 The answer is JSON. An error is { "error": { "code", "message" } } on the standard error, with exit
-code 1, and nothing has changed.
+code 1, and nothing has changed unless the message says so.
 
 A reference is the id of a record, a date is in milliseconds since 1970 UTC, and a parameter that is
 true or false can be alone, for true: --delete-orphans. A value that starts with two hyphens is

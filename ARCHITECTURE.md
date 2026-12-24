@@ -109,17 +109,27 @@ Errors are like the core's, with more codes, all in the host's `ErrorCode`. They
 
 ### Agents and the CLI
 
-`nesso help` explains the CLI, for people and agents. `cli::run` does what was typed when nobody has the document open; otherwise it fails with `in-use`. The reasons behind it:
+`nesso help` explains the CLI, for people and agents. `cli::run` has the open window do what was typed, or does it itself when there is none. The reasons behind it:
 
 - **From the terminal nobody counts as the person,** because a command doesn't show who wrote it. Whoever gives no name with `--as` is "Terminal", which needs a permission too, so an agent that forgets its name can't act as the person. There is no secret for each agent: it would be in a file that other programs of the user can read as well.
 - **A name is in lowercase,** so no two differ by their case alone, and can't be one that could be taken for the person, for "Terminal", or for a plugin.
-- **Permissions** are in `settings.json`, as `{ "agents": { "claude": "read", "Terminal": "edit" } }`, only on this computer. They are checked before the document is opened, so who has none leaves no trace. No error names that file to an agent, which could otherwise give itself a permission: it says to ask the person.
+- **Permissions** are in `settings.json`, as `{ "agents": { "claude": "read", "Terminal": "edit" } }`, only on this computer. They are read again at each command, and before the document is opened, so who has none leaves no trace. If the file can't be read, Nesso says so and never overwrites it. No error names that file to an agent, which could otherwise give itself a permission: it says to ask the person.
 - **With the window closed an agent can only read,** even one that can edit: undo steps are only in memory, so nobody could undo its changes. It gets `window-closed`, which says to ask the person to open Nesso. `only_reading`, in `cli.rs`, is the only place that knows this rule.
+- **The window asks the person once for each agent,** the first time it runs anything: refuse it, let it only read, or let it edit as well. The command waits a minute, then fails and says to ask the person to answer in Nesso: the request stays, and the answer counts from the next try. An agent refused can't ask again until Nesso is reopened. The other two answers last, so an agent that can only read gets an error when it tries to change something, not a new request. `agents.rs`, in the app, has these phases.
+- **The window answers a change only once it is on disk,** like the CLI by itself. If it can't be saved, the answer says that it was made, or the agent would make it twice.
+- **What the person is writing stays** when an agent changes something: `show_changes` leaves a text not saved yet in its field, and it wins over the agent's.
 - **A plugin's command keeps the plugin's permissions,** which could be wider than those of who runs it, so it takes an agent that can edit everything. The author is then the agent, which can so undo it.
 - **One API for plugins and agents.** A script has the same `nesso` as plugins, runs in the same sandbox with the same limits, and is one undo step. So there is one API to learn and keep stable, an agent doesn't need many calls, and a script that works can become the command of a plugin. On 2,000 concepts, reading all and changing 500 takes about 7 ms of the 250.
 - **Reading is only through scripts,** which give back only what is needed, where a full list would make an agent read hundreds of concepts.
 - **The words of a command are read by whoever has the document open,** because only it knows the parameters of the plugins. For the same reason no plugin can be called like a command of the CLI, nor have a parameter called `as`.
 - **Importing from the previous Nesso** stays in the window: a person does it, once.
+
+**Between the terminal and the window** there is a socket, `nesso.sock`, in the data folder and open only to its user. The terminal sends its arguments as a line of JSON, and gets `{ "ok": text }` or `{ "error": text }`.
+
+- Whoever has the lock makes the socket, so there is never one of two windows. One left by a crash answers nobody, and the next window replaces it.
+- Before a change the window sends a space. So if the connection ends with nothing at all, nothing was done and the terminal tries again by itself, or stops if its agent has no permission yet; after a space it can't know, and says to check first.
+- While the document is in use and no window answers, both the terminal and a window that opens try again for ten seconds, through `when_free`: the other may be opening, closing, or running a command.
+- A path longer than about 100 bytes can't be a socket. With such a `NESSO_DATA` the window works, but commands get `in-use` as long as it is open.
 
 ### Importing from the previous Nesso
 
@@ -173,7 +183,8 @@ backups/nesso.part                            a copy in progress, never taken fo
 nesso-unreadable-2026-12-22T101500Z.db        set aside, with the files SQLite keeps next to it
 nesso-unreadable-2026-12-22T101500Z-backups/  set aside by starting from empty
 window.json                                   what the window remembers
-settings.json                                 what the person chose; Nesso only reads it
+settings.json                                 what the person chose
+nesso.sock                                    where the open window takes commands
 ```
 
 The format version is SQLite's `user_version`, now 1. It also goes up when one of Nesso's record types is added or changes, because an older Nesso couldn't read it. So a document from a newer Nesso is recognized before reading it, instead of looking damaged. Until this app replaces the current Nesso it stays at 1, and the format changes in place. Two tables:
@@ -212,7 +223,7 @@ A declaration is written as in a plugin's manifest, always in the shortest form:
 
 | Error code | Meaning |
 |---|---|
-| `in-use` | open here or in another process |
+| `in-use` | open here or in another process, also after waiting ten seconds |
 | `newer-format` | saved by a newer Nesso |
 | `missing` | `nesso.db` is missing or empty, but its log or backups are there: opening an empty document would look like losing everything |
 | `damaged` | something in the file isn't valid |

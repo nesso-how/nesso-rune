@@ -17,7 +17,7 @@ pub enum Message {
     /// Tries again what failed.
     Retry,
     /// Tries to write everything, then says whether it did.
-    Finish(Sender<Result<(), Error>>),
+    Save(Sender<Result<(), Error>>),
     #[cfg(test)]
     Do(Box<dyn FnOnce(&Connection) + Send>),
 }
@@ -58,7 +58,7 @@ impl Writer {
                 message => message,
             };
             let mut retry = false;
-            let mut finish = None;
+            let mut askers = Vec::new();
             for message in std::iter::once(message).chain(inbox.try_iter()) {
                 match message {
                     // Only the last of each is needed: a note is written again at every letter,
@@ -67,7 +67,7 @@ impl Writer {
                         waiting.extend(changes.into_iter().map(|change| (change.key(), change)))
                     }
                     Message::Retry => retry = true,
-                    Message::Finish(answer) => finish = Some(answer),
+                    Message::Save(answer) => askers.push(answer),
                     #[cfg(test)]
                     Message::Do(run) => run(&self.db),
                 }
@@ -82,7 +82,7 @@ impl Writer {
                 let error = saved.clone().err();
                 self.report(|problems| problems.save = error);
             }
-            if let Some(answer) = finish {
+            for answer in askers {
                 // Nobody is left to tell if the caller has stopped waiting.
                 answer.send(saved.clone()).ok();
             }

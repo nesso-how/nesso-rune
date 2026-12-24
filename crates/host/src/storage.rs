@@ -17,9 +17,10 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc,
-        mpsc::{Sender, channel},
+        mpsc::{Receiver, Sender, channel},
     },
     thread::{self, JoinHandle},
+    time::Duration,
 };
 use writer::{Message, Writer};
 
@@ -75,6 +76,21 @@ pub struct Storage {
     document: Arc<Document>,
     queue: Sender<Message>,
     thread: JoinHandle<()>,
+    changes: u64,
+}
+
+/// Tries again for ten seconds while the document is in use: whoever has it may be opening it,
+/// closing it, or running a command. It blocks, so never use it on the UI thread.
+pub fn when_free<T>(mut attempt: impl FnMut() -> Result<T, Error>) -> Result<T, Error> {
+    for _ in 0..200 {
+        match attempt() {
+            Err(error) if error.code == ErrorCode::InUse => {
+                thread::sleep(Duration::from_millis(50))
+            }
+            result => return result,
+        }
+    }
+    attempt()
 }
 
 impl Storage {
@@ -107,6 +123,7 @@ impl Storage {
             document: Arc::new(document),
             queue,
             thread,
+            changes: 0,
         })
     }
 
@@ -172,9 +189,7 @@ impl Storage {
     /// Writes what is waiting, and closes. If it can't, it gives the document back still open, with
     /// the reason: dropping it then loses the changes that aren't on disk.
     pub fn close(self) -> Result<(), (Box<Self>, Error)> {
-        let (answer, saved) = channel();
-        self.send(Message::Finish(answer));
-        if let Err(error) = saved.recv().expect(ALIVE) {
+        if let Err(error) = self.saved().recv().expect(ALIVE) {
             return Err((Box::new(self), error));
         }
         drop(self.queue);
@@ -182,14 +197,27 @@ impl Storage {
         Ok(())
     }
 
+    /// Says, once all that is waiting has been written, whether it is on disk.
+    pub(crate) fn saved(&self) -> Receiver<Result<(), Error>> {
+        let (answer, saved) = channel();
+        self.send(Message::Save(answer));
+        saved
+    }
+
+    /// How many times the document changed since it was opened.
+    pub(crate) fn changes(&self) -> u64 {
+        self.changes
+    }
+
     /// Hands over the records with these ids as they are now.
-    fn write(&self, ids: Vec<nesso_core::Id>) {
+    fn write(&mut self, ids: Vec<nesso_core::Id>) {
         let change = |id: nesso_core::Id| match self.document.get(&id) {
             Some(record) => Change::Put(record.clone()),
             None => Change::Delete(id),
         };
         let changes: Vec<_> = ids.into_iter().map(change).collect();
         if !changes.is_empty() {
+            self.changes += 1;
             self.send(Message::Write(changes));
         }
     }

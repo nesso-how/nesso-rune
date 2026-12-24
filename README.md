@@ -25,6 +25,7 @@ Nesso today is built around concepts and maps. The redesign covers the whole pat
 - Review, which asks you about each concept when you are about to forget it.
 - A graph of every concept, across projects.
 - Search by name, undo, and daily backups.
+- Agents and scripts in the terminal, which read or edit only if you let them.
 - Importing a backup of the current Nesso, which stays as it is.
 
 ## Roadmap

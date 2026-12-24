@@ -2,7 +2,7 @@ use super::*;
 use crate::storage::tests::Folder;
 
 fn refused(folder: &Folder, name: &str) -> Error {
-    caller(&folder.0, name).err().expect("it must not pass")
+    access(&folder.0, name).expect_err("it must not pass")
 }
 
 fn folder(settings: &str) -> Folder {
@@ -16,43 +16,51 @@ fn an_agent_has_the_permission_the_person_gave() {
     let folder = folder(
         r#"{ "theme": "dark", "agents": { "claude": "edit", "gpt-5": "read", "Terminal": "read" } }"#,
     );
-    for (name, permissions) in [
-        ("claude", Permissions::All),
-        ("gpt-5", Permissions::Read),
-        (NAMELESS, Permissions::Read),
+    for (name, given) in [
+        ("claude", Some(Access::Edit)),
+        ("gpt-5", Some(Access::Read)),
+        (NAMELESS, Some(Access::Read)),
+        ("gpt", None),
     ] {
-        let caller = caller(&folder.0, name).unwrap();
-        assert_eq!(caller.author, Author::Agent(name.into()));
-        assert_eq!(caller.permissions, permissions);
+        assert_eq!(access(&folder.0, name), Ok(given), "{name}");
     }
 }
 
 #[test]
-fn no_permission_unless_it_is_there() {
-    let denied = ErrorCode::Core(Core::PermissionDenied);
-    for (settings, code) in [
-        ("{}", denied),
-        (r#"{ "agents": { "gpt": "edit" } }"#, denied),
-        ("", ErrorCode::InvalidSettings),
-        ("[]", ErrorCode::InvalidSettings),
-        (r#"{ "agents": ["claude"] }"#, ErrorCode::InvalidSettings),
-        (
-            r#"{ "agents": { "claude": "write" } }"#,
-            ErrorCode::InvalidSettings,
-        ),
-        (
-            r#"{ "agents": { "claude": true } }"#,
-            ErrorCode::InvalidSettings,
-        ),
+fn a_permission_is_given_without_touching_the_rest() {
+    let folder = Folder::new();
+    allow(&folder.0, "claude", Access::Read).unwrap();
+    assert_eq!(access(&folder.0, "claude"), Ok(Some(Access::Read)));
+
+    let file = folder.0.join(FILE);
+    let settings = r#"{ "theme": "dark", "agents": { "gpt": "read", "claude": "read" } }"#;
+    fs::write(&file, settings).unwrap();
+    allow(&folder.0, "claude", Access::Edit).unwrap();
+    let after: Json = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    let agents = json!({ "gpt": "read", "claude": "edit" });
+    assert_eq!(after, json!({ "theme": "dark", "agents": agents }));
+
+    // The person can still correct them.
+    fs::write(&file, "{ theme").unwrap();
+    allow(&folder.0, "claude", Access::Edit).unwrap_err();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "{ theme");
+}
+
+#[test]
+fn unreadable_settings_give_nothing() {
+    for settings in [
+        "",
+        "[]",
+        r#"{ "agents": ["claude"] }"#,
+        r#"{ "agents": { "claude": "write" } }"#,
+        r#"{ "agents": { "claude": true } }"#,
     ] {
         let error = refused(&folder(settings), "claude");
-        assert_eq!(error.code, code, "{settings}");
+        assert_eq!(error.code, ErrorCode::InvalidSettings, "{settings}");
         // It could otherwise give itself the permission.
         assert!(error.message.contains("ask the person"), "{error}");
         assert!(!error.message.contains("settings.json"), "{error}");
     }
-    let error = refused(&Folder::new(), "claude");
-    assert_eq!(error.code, denied);
 }
 
 #[test]

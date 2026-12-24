@@ -1,7 +1,7 @@
 //! What the window says and asks.
 
 use crate::{
-    details,
+    agents, details,
     explorer::name,
     import,
     window::{Event, Nesso, NotOpen, Phase, Start},
@@ -195,6 +195,8 @@ pub fn toasts(nesso: &Nesso, theme: &'static Theme) -> El {
         problem("backup", t!("notice.backup"), &nesso.problems.backup),
         refused,
         import::done_toast(nesso, theme),
+        // Last, at the bottom: when another goes away this doesn't move under the pointer.
+        agents::request(nesso, theme),
     ];
     toast::toasts(theme, shown.into_iter().flatten())
 }
