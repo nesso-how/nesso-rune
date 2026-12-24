@@ -1,6 +1,7 @@
 use super::*;
 use crate::commands::tests::person;
 use crate::storage::tests::{Folder, content, id};
+use nesso_core::{Fields, Record, Value};
 use std::sync::Arc;
 
 mod views;

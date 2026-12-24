@@ -329,21 +329,17 @@ mod tests {
         let places = places();
         let focus =
             |marks: &[(Part, Mark)], part| numbers(&filter(marks).in_focus(&places, Some(&part)));
-        let included = (project("a"), Included);
-        assert_eq!(focus(slice(&included), project("c")), [3, 4]);
-        assert_eq!(focus(slice(&included), group()), [0, 1, 2, 4]);
-        assert_eq!(focus(slice(&included), Part::Project(None)), [5]);
-        let hidden = (project("b"), Hidden);
-        assert_eq!(focus(slice(&hidden), project("b")), [0, 1, 3, 4, 5]);
+        let included = [(project("a"), Included)];
+        assert_eq!(focus(&included, project("c")), [3, 4]);
+        assert_eq!(focus(&included, group()), [0, 1, 2, 4]);
+        assert_eq!(focus(&included, Part::Project(None)), [5]);
+        let hidden = [(project("b"), Hidden)];
+        assert_eq!(focus(&hidden, project("b")), [0, 1, 3, 4, 5]);
         // Some of the group is still there.
-        assert_eq!(focus(slice(&hidden), group()), [0, 1, 2, 4]);
+        assert_eq!(focus(&hidden, group()), [0, 1, 2, 4]);
         for part in [group(), project("b")] {
             assert_eq!(focus(&[(group(), Hidden)], part), [3, 4, 5]);
         }
-    }
-
-    fn slice(mark: &(Part, Mark)) -> &[(Part, Mark)] {
-        std::slice::from_ref(mark)
     }
 
     #[test]

@@ -77,15 +77,12 @@ pub fn all(handlers: &Handlers) -> [HostNode; 9] {
                 ("ghost", ButtonVariant::Ghost),
             ];
             let variant = one_of(args, "variant", &variants)?;
-            let press = Rc::new(function(args, "onPress")?);
+            let press = function(args, "onPress")?;
             let (label, detail) = (words(args)?, written(args, "detail")?);
             let disabled = flag(args, "disabled")?;
             let shortcut = shortcut(args)?;
             let button = Button::new(&label).variant(variant).disabled(disabled);
-            let pressing = press.clone();
-            let button = button.on_press(move |nesso: &mut Nesso, tx: &mut Tx| {
-                pressing.run(nesso, tx, Vec::new());
-            });
+            let button = button.on_press(calls(press.clone()));
             let key = shortcut.map(|key| match key {
                 SPACE => t!("key.space").to_owned(),
                 ESCAPE => "Esc".to_owned(),
@@ -115,17 +112,14 @@ pub fn all(handlers: &Handlers) -> [HostNode; 9] {
                 let detail = text(detail).font(theme.ty.small);
                 row = row.trailing_accessory(detail.color(theme.c.text_muted));
             }
-            let row = row.on_press(move |nesso: &mut Nesso, tx: &mut Tx| {
-                press.run(nesso, tx, Vec::new());
-            });
-            Ok(row.build(theme))
+            Ok(row.on_press(calls(press)).build(theme))
         }),
         HostNode::new("Group", |args| {
             let title =
                 written(args, "title")?.ok_or("its title is the text above what it holds")?;
             let detail = written(args, "detail")?.unwrap_or_default();
-            let (open, toggle) = (flag(args, "open")?, function(args, "onToggle")?);
-            let toggle = move |nesso: &mut Nesso, tx: &mut Tx| toggle.run(nesso, tx, Vec::new());
+            let open = flag(args, "open")?;
+            let toggle = calls(function(args, "onToggle")?);
             let content = mem::take(&mut args.children);
             let theme = theme(args.dark());
             Ok(section(
@@ -180,9 +174,13 @@ fn written(args: &NodeArgs, name: &str) -> Result<Option<String>, String> {
     }
 }
 
-fn function(args: &NodeArgs, name: &str) -> Result<Press, String> {
-    let press = args.press_later(name);
+fn function(args: &NodeArgs, name: &str) -> Result<Rc<Press>, String> {
+    let press = args.press_later(name).map(Rc::new);
     press.ok_or_else(|| format!("its {name} is the function to call"))
+}
+
+fn calls(press: Rc<Press>) -> impl Fn(&mut Nesso, &mut Tx) {
+    move |nesso, tx| press.run(nesso, tx, Vec::new())
 }
 
 fn color(args: &NodeArgs) -> Result<Option<Color>, String> {

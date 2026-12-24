@@ -75,35 +75,26 @@ impl Manifest {
         let (read, mut write) = (types_in("read")?, types_in("write")?);
         write.extend(own);
 
-        let mut commands = Vec::new();
-        for (name, json) in &object("nesso.commands", nesso.get("commands"))? {
-            let at = format!("nesso.commands.{name}");
-            check_name(&at, name)?;
-            let json = object(&at, Some(json))?;
-            only(&at, &json, &["label", "params"])?;
-            commands.push(Command {
-                id: full(name),
-                label: label(&at, &json, language)?,
-                params: fields(&format!("{at}.params"), json.get("params"), &known)?,
-                action: Action::Plugin,
-            });
-        }
-        let mut views = Vec::new();
-        for (name, json) in &object("nesso.views", nesso.get("views"))? {
-            let at = format!("nesso.views.{name}");
-            check_name(&at, name)?;
-            let json = object(&at, Some(json))?;
-            only(&at, &json, &["label"])?;
+        let commands = each(
+            "commands",
+            &nesso,
+            &["label", "params"],
+            |at, name, json| {
+                Ok(Command {
+                    id: full(name),
+                    label: label(at, json, language)?,
+                    params: fields(&format!("{at}.params"), json.get("params"), &known)?,
+                    action: Action::Plugin,
+                })
+            },
+        )?;
+        let views = each("views", &nesso, &["label"], |at, name, json| {
             let id = full(&format!("views.{name}"));
-            let label = label(&at, &json, language)?;
-            views.push(View { id, label });
-        }
-        let mut sections = Vec::new();
-        for (name, json) in &object("nesso.sections", nesso.get("sections"))? {
-            let at = format!("nesso.sections.{name}");
-            check_name(&at, name)?;
-            let json = object(&at, Some(json))?;
-            only(&at, &json, &["for", "label", "several", "view"])?;
+            let label = label(at, json, language)?;
+            Ok(View { id, label })
+        })?;
+        let properties = ["for", "label", "several", "view"];
+        let sections = each("sections", &nesso, &properties, |at, name, json| {
             let record_type = json.get("for").and_then(Json::as_str).unwrap_or_default();
             exists(&format!("{at}.for"), record_type, &known)?;
             let view = json.get("view").map(|view| {
@@ -115,14 +106,14 @@ impl Manifest {
                 found.map(|view| view.id.clone())
             });
             let several = json.get("several").map_or(Some(false), Json::as_bool);
-            sections.push(Section {
+            Ok(Section {
                 id: full(&format!("sections.{name}")),
-                label: label(&at, &json, language)?,
+                label: label(at, json, language)?,
                 record_type: record_type.into(),
                 view: view.transpose()?,
                 several: several.ok_or_else(|| format!("{at}.several must be true or false"))?,
-            });
-        }
+            })
+        })?;
         Ok(Self {
             id: id.into(),
             types,
@@ -137,6 +128,24 @@ impl Manifest {
 /// The part of a full name that says whose it is.
 pub fn owner(name: &str) -> &str {
     name.split('.').next().unwrap_or_default()
+}
+
+/// Reads what is declared in this list, given where each is, its name, and its properties.
+fn each<T>(
+    list: &str,
+    nesso: &Map<String, Json>,
+    properties: &[&str],
+    read: impl Fn(&str, &str, &Map<String, Json>) -> Result<T, String>,
+) -> Result<Vec<T>, String> {
+    let read = |(name, json): (&String, &Json)| {
+        let at = format!("nesso.{list}.{name}");
+        check_name(&at, name)?;
+        let json = object(&at, Some(json))?;
+        only(&at, &json, properties)?;
+        read(&at, name, &json)
+    };
+    let declared = object(&format!("nesso.{list}"), nesso.get(list))?;
+    declared.iter().map(read).collect()
 }
 
 /// Empty if it isn't there.
