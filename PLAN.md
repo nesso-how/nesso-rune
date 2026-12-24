@@ -2,7 +2,7 @@
 
 Where we want to go, and why. Current phase: **building milestone 1**. The image in the README, `.github/roadmap.svg`, shows it too: update both together.
 
-How to read it: what is written here is decided, unless it is marked **Proposal**. The mark on a section covers all of it. When something is built, its description moves to [ARCHITECTURE.md](ARCHITECTURE.md), along with the reason when the choice isn't obvious. So this file gets shorter over time; past versions are in Git.
+How to read it: what is written here is decided, unless it is marked **Proposal**. The mark on a section covers all of it. What is built leaves this file, which gets shorter over time; past versions are in Git. The rules and reasons that the code doesn't show go in [ARCHITECTURE.md](ARCHITECTURE.md), and the plugin API in [docs/plugins.md](docs/plugins.md).
 
 ## 1. Goal
 
@@ -148,7 +148,7 @@ Built when a plugin first reads another's data, probably with Reading and Review
 
 **Manifest**
 
-Still to add to the one in `ARCHITECTURE.md`; until they work, declaring them is an error:
+Still to add to the one in `docs/plugins.md`; until they work, declaring them is an error:
 
 ```json
 "uses": { "reading.excerpt": { "version": 1, "optional": true } }
@@ -192,7 +192,8 @@ export const views = {
 
 - **No build step, no React:** `rune-psychoscript` reads `.tsx` files as they are, and its errors give the line in them. It removes the types without checking them, and refuses the TypeScript that needs a compiler, such as `enum`. Checking types takes an editor or `tsc`, with the types that Nesso provides.
 - **The components are ours,** also for layout and text, and never those of `@rune/ui`: Rune is at 0.0.1, and a change there would break plugins with our API unchanged. Their look comes from the theme.
-- We offer those that Maps and Review use, and add one when a plugin needs it, because each has to be kept for a long time.
+- We offer those that Maps and Review use, and add one when a plugin needs it, because each has to be kept for a long time. Before others start writing plugins there are at least a button with text, a text field, a checkbox, and a menu: a plugin can draw other controls by itself, but not a text field, which has to keep its cursor and text.
+- By then a wrong kind of value is always an error: today a function given as a value, or an `onChange` that isn't one, counts as missing.
 - **TSX is the form of the examples, the guide, and new plugins,** rather than JSX: types tell an agent what each function and component takes, and `tsc`, where there is one, finds mistakes before the code runs. Plain JavaScript keeps working.
 
 **Languages**
@@ -278,7 +279,7 @@ The right panel can shrink to 200 px, as today, and every section has to fit.
 
 **Selection**
 
-Selecting concepts and relations, also several, is in `ARCHITECTURE.md`; still to build:
+Still to build:
 
 - **What:** also the records a plugin makes selectable, such as an excerpt or a source. Not groups, nor internal records such as nodes and answers.
 - **How:** also a command.
@@ -296,7 +297,6 @@ Selecting concepts and relations, also several, is in `ARCHITECTURE.md`; still t
 Still to build:
 
 - **The other components we use**, re-exported from Rune Kit, plus the few it lacks. They arrive when a screen needs them. We adapt them first through the theme, and with our own code only where that isn't enough.
-- **The same components for plugins**, besides `ui.color` and `ui.button`, which has only an icon: `@rune/ui` has only boxes and text, so each plugin would otherwise draw its own button. Each arrives when a plugin needs it, but before others start writing plugins there are at least a button with text, a text field, a checkbox, and a menu: a plugin can draw other controls by itself, but not a text field, which has to keep its cursor and text. By then a wrong kind of value is always an error: today a function given as a value, or an `onChange` that isn't one, counts as missing.
 - **A web gallery**, perhaps, as a catalog for plugin authors.
 
 | Rule | Checked by |

@@ -49,7 +49,8 @@ Rune is young and its API still changes. The first milestone is a basic app, and
 ## In this repo
 
 - [`PLAN.md`](PLAN.md): the design still to build, with what is decided and what is open.
-- [`ARCHITECTURE.md`](ARCHITECTURE.md): what exists so far of the new app.
+- [`ARCHITECTURE.md`](ARCHITECTURE.md): how the new app is made so far, and why.
+- [`docs/plugins.md`](docs/plugins.md): how to write a plugin.
 - [`AGENTS.md`](AGENTS.md): the rules for working here.
 
 Run every check with `scripts/check.sh`, as CI does. It needs `cargo-deny` (`brew install cargo-deny`).

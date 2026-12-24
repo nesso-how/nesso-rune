@@ -1,0 +1,183 @@
+# Writing a plugin
+
+How a plugin is made today, for people and agents. The API is at version 0.1 and can change until this app replaces the current Nesso; what is still to build is in [PLAN.md](../PLAN.md). For now only the plugins that come with the program run. [Maps](../plugins/maps) is one, and uses nothing that others can't.
+
+A plugin is a folder with a `package.json` and an `init.js`, plus any other files that `init.js` requires. It can add record types, commands, views in the center of the window, and sections in the right panel.
+
+## Manifest
+
+It is the `nesso` field of `package.json`, so it can be read without running code:
+
+```json
+{
+  "name": "nesso-plugin-review",
+  "nesso": {
+    "id": "review",
+    "api": "0.1",
+    "types": {
+      "answer": {
+        "version": 1,
+        "fields": {
+          "concept": { "ref": "concept" },
+          "at": "date",
+          "rating": "number",
+          "comment": { "type": "text", "optional": true }
+        }
+      }
+    },
+    "read": ["concept"],
+    "write": [],
+    "commands": {
+      "rate": {
+        "label": "Rate a concept",
+        "params": { "concept": { "ref": "concept" }, "at": "date", "rating": "number" }
+      }
+    },
+    "views": { "review": { "label": "Review" } },
+    "sections": { "schedule": { "for": "concept", "label": "Next review", "several": true } }
+  }
+}
+```
+
+- Only `id` and `api` are required. Anything unknown is refused, so a typing mistake isn't silently ignored.
+- A field is `text`, `number`, `boolean`, `date`, or a reference, and required unless it says `"optional": true`. An optional reference is `{ "ref": "group", "optional": true }`. A record type with a key adds `"key": ["membership"]`.
+- What the plugin declares has a short name, to which Nesso adds the plugin's id: `answer` becomes `review.answer`. So a plugin can't declare anything in another's name. Everywhere else names are full, even for its own types.
+- The id can't be the first part of one of Nesso's commands, such as `project`, nor that of a plugin already enabled.
+- A section says the record type it is about in `for`. With `several` it is also there when more than one is selected, and with `view`, such as `"view": "review"`, only while that view of the same plugin is shown.
+- A label is a plain text, or one by language, such as `{ "en": "Review", "it": "Ripasso" }`, as in `nesso.text`.
+- `read` and `write` list record types of Nesso; `write` includes reading. A plugin can always read and write its own types, and can't reach those of others.
+
+## Code
+
+The code starts from `init.js`, and exports a function for each command, view, and section, with the same name:
+
+```js
+const nesso = require("nesso");
+const ui = require("@rune/ui");
+
+module.exports = {
+  commands: {
+    rate: ({ concept, at, rating }) => {
+      const id = crypto.randomUUID();
+      const fields = { concept: { "@id": concept }, at, rating };
+      nesso.apply([{ create: "review.answer", id, fields }]);
+      return { id };
+    },
+  },
+  views: {
+    review: (view, ctx) => ui.text(nesso.get(ctx.project).fields.name),
+  },
+  sections: {
+    schedule: (view, ctx) => ui.text(`${ctx.selection.length} to review`),
+  },
+};
+```
+
+| Function | What it does |
+|---|---|
+| `get(id, fields)` | gives a record as `{ id, type, fields }`, or `null` |
+| `list(type, filter, fields)` | gives those of a type, by id; the filter, optional, is the fields they must have |
+| `apply(operations)` | makes a batch of `{ create: type, id, fields }`, `{ update: id, fields }`, and `{ delete: id }` |
+| `run(command, params)` | runs a command of Nesso and gives its result; undo and redo are refused, because they can't be part of another change. In an event it is different, see "Events" |
+| `select(ids, options)` | in an event, selects these records and no others; `[]` goes back to the project, and `{ rename: true }` puts the cursor in the name of the only one |
+| `measure(text, style)` | gives the width of a line of text in points; the style, optional, has `size` and `bold`. Italic is as wide, because our font has none and Rune slants the upright one |
+| `text(texts)` | gives the text in the language of the window, from one by language, such as `{ en: "Start", it: "Inizia" }`, or from a plain one, the same for all. It works anywhere, also in a constant at the top of a file |
+
+- **English is required** in a text by language, and shows where a translation is missing. Each text is next to where it is used, so there are no files of messages, nor keys to keep aligned. The language stays the same as long as the plugin runs.
+- A date is a number, in milliseconds since 1970 UTC, and a reference is `{ "@id": id }`. In an update, `null` clears a field. In the parameters of a command a reference is a plain id, as in Nesso's commands. `NaN` and infinity are refused.
+- **The `fields` of `get` and `list`** are the names of those to give, such as `nesso.get(id, ["name"])`; without them, all. One that the record type doesn't have is an error, and an optional one that is empty is missing from the answer. In a view, ask only for what it uses: it is drawn again when any of them changes.
+- A type with a key needs no `id` in `create`; any other does.
+- An `update` needs a record that was there before its `apply`: one created in the same batch gets all its fields in `create`.
+- The functions, except `text`, work only while one of the plugin's commands runs or one of its views or sections is drawn or used, and only a command can `apply`, so every change belongs to a command. A command can't be async, and fails if code it left for later calls them after it returned.
+- A command is one undo step, and sees its own changes. **If one of its `apply` or `run` fails, the whole command fails and changes nothing, even if the code catches the error**: otherwise it could go on believing that something was done. `get` and `list` change nothing, so catching their errors is fine.
+- An error thrown by these functions, except `text`, has a `code` and a `message`. A command that throws an error of its own fails with `plugin-failed`.
+- The author of the changes is the plugin, also when a person starts the command, and only the plugin's permissions count. That is why, for now, only a person can run these commands: an agent could otherwise do what only the plugin may.
+
+## Views and sections
+
+A view shows the open project in the center, a section what is selected in the right panel. They work in the same way, so what follows about a view holds for a section too. Each is a function that says what to show, and Rune draws it. It receives:
+
+- `view`, Rune's own argument, which also says whether the theme is dark;
+- `ctx`, with the id of the open `project`, the `selection`, always a list, which for a section has only the records of its type, and `cut`, the ids of the concepts of the project that are cut.
+
+It is called again when something it read changes, when `ctx` or the theme does, or after its plugin's code has run. There is nothing to declare, so nothing to forget.
+
+- **What it read** is counted by record type and field, not by record. So it is also called again when another record of the same type changes in a field it read, or is created or deleted. A filter counts as reading its fields, and a `get` that found nothing waits for that record.
+- The rows of a `ui.virtualList` are drawn after the view has returned, when the document can no longer be read: read what they need before.
+- The right panel can be 200 points wide, and a section has to fit.
+
+### Events
+
+While it is drawn a view can only read. An event, such as a click, can also `run` the commands of its own plugin and `select`.
+
+- **They start once the event is over,** so `run` gives no answer there. What needs the id of a new record chooses it beforehand.
+- **All the commands of an event are one undo step,** named after the first. If one is refused none changes anything, and the selection stays as it was. So a command needs no list in its parameters: to move five concepts, an event runs the same command five times.
+- An event ends when its function returns: what follows an `await` isn't part of it.
+- An event fails also if one of its `run` or `select` is refused and the code catches the error, or if it calls `console.error`, which Nesso can't tell from an error of the event. Use `console.warn` for anything else.
+
+## Elements
+
+Besides those of `@rune/ui`, such as `row`, `col`, and `text`, there are the ones below. A value of the wrong kind stops the view with an error that says what is accepted, except for a handler that isn't a function, which counts as missing, and where noted.
+
+**Colors** have names, so that they follow the theme: `background`, `surface`, `text`, `muted`, `border`, `line`, and `primary`. `line` is for lines, on which `border` would be too faint. For what a person colors there are also eight presets, `neutral`, `sand`, `peach`, `rose`, `sage`, `mint`, `sky`, and `lavender`, and any `"#rrggbb"`, the same in both themes.
+
+**`ui.button({ icon, label, pressed, shortcut, onPress })`** is a button with an icon and its label as a tooltip.
+
+- `icon` is `bold`, `italic`, `strikethrough`, or `group`.
+- `pressed` is `true`, `false`, or `"mixed"`, for what only some of the selected records have.
+- `shortcut`, optional, is a letter that presses it while it is on screen, when no field, dialog, or menu has the keys. The app's own F comes first, and of two buttons with the same letter the last one drawn has it.
+
+**`ui.color({ label, color, onChange })`** is a button that opens a color picker.
+
+- `color` is a preset, `"#rrggbb"`, `"mixed"`, or nothing.
+- `onChange({ phase, color })` gets `move` for a color to show without saving it, then `end` with the choice, or `cancel`. "No color" is an `end` without `color`.
+- The picker closes with a `cancel` if the project, the selection, the view, or the closed sections change, because its `onChange` is about the records it was opened with.
+
+**`ui.scene(props, buttons)`** is a plane without edges, which the person moves and zooms. Its buttons go next to the one that shows everything. Only a view can have one, not a section or a row of a `ui.virtualList`, because the window has one camera.
+
+```js
+ui.scene({
+  layers: [
+    { type: "rects", points: [x, y, width, height, …], color, radius, border: { width, color }, ids, drag },
+    // The start, its control point, that of the end, and the end.
+    { type: "curves", points: [x1, y1, cx1, cy1, cx2, cy2, x2, y2, …], width, color, ids, drag },
+    { type: "triangles", points: [x1, y1, x2, y2, x3, y3, …], color },
+    { type: "texts", points: [x, y, …], texts, width, color, size, bold, italic, strikethrough },
+  ],
+  fit,    // a text: when it changes, every rectangle with an id is brought into view
+  reveal, // [x, y, width, height], brought into view when it changes, zooming out if it doesn't fit
+  onClick({ id, x, y, double }) {},
+  onDrag({ phase, id, x, y, dx, dy }) {}, // phase is "move", "end", or "cancel"
+  onPaste({ concepts, from, cut }) {}, // see "Copying and pasting"
+});
+```
+
+Each layer is over those before it. `id` is `null` on the empty space, where dragging moves the plane. The view hears of neither a click with Cmd, Ctrl, or Shift nor a drag with Shift from there: with those the app selects several.
+
+- **`ids`** go with the shapes in order, and only a shape with one reacts to the pointer. A click takes the nearest curve within 9 points of the screen, so a thin line is as easy to take at any zoom, unless there is a rectangle under the pointer in the same layer or in one over it: then it takes the topmost rectangle.
+- **A shape that stands for several records,** such as a line they share, has a list of ids in `ids` instead of a text: `ids: ["a", ["b", "c"]]`. `onClick` and `onDrag` get as `id` what was in `ids`, that text or that list. With Cmd, Ctrl, or Shift a click adds them all to the selection, or takes them away if all are already selected.
+- **`drag: false`** is for what can only be clicked: a drag that starts there moves the plane.
+- **`opacity`**, from 0 to 1, is for any layer. It fades each shape on its own, so where two overlap both show.
+- **Rectangles without a `color`** aren't drawn but still react, to make something small easier to grab.
+- **`color: { on: color }`**, only for texts, is light or dark, whichever is easier to read on that color, so a plugin doesn't compute contrast. With a preset it is the same as `text`.
+- **`border`** is optional, and drawn inside the rectangle. It is never thinner than a pixel, so it shows on all sides at any zoom, while a larger rectangle under another can lose some.
+- **Wrong values.** An unknown type or color, a point that isn't a finite number, an opacity that isn't a number from 0 to 1, an id that is neither a text nor a list of at least one text, or a missing color stop the view with an error that says what a layer can be. Points left over after the last whole shape are ignored, and so are valid ids without a shape. A size, a width, or a text style of the wrong kind counts as not given.
+- **Size.** Rune passes at most 65,536 values to a scene, counting every number, text, list, and object. All the points of a layer count as one, because the host's `entry.js` turns them into bytes, which a plugin doesn't see. A scene that is too large stops the view with an error that says so, instead of losing what is over.
+
+### Copying and pasting
+
+Without `onPaste` the app adds the concepts to the open project, or copies them if they come from it. A view gives `onPaste` to decide by itself, because only it knows what it keeps about a concept. It gets:
+
+- `concepts`, their ids;
+- `from`, the project they come from, missing if they were copied from the graph or if it was deleted;
+- `cut`, whether they were cut. Then the view also takes them out of there, unless that is the open project.
+
+If `from` is the open project and they weren't cut, it makes copies. What it does is one undo step or nothing, as in any event.
+
+## Limits
+
+- A plugin reaches no files, network, or processes. It can use 64 MB, and 250 ms at a time.
+- It starts once and keeps its variables. **After a failure of a view or an event, or past a limit, it starts again,** and all its views lose what they kept there.
+- **If a view fails while it is drawn,** the reason takes its place, with "Try again". It is never tried again by itself, or a slow view would block the window at every change. The rest of the plugin still works.
+- **If an event fails,** nothing of what it asked for is done, and a notice says why.
+- **If the plugin can't be enabled,** the error says what to fix, and its records stay as they were. This also happens when a declaration changes and there are records of the old one: converting them isn't built yet.
