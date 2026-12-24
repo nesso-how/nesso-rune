@@ -11,7 +11,22 @@ Nesso today is built around concepts and maps. The redesign covers the whole pat
 - **Projects become the container.** A project holds what you are studying. Its map is one way to look at it, next to reading and review.
 - **A small core, and plugins for the rest.** Maps, reading, and review are plugins that use the same API as anyone else's.
 - **Agents work like people do.** They read, edit, and write plugins through a command line and MCP, within permissions you give and can revoke. Every change can be undone.
-- **Local first.** Everything works offline. Sync comes later, through a server that can't read your data.
+- **Local first.** Everything works offline. Sync comes later: first through a folder you already share between computers, such as one in iCloud Drive, then through a server that can't read your data.
+
+## What works today
+
+- Projects in groups, with concepts, relations, and notes in Markdown.
+- Maps, as a plugin, and a graph of every concept.
+- Search by name, undo, and daily backups.
+- Importing a backup of the current Nesso, which stays as it is.
+
+Reading, review, agents, and sync are still to come. To try it from the code, with its document in a folder of your choice:
+
+```sh
+NESSO_DATA=/some/folder cargo run -p nesso-app
+```
+
+The stored format can still change without a migration, so don't keep anything there that you can't lose.
 
 ## Why a rewrite
 
@@ -23,11 +38,7 @@ The current app is a web interface inside Electron. Rune draws a native interfac
 - plugins in JavaScript that run in a sandbox and draw native views;
 - interface checks that run without opening a window, useful to both people and agents.
 
-A [first trial](https://github.com/nesso-how/nesso-rune/tree/c2d0ad4497/spike), no longer in the repo, showed that the riskiest ideas work:
-
-- **A map can be a plugin.** 233 lines of JavaScript in a sandbox draw a Nesso map with its positions, colors, and curves. You can drag concepts, and saving the script reloads it in place.
-- **Large graphs are fast to draw.** With 5,000 concepts, preparing a frame takes about 6.5 ms of CPU time on an M4 Pro, within the 16.7 ms of a 60 fps screen. This is the built-in Rust view, with labels hidden.
-- **Notes stay plain Markdown.** The editor styles the text on screen without changing the source.
+A [first trial](https://github.com/nesso-how/nesso-rune/tree/c2d0ad4497/spike), no longer in the repo, showed that the riskiest ideas work. In it, preparing a frame of a graph with 5,000 concepts, labels hidden, took about 6.5 ms of CPU time on an M4 Pro, within the 16.7 ms of a 60 fps screen.
 
 We haven't compared its speed with the current app.
 
