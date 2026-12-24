@@ -1,6 +1,8 @@
 //! The color picker over the map, on the concepts "sand" and "sky", which have those colors.
 
 use super::*;
+use nesso_ui::chosen_color;
+use rune::{Color, PaintCommand};
 
 const BOTH: [&str; 2] = ["sand", "sky"];
 
@@ -38,6 +40,30 @@ impl Window {
         })
     }
 
+    /// The colors that the map draws under these names.
+    fn drawn<const N: usize>(&mut self, names: [&str; N]) -> [Color; N] {
+        let drawn = self.ui.frame_snapshot(0.0).snapshot.commands;
+        names.map(|name| {
+            let is_name =
+                |it: &PaintCommand| matches!(it, PaintCommand::Text(it) if *it.display == *name);
+            let name = drawn.iter().position(is_name).unwrap();
+            let PaintCommand::Text(text) = &drawn[name] else {
+                unreachable!()
+            };
+            let [x, y] = text.baseline_origin;
+            let under = drawn[..name].iter().rev().find_map(|it| match it {
+                PaintCommand::Fill { shape, color, .. } => {
+                    let [left, top, width, height] = shape.rect;
+                    let is_under =
+                        (left..left + width).contains(&x) && (top..top + height).contains(&y);
+                    is_under.then_some(*color)
+                }
+                _ => None,
+            });
+            under.unwrap()
+        })
+    }
+
     fn last_step(&self) -> String {
         self.document().next_undo().unwrap().command.to_string()
     }
@@ -66,9 +92,17 @@ impl Window {
 fn a_drag_in_the_picker_is_one_step_for_every_selected_concept() {
     let mut window = picker();
     let import = window.last_step();
+    let before = window.drawn(BOTH);
+    assert_eq!(
+        before,
+        BOTH.map(|color| chosen_color(color, false).unwrap())
+    );
     let end = window.hold_at(window.square(), (30.0, 20.0));
+    let [sand, sky] = window.drawn(BOTH);
+    assert!(sand == sky && !before.contains(&sand));
     assert_eq!(window.colors(BOTH), BOTH.map(Some));
     window.press(Key::Escape);
+    assert_eq!(window.drawn(BOTH), before);
     window.release(end);
     assert_eq!(window.colors(BOTH), BOTH.map(Some));
     assert_eq!(window.last_step(), import);
