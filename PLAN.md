@@ -196,7 +196,7 @@ export const views = {
 
 The app is in English and Italian at first, in the language of the system; choosing it by hand comes with the settings, and Chinese, which the current Nesso has, later. The app's texts go through `rune-i18n`, which has plurals, dates, and the languages of the system. A text without a translation shows in English.
 
-Each plugin brings its own translations. **Proposal:** a text is written in the same way in the manifest and in the code, either plain or by language, with English required:
+Each plugin brings its own translations. A text is written in the same way in the manifest and in the code, either plain or by language, with English required:
 
 - In the manifest: `"label": { "en": "Review", "it": "Ripasso" }`.
 - In the code: `nesso.text({ en: "Start", it: "Inizia" })` gives the one to show, and a view is drawn again when the language changes. There are no files of messages or keys to keep aligned.
