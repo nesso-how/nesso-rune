@@ -6,6 +6,9 @@ use rune::{App, AppHandle, AppSpec, Cx, Env, Runtime};
 const CONCEPT: &str = "a0000000-0000-4000-8000-000000000000";
 const VIEW: &str = "tally.views.test";
 
+/// Another file of the plugin.
+const OTHER: &str = r#"export const tag = () => <row />;"#;
+
 fn draw(nesso: &Nesso, _: &mut Cx<Nesso>) -> El {
     let view = nesso
         .plugins
@@ -23,14 +26,18 @@ impl Window {
         manifest["commands"] = json!({ "test": { "label": "Test" } });
         manifest["views"] = json!({ "test": { "label": "Test" } });
         let code = format!(
-            r#"{COUNT} const ui = require("@rune/ui");
+            r#"{COUNT} const {{ Button }} = nesso;
             const test = (view, ctx) => {{
               {draw_code};
-              return ui.row({{ w: 100, h: 100, onPress() {{ {press} }} }});
+              return <Button onPress={{() => {{ {press} }}}}>Press</Button>;
             }};
-            module.exports = {{ views: {{ test }}, commands: {{ test: () => 1 }} }};"#
+            module.exports = {{ views: {{ test }}, commands: {{ test: () => state.command?.() }} }};"#
         );
-        nesso.add(&manifest, &code).unwrap();
+        let files = Sources::new()
+            .with("package.json", package(&manifest))
+            .with("other.tsx", OTHER)
+            .with("init.tsx", code);
+        nesso.plugins.enable(files, &mut nesso.storage).unwrap();
         let app = App::new(AppSpec::without_init("Test", (100.0, 100.0), draw));
         let handle = app.handle();
         let app = app.init(move || nesso);
@@ -213,7 +220,7 @@ fn an_event_that_fails_says_why_and_stops_nothing() {
         ),
         ("nesso.apply([])", "by running a command"),
         ("nesso.select([1])", "a list of ids"),
-        ("null.x", "init.js"),
+        ("null.x", "init.tsx"),
         ("while (true) {}", "ran longer than"),
     ] {
         // What it asked for before failing is lost too.
@@ -233,4 +240,43 @@ fn a_text_is_as_wide_as_it_is_drawn() {
         const bold = nesso.measure("Memory", { size: 28, bold: true });
         if (!(small > 30 && large > 1.8 * small && bold > large && bold < 160)) throw new Error(`${small} ${large} ${bold}`)"#;
     assert_eq!(Window::new(code, "").problem(), None);
+}
+
+#[test]
+fn a_plugin_can_not_use_the_elements_of_rune() {
+    const REFUSED: &str = "use the components of nesso";
+    for code in [
+        r#"require("@rune/ui").row({})"#,
+        r#"const { text } = require("@rune/ui"); text("A")"#,
+        r#"const ui = require("@rune/ui"); ui.h("col", null)"#,
+        r#"require("@rune/ui").virtualList({})"#,
+        "<row />",
+        r#"<row gap={8} align="center"><text size={14}>A</text></row>"#,
+        "<box {...{ p: 8 }} />",
+        r#"require("./other.tsx").tag()"#,
+    ] {
+        let in_view = Window::new(code, "").problem();
+
+        let in_event = Window::new("", code).press().err();
+
+        let left = format!("state.command = () => {{ {code} }}");
+        let mut window = Window::new(&left, "");
+        let in_command = window.0.state.run("tally.test", json!({}));
+        let in_command = in_command.err().map(|error| error.message);
+
+        let mut window = Window::new(
+            "",
+            &format!(
+                "if (state.late) throw state.late;
+                (async () => {{ await 0; {code} }})().catch((error) => {{ state.late = error }});"
+            ),
+        );
+        window.press().unwrap();
+        let after_await = window.press().err();
+
+        for found in [in_view, in_event, in_command, after_await] {
+            let found = found.unwrap_or_default();
+            assert!(found.contains(REFUSED), "{code}: {found}");
+        }
+    }
 }

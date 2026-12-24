@@ -8,23 +8,33 @@ fn plugin(package: &str, code: &str) -> Window {
     let files = Sources::new()
         .with("package.json", package)
         .with("init.tsx", code);
-    window.update(move |nesso| map::enable(nesso, files));
+    window.update(move |nesso| {
+        nesso.camera = Rc::default();
+        map::enable(nesso, files);
+    });
     window
+}
+
+/// A plugin in the place of the map, with this code in its view.
+pub fn with_view(code: &str) -> Window {
+    let package = json!({ "nesso": {
+        "api": "0.1",
+        "id": "test",
+        "commands": { "fail": { "label": "Fail" } },
+        "views": { "view": { "label": "Test" } },
+    } });
+    let code = format!(
+        "import nesso, {{ Button, ColorPicker, Column, Footer, Group, Item, Note, Progress, Row, Scene, Text }} from \"nesso\";\n\
+        let open = false; const press = (): void => nesso.select([]);\n\
+        export const commands = {{ fail() {{ throw new Error(\"no\"); }} }};\n\
+        export const views = {{ view(_, context) {{\n{code}\n}} }};"
+    );
+    plugin(&package.to_string(), &code)
 }
 
 /// A view of a plugin that gives this.
 fn drawing(jsx: &str) -> Window {
-    let package = json!({ "nesso": {
-        "api": "0.1",
-        "id": "test",
-        "views": { "view": { "label": "Test" } },
-    } });
-    let code = format!(
-        "import nesso, {{ Button, Column, Footer, Group, Item, Note, Progress, Row, Text }} from \"nesso\";\n\
-        let open = false; const press = (): void => nesso.select([]);\n\
-        export const views = {{ view: () => (\n{jsx}\n) }};"
-    );
-    plugin(&package.to_string(), &code)
+    with_view(&format!("return (\n{jsx}\n);"))
 }
 
 /// Everything written, one a line.
@@ -216,6 +226,48 @@ fn a_wrong_value_says_what_is_accepted() {
             "Button has no onClick",
         ),
         (
+            "<Button icon=\"star\" pressed onPress={press}>Go</Button>",
+            "its icon is one of bold, italic, strikethrough, group",
+        ),
+        (
+            "<Button icon=\"bold\" onPress={press}>Go</Button>",
+            "its pressed is true, false, or \"mixed\"",
+        ),
+        (
+            "<Button icon=\"bold\" pressed onPress={press} />",
+            "with an icon it has a text",
+        ),
+        (
+            "<Button pressed onPress={press}>Go</Button>",
+            "only with an icon it has pressed",
+        ),
+        (
+            "<ColorPicker onChange={press} />",
+            "its label is the text that says of what",
+        ),
+        (
+            "<ColorPicker label=\"A\" />",
+            "its onChange is the function to call",
+        ),
+        (
+            "<ColorPicker label=\"A\" color=\"red\" onChange={press} />",
+            "its color is neutral",
+        ),
+        (
+            "<ColorPicker label=\"A\" onChange={press}>B</ColorPicker>",
+            "ColorPicker can't hold anything",
+        ),
+        ("<Scene />", "its layers are a list"),
+        (
+            "<Scene layers={[]} reveal={[1]} />",
+            "its reveal is [x, y, width, height]",
+        ),
+        (
+            "<Scene layers={[]} onDrag=\"drag\" />",
+            "its onDrag is the function to call",
+        ),
+        ("<Scene layers={[]}>A</Scene>", "Scene: put \"A\" in a Text"),
+        (
             "<Button onPress={press} variant=\"danger\">Go</Button>",
             "secondary, primary, ghost",
         ),
@@ -259,6 +311,22 @@ fn a_wrong_value_says_what_is_accepted() {
         let window = drawing(jsx);
         let says = says(&window);
         assert!(says.contains(problem), "{jsx}: {says}");
-        assert!(says.contains("(init.tsx:4:"), "{jsx}: {says}");
+        assert!(says.contains("(init.tsx:6:"), "{jsx}: {says}");
+    }
+}
+
+#[test]
+fn a_scene_is_the_whole_view() {
+    let scene = "<Scene layers={[]} />";
+    assert!(drawing(scene).shows("Show everything", BUTTONS));
+    for inside in [
+        format!("<Column>{scene}</Column>"),
+        format!("<Scene layers={{[]}}>{scene}</Scene>"),
+        format!("<>{scene}</>"),
+    ] {
+        assert!(
+            says(&drawing(&inside)).contains("Scene is a whole view"),
+            "{inside}"
+        );
     }
 }

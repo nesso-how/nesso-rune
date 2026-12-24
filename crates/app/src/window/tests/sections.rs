@@ -23,20 +23,19 @@ fn with_sections(scene: &str) -> Window {
         },
     } });
     let code = r#"
-        const [ui, nesso] = [require("@rune/ui"), require("nesso")];
+        import nesso, { Button, Scene } from "nesso";
         const part = (name) => (view, { project, selection }) => {
             if (selection.some((id) => nesso.get(id).fields.name === name)) throw new Error("no");
             const scene = selection.some((id) => nesso.get(id).fields.name === "Scene");
-            if (scene) return ui.scene({ layers: [] });
+            if (scene) return <Scene layers={[]} />;
             const label = `${name} ${selection.length} ${project ? "here" : "anywhere"}`;
-            const onPress = () => nesso.select([]);
-            return ui.button({ icon: "bold", label, pressed: false, onPress });
+            return <Button onPress={() => nesso.select([])}>{label}</Button>;
         };
-        const sections = { one: part("One"), any: part("Any"), lines: part("Lines") };
-        module.exports = { views: { center: part("Center") }, sections };"#;
+        export const sections = { one: part("One"), any: part("Any"), lines: part("Lines") };
+        export const views = { center: part("Center") };"#;
     let files = Sources::new()
         .with("package.json", package.to_string())
-        .with("init.js", code);
+        .with("init.tsx", code);
     window.update(move |nesso| map::enable(nesso, files));
     window
 }
@@ -109,7 +108,7 @@ fn only_a_view_can_have_a_scene() {
     window.rename("Scene");
     assert_eq!(window.stopped(), ["One", "Any"]);
     assert!(window.shows("Show everything", BUTTONS));
-    let problem = "ui.scene: only a view can have one, not a section or a list";
+    let problem = "Scene is a whole view";
     assert!(window.ui.accessibility_json().to_string().contains(problem));
 }
 

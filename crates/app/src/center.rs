@@ -1,6 +1,6 @@
 //! The center of the window, where a plugin shows the open project.
 
-use crate::{details, plugins, window::Nesso};
+use crate::{components, details, plugins, window::Nesso};
 use nesso_host::View;
 use nesso_ui::components::scene::{FIELD, field_over};
 use nesso_ui::components::text_field::characters_left_over;
@@ -89,7 +89,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -> Opt
     let content = content.scroll(ScrollSpec::default());
     let content = content.child(drawn.grow(1.0)).scroll_bar(theme);
     let field = details::name_on_view(nesso).and_then(|(id, name, field)| {
-        let id = plugins::scene_id(&Data::String(id.to_string()))?;
+        let id = components::scene::scene_id(&Data::String(id.to_string()))?;
         let field = field_over(&nesso.camera, &id, name, field);
         if field.is_none() {
             // The view doesn't show that concept.

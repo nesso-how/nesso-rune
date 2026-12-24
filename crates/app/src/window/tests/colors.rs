@@ -228,11 +228,11 @@ fn a_plugin_that_fails_closes_its_picker() {
     let fails = [
         // In the event, and in drawing what it changes.
         (
-            "onChange({ phase, color }) {",
+            "const choose = ({ phase, color }) => {",
             "if (phase === 'end') throw new Error('no');",
         ),
         (
-            "onChange({ phase, color }) {",
+            "const choose = ({ phase, color }) => {",
             "if (phase === 'move') throw new Error('no');",
         ),
         (
@@ -248,9 +248,9 @@ fn a_plugin_that_fails_closes_its_picker() {
                 .find(|(it, _)| *it == "style-several")
                 .unwrap();
             scene(nesso);
-            let maps = include_str!("../../../../../plugins/maps/init.js");
+            let maps = include_str!("../../../../../plugins/maps/init.tsx");
             let maps = maps.replace(at, &format!("{at} {fail}"));
-            map::enable(nesso, plugins::maps().with("init.js", maps));
+            map::enable(nesso, plugins::maps().with("init.tsx", maps));
         });
         window.open_picker("Mixed");
         let end = window.hold_at(window.square(), (30.0, 20.0));

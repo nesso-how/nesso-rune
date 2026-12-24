@@ -1,6 +1,6 @@
 //! Writing the name of a concept over it, on the map.
 
-use super::{map::with_view, *};
+use super::{components::with_view, *};
 use rune::WheelEvent;
 
 const NAME: &str = "Working memory";
@@ -275,12 +275,10 @@ fn where_the_concept_is_not_drawn_its_name_is_in_the_panel() {
     // In a view that asks for one it doesn't show, or shows only with others.
     for ids in ["", "ids: [[selection[0], \"b\"]]", "ids: [\"b\"]"] {
         let mut window = with_view(&format!(
-            r#"const {{ selection }} = arguments[1];
+            r#"const {{ selection }} = context;
             const layer = {{ type: "rects", points: [0, 0, 900, 900], color: "sand", {ids} }};
-            return ui.scene({{
-                layers: [layer],
-                onClick() {{ nesso.select(selection, {{ rename: true }}); }},
-            }});"#
+            const onClick = () => nesso.select(selection, {{ rename: true }});
+            return <Scene layers={{[layer]}} onClick={{onClick}} />;"#
         ));
         window.update(|nesso| nesso.details.pane.set_open(false));
         window.click_at(EMPTY);

@@ -1,4 +1,4 @@
-//! The color picker that the `ui.color` of a plugin opens.
+//! The picker that the `ColorPicker` of a plugin opens.
 
 use crate::{center, window::Nesso};
 use nesso_ui::Theme;
@@ -6,6 +6,7 @@ use nesso_ui::components::color_picker::{ColorChange, ColorState, color_picker};
 use rune::{El, Tx};
 use rune_psychoscript::{Data, Press};
 use std::collections::BTreeSet;
+use std::rc::Rc;
 
 #[derive(Default)]
 pub struct Picker {
@@ -15,7 +16,7 @@ pub struct Picker {
 
 struct Open {
     /// The `onChange` it was opened with, which knows the records it was drawn for.
-    on_change: Option<Press>,
+    on_change: Rc<Press>,
     about: About,
 }
 
@@ -46,7 +47,7 @@ fn about(nesso: &Nesso) -> About {
     }
 }
 
-pub fn open(nesso: &mut Nesso, state: ColorState, on_change: Option<Press>) {
+pub fn open(nesso: &mut Nesso, state: ColorState, on_change: Rc<Press>) {
     let about = about(nesso);
     let open = Some(Open { on_change, about });
     nesso.picker = Picker { state, open };
@@ -79,10 +80,10 @@ fn choose(nesso: &mut Nesso, change: ColorChange, tx: &mut Tx) {
 }
 
 fn send(nesso: &mut Nesso, change: ColorChange, tx: &mut Tx) {
-    let open = nesso.picker.open.as_ref();
-    let Some(on_change) = open.and_then(|open| open.on_change.clone()) else {
+    let Some(open) = &nesso.picker.open else {
         return;
     };
+    let on_change = open.on_change.clone();
     let (phase, color) = match change {
         ColorChange::Move(color) => ("move", Some(color)),
         ColorChange::End(color) => ("end", color),

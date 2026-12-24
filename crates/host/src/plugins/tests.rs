@@ -2,6 +2,8 @@ use super::*;
 use crate::commands::tests::person;
 use crate::storage::tests::{Folder, content, id};
 use nesso_core::{Fields, Record, Value};
+use rune::{Tx, el};
+use rune_psychoscript::HostNode;
 use std::sync::Arc;
 
 mod views;
@@ -59,7 +61,16 @@ fn plugins(language: &'static str) -> Plugins {
         let plugins = &nesso.plugins;
         nesso.asked = plugins.event(plugin, &nesso.storage, || run(None));
     };
-    Plugins::new(ScriptOptions::new(), around, language, || NOW.get())
+    // The one component that the tests need.
+    let button = HostNode::new("Button", |args| {
+        let press = args.press_later("onPress").ok_or("no onPress")?;
+        let on_press = move |nesso: &mut Nesso, tx: &mut Tx| {
+            press.run(nesso, tx, Vec::new());
+        };
+        Ok(el().size(100.0, 100.0).on_press(on_press))
+    });
+    let options = ScriptOptions::new().node(button);
+    Plugins::new(options, around, language, || NOW.get())
 }
 
 fn package(nesso: &Json) -> String {
