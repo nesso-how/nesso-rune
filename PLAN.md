@@ -210,7 +210,7 @@ A theme is only data, without code, as in the current Nesso: it declares its lig
 
 **Review**
 
-As in the current Nesso: recall a concept from its name and the types of its relations, reveal its note and connections, and rate it from 1 to 4. The dates are calculated in the same way. At first it reviews only concepts, those of the open project; a concept in several projects has one date. Relations and excerpts, and a review across all projects, can come later.
+As in the current Nesso: recall a concept from its name and the types of its relations, reveal its note and connections, and rate it from 1 to 4. The dates come from FSRS-7, as today, aiming at a 90% chance of recalling. At first it reviews only concepts, those of the open project; a concept in several projects has one date. Relations and excerpts, and a review across all projects, can come later.
 
 - **The overview** shows how many concepts there are to review and how many a round has, then the concepts: due, new, and later. "Later" starts closed, with its count, because it can be long. Below are those that aren't reviewed, so that one missing isn't a surprise. No statistics at first.
 - **The end of a round** is the overview again, with a summary above it: how many were reviewed, and which were forgotten at first.
@@ -220,7 +220,9 @@ As in the current Nesso: recall a concept from its name and the types of its rel
 - **Undo takes back a rating** and shows its concept again, as with any other change, so there is no separate "Undo rating". What is left of a round follows from the ratings in the document.
 - **The right panel doesn't give the answer away:** starting a round, or moving to the next concept, clears the selection. After the answer, a click on the name selects the concept, to correct its note right away.
 - **Only concepts with a note or a relation in the project:** the others have nothing to compare the answer with.
-- **The import** will bring the review data of the current Nesso, as it does with that of Maps: a backup already holds it. It has to come in the same import as the concepts, because they get new ids.
+- **Only the ratings are saved,** as records with the concept, the date, and the rating. The next date and the state of the memory are calculated from them, so they can't disagree, undoing a rating removes one record, and reviews made on two computers add up when they sync. A later FSRS, or one fitted to the person, finds the whole history. Calculating 500 concepts with 10 ratings each took about 20 ms on an M4 Pro.
+- **FSRS-7 is written in the plugin,** from its published formulas and default weights: about 40 lines. The library of the current Nesso, `ts-fsrs`, doesn't start in PsychoScript, which has no `Symbol()`. A test compares some sequences of ratings with the results of the library.
+- **The import** will bring the ratings of the current Nesso, as it does with the data of Maps: a backup already holds them, the last 20 of each concept. It has to come in the same import as the concepts, because they get new ids.
 
 **Examples of other plugin records**
 
