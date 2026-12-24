@@ -5,6 +5,7 @@ use crate::import::{self, Phase as ImportPhase};
 use crate::messages::{About, Question, explain};
 use crate::search;
 use crate::window::{Nesso, Phase, Start, load, now};
+use crate::zoom::Zoom;
 use crate::{clipboard, connections, details};
 use nesso_host::{Error, ErrorCode, Sources, import::read, ordered, records, storage::Storage};
 use rune::{PointerPress, TextEdit};
@@ -207,6 +208,10 @@ pub const SCENES: &[(&str, Scene)] = &[
         sample(n);
         search::open(n);
         *n.search.list.search_mut() = TextEdit::new("import");
+    }),
+    ("zoomed", |n| {
+        sample(n);
+        n.zoom = Zoom::new(4);
     }),
     ("imported", |n| {
         sample(n);

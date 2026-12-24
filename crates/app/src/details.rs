@@ -627,7 +627,14 @@ fn menu(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
     let last = match details.subject() {
         Some(record) if is_concept(record) => t!("details.delete-concept").into(),
         Some(_) => t!("details.delete-relation").into(),
-        None => t!("details.delete-several", what = details.count()),
+        None => {
+            // With concepts, their relations go too without saying.
+            let what = match details.selected_concepts().count() {
+                0 => details.count(),
+                concepts => plural!("count.concepts", concepts),
+            };
+            t!("details.delete-several", what = what)
+        }
     };
     let in_project = nesso.explorer.open.is_some();
     if in_project && details.concept().is_some() {

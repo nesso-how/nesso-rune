@@ -622,13 +622,12 @@ fn groups(explorer: &Explorer, row: &str, current: Option<&str>) -> Vec<MenuEntr
     entries
 }
 
-/// What the center shows, if anything: the open project, or the graph.
+/// What the center shows: the open project, or the graph.
 pub fn title(nesso: &Nesso) -> &str {
     let explorer = &nesso.explorer;
     let open = explorer.open.as_ref().and_then(|id| explorer.rows.get(id));
     match open {
         Some(project) => &project.label,
-        None if explorer.empty => "",
         None => t!("graph"),
     }
 }

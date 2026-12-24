@@ -23,6 +23,7 @@ fn the_window_reopens_as_it_was() {
     window.write("Biology");
     // The tests start light.
     window.click("Dark theme");
+    window.shortcut('=');
     let normal = WindowPlacement {
         position: (-500, 40),
         content_size: (1600, 1200),
@@ -57,6 +58,7 @@ fn the_window_reopens_as_it_was() {
     assert_eq!(place(&read(&folder.0)), Some(normal));
     let mut window = open(&folder);
     assert_eq!(panels(&window), [(300.0, true), (400.0, false)]);
+    assert_eq!(window.ui.state.zoom.steps(), 1);
     assert_eq!(window.ui.state.explorer.open, project);
     assert_eq!(window.ui.state.place, Some(normal));
     assert_eq!(window.ui.state.graph.filter.to_json(), filter);

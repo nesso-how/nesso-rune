@@ -69,6 +69,7 @@ fn label(label: Label) -> Option<String> {
         Label::Hide(app) => return Some(t!("system.hide", app = app)),
         Label::Quit(app) => return Some(t!("system.quit", app = app)),
         Label::Menu("Edit") => t!("system.edit"),
+        Label::Menu("View") => t!("system.view"),
         Label::Menu("Window") => t!("system.window"),
         Label::Cut => t!("cut"),
         Label::Copy => t!("copy"),
