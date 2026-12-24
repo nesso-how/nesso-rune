@@ -5,11 +5,9 @@ This repo is a redesign of [Nesso](https://github.com/nesso-how/nesso), the desk
 The basic app works, and we are now opening it to agents. There is no release to download yet: to use Nesso, get the [current app](https://github.com/nesso-how/nesso).
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/app-dark.png">
-  <img src=".github/app-light.png" alt="A project about memory: its map in the center, with one relation selected and its details on the right.">
+  <source media="(prefers-color-scheme: dark)" srcset=".github/app-dark.webp">
+  <img src=".github/app-light.webp" alt="A project about learning: a note written in Markdown, a new relation on the map, a review, and the graph of every concept.">
 </picture>
-
-[![Roadmap: basic app (done), review (done), agents (now), reading, folder sync, release, server](.github/roadmap.svg)](PLAN.md#2-milestones)
 
 ## What changes
 
@@ -23,11 +21,27 @@ Nesso today is built around concepts and maps. The redesign covers the whole pat
 ## What works today
 
 - Projects in groups, with concepts, relations, and notes in Markdown.
-- Maps and review, as plugins, and a graph of every concept.
+- Maps, to connect concepts by hand and give them colors.
+- Review, which asks you about each concept when you are about to forget it.
+- A graph of every concept, across projects.
 - Search by name, undo, and daily backups.
 - Importing a backup of the current Nesso, which stays as it is.
 
-Agents, reading, and sync are still to come. To try it from the code, with its document in a folder of your choice:
+## Roadmap
+
+[![Roadmap: basic app (done), review (done), agents (now), reading, folder sync, release, server](.github/roadmap.svg)](PLAN.md#2-milestones)
+
+1. **Basic app:** projects, concepts, notes, maps, and the graph.
+2. **Review:** questions about each concept, when you are about to forget it.
+3. **Agents:** a command line and MCP with permissions, export and import, settings, themes, and commands for writing plugins.
+4. **Reading:** PDFs and other sources, with excerpts to keep.
+5. **Folder sync:** the same document on all your computers, through a folder they already share.
+6. **Release:** plugins made by others, Windows and Linux, and updates. From here on it can replace the current Nesso.
+7. **Server:** sync through a server that can't read your data.
+
+## Try it
+
+From the code, with its document in a folder of your choice:
 
 ```sh
 NESSO_DATA=/some/folder cargo run -p nesso-app
