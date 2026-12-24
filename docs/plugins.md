@@ -42,7 +42,7 @@ It is the `nesso` field of `package.json`, so it can be read without running cod
 - Only `id` and `api` are required. Anything unknown is refused, so a typing mistake isn't silently ignored.
 - A field is `text`, `number`, `boolean`, `date`, or a reference, and required unless it says `"optional": true`. An optional reference is `{ "ref": "group", "optional": true }`. A record type with a key adds `"key": ["membership"]`.
 - What the plugin declares has a short name, to which Nesso adds the plugin's id: `answer` becomes `review.answer`. So a plugin can't declare anything in another's name. Everywhere else names are full, even for its own types.
-- The id can't be the first part of one of Nesso's commands, such as `project`, nor that of a plugin already enabled.
+- The id can't be the first part of one of Nesso's commands, such as `project`, nor `help`, `mcp`, `plugin`, or `run`, nor that of a plugin already enabled.
 - A section says the record type it is about in `for`. With `several` it is also there when more than one is selected, and with `view`, such as `"view": "review"`, only while that view of the same plugin is shown.
 - A label is a plain text, or one by language, such as `{ "en": "Review", "it": "Ripasso" }`, as in `nesso.text`.
 - `read` and `write` list record types of Nesso; `write` includes reading. A plugin can always read and write its own types, and can't reach those of others.
@@ -106,7 +106,7 @@ export const sections = {
 - The functions, except `text`, work only while one of the plugin's commands runs or one of its views or sections is drawn or used, and only a command can `apply`, so every change belongs to a command. A command can't be async, and fails if code it left for later calls them after it returned.
 - A command is one undo step, and sees its own changes. **If one of its `apply` or `run` fails, the whole command fails and changes nothing, even if the code catches the error**: otherwise it could go on believing that something was done. `get` and `list` change nothing, so catching their errors is fine.
 - An error thrown by these functions, except `text`, has a `code` and a `message`. A command that throws an error of its own fails with `plugin-failed`. `run` fails with `name-too-long` if it gives a concept a name of more than 60 characters, a project one of more than 70, or a relation a type of more than 30.
-- The author of the changes is the plugin, also when a person starts the command, and only the plugin's permissions count. That is why, for now, only a person can run these commands: an agent could otherwise do what only the plugin may.
+- **Agents can run a command too,** if the person lets them edit, as in `nesso review rate`, but not while Nesso is closed. Only the plugin's permissions count, whoever starts it. The author of the changes is the plugin for a person, and the agent for an agent. A parameter can't be called `as`, which in the terminal says who runs the command.
 
 ## Views and sections
 

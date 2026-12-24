@@ -2,6 +2,8 @@
 //! plugins, and imports from the previous Nesso; sync comes next. `ARCHITECTURE.md` describes the
 //! choices.
 
+mod agents;
+pub mod cli;
 mod commands;
 mod error;
 pub mod import;

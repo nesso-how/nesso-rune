@@ -396,6 +396,10 @@ fn permissions_cover_what_operations_name() {
     }
     // It takes relations, memberships, and pins with it.
     assert_eq!(run(delete(id('a'))), Ok(()));
+
+    assert!(Permissions::Read.check_read("anything").is_ok());
+    let result = apply_as(&Permissions::Read, &mut document, vec![delete(id('d'))]);
+    assert_eq!(result.unwrap_err().code, ErrorCode::PermissionDenied);
 }
 
 #[test]

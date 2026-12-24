@@ -16,6 +16,14 @@ pub(crate) fn person() -> Caller {
     }
 }
 
+/// One that can edit everything.
+pub(crate) fn editor(name: &str) -> Caller {
+    Caller {
+        author: Author::Agent(name.into()),
+        ..person()
+    }
+}
+
 pub(crate) fn agent(name: &str, read: &[&str], write: &[&str]) -> Caller {
     Caller {
         author: Author::Agent(name.into()),
@@ -539,8 +547,7 @@ fn what_is_saved_as_it_is_written_is_one_undo_step() {
 #[test]
 fn only_a_person_undoes_the_changes_of_others() {
     let mut nesso = Nesso::new();
-    let helper = agent("helper", &[], &["concept"]);
-    let other = agent("other", &[], &["concept"]);
+    let [helper, other] = ["helper", "other"].map(editor);
     let create = json!({ "name": "Cell" });
     let step = json!({ "command": "concept.create", "author": { "agent": "helper" } });
 
@@ -554,6 +561,13 @@ fn only_a_person_undoes_the_changes_of_others() {
         .unwrap();
     let error = nesso.refused("history.undo", json!({}), &other);
     assert_eq!(error.code, ErrorCode::NotYourChange);
+    // It could edit before.
+    let reader = Caller {
+        permissions: Permissions::Read,
+        ..helper.clone()
+    };
+    let error = nesso.refused("history.undo", json!({}), &reader);
+    assert_eq!(error.code, ErrorCode::Core(Core::PermissionDenied));
     assert_eq!(
         nesso
             .storage

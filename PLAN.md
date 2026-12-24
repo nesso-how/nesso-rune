@@ -46,7 +46,7 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 In this order for now, each defined when its turn comes:
 
 3. **Agents,** in this order:
-   1. CLI and permissions.
+   1. The CLI while the window is open, and the request for a permission.
    2. The Export and Import plugins (see "Export and import"). They are small, and try the permissions and the commands of plugins before agents use them.
    3. Settings: appearance, active plugins, backups, and the agents connected, with their permissions.
    4. Themes as plugins, and the ready-made relation types.
@@ -61,7 +61,7 @@ In this order for now, each defined when its turn comes:
 
 Each one opens the milestone that needs its answer. If it fails, we stop and revisit the decision behind it.
 
-- **CLI** (3). Plugin commands run without a window, and an agent creates, tests, and fixes a plugin without help.
+- **CLI** (3). An agent creates, tests, and fixes a plugin without help.
 - **PDF** (4). Try `reader-rune-view` from `anomalyco/darkline` (MIT or Apache 2.0): a viewer that embeds in Rune, with text selection. It uses a different Rune revision from ours. Succeeds if a saved passage is found again after reopening.
 - **Windows and Linux** (6). On Windows, a program with a window doesn't normally write to the terminal: check whether `nesso` needs a small second executable there. The storage locks the data folder, and waits until it is on disk, by opening it as a file: Windows normally refuses, so the document probably won't open there until that is changed. New ids also rest on weaker random sources there: check whether they are enough. On Linux, check that commands run on a machine without a display. There other users may also be able to read the data folder, which on macOS they can't: create it readable only by its owner. On Linux Rune has no native menus, so right-clicking in a note opens nothing until we show its menu with ours, through `Menu::from_popup_menu`.
 
@@ -76,7 +76,6 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 | Core | What is valid? | records, operations, undo, references, permissions |
 
 - The **host** opens no window, but it links Rune, because the part of `rune-psychoscript` that runs scripts requires it.
-- **One program**, `nesso`, sits on the host. Started without a command it opens the window, with panels, note editor, and PDF; otherwise it is the CLI, MCP included. A separate CLI would be no lighter, since running plugins requires Rune.
 - The backend is not a host: it can't read the data, so it can use neither the core's rules nor plugins.
 
 ### Data
@@ -98,8 +97,8 @@ A new arrow has no label until it gets a name. The current Nesso does this with 
 Still to build, each with the part that needs it:
 
 - **When a plugin brings a new version of its type**, the document opens as it is, and the records are converted when the plugin is enabled. If that fails, they stay as they were and only that plugin isn't enabled, which is what happens today whenever there are records.
-- **A lasting history** is designed with agents and sync. Until then the author of a change is only on its undo step, and who made the earlier changes won't be known.
-- **One owner at a time:** if the window is open, the CLI talks to it and changes show immediately; otherwise the CLI opens the storage directly. No always-on service.
+- **A lasting history** is designed with agents and sync. Until then the author of a change is only on its undo step, and who made the earlier changes won't be known. It also brings changes from the CLI with the window closed, which until then can only read, because undo steps are lost when the document closes.
+- **One owner at a time:** if the window is open, the CLI talks to it and changes show immediately. No always-on service.
 
 **What is not data**
 
@@ -109,9 +108,9 @@ The open project, selection, open note, zoom, and panels are **app state**: they
 
 Still to build:
 
-- **A command that needs the window**, such as selecting a concept or opening a note, declares it and returns a clear error without one. All others work without a window.
+- **A command that needs the window**, such as selecting a concept or opening a note, declares it and returns a clear error without one. All others will work without a window once there is a lasting history (see "Data").
 
-The interface shows "Rename" and "Pin", though both run `project.update`. Until agents have permissions (see "Agents"), only a person can run the commands of plugins.
+The interface shows "Rename" and "Pin", though both run `project.update`.
 
 ### Plugins
 
@@ -209,6 +208,7 @@ A normal `npm publish` from the author's account, with no registry or package ma
 - **Only npm, not GitHub too:** a published version never changes there, and two sources would double installing, updating, and checking.
 - **No list of approved plugins** at first: every plugin would wait for us, and the sandbox already limits what one can do. We add it if harmful plugins appear.
 - **Without publishing,** a plugin is loaded from a folder, by a person or by an agent, once a person confirms. This comes with the commands for writing plugins.
+- **A plugin whose manifest can't be read** has no id, so the CLI can't say why its commands are missing, nor keep its name from an agent. To solve with the first plugins from others.
 
 ### Interface
 
@@ -219,9 +219,11 @@ The navbar stays as in the current Nesso. Neither it nor the Explorer is extensi
 
 **Settings** is a dialog. It takes the light and dark switch from the bottom of the Explorer, and adds going back to following the system.
 
-What the person chooses there, such as the theme, shortcuts, active plugins, and language, goes in `settings.json`, which stays on this computer and is included in the backup. `window.json` keeps only how the window was left. They are apart because losing the width of a panel doesn't matter, while losing one's shortcuts does: if `settings.json` can't be read, Nesso says so and never overwrites it. It is a file and not part of the database so that it can be read before the document opens, even a damaged one, and corrected by hand. It arrives with the dialog, and takes the theme from `window.json`.
+What the person chooses there, such as the theme, shortcuts, active plugins, and language, goes in `settings.json`, which stays on this computer and is included in the backup. `window.json` keeps only how the window was left. They are apart because losing the width of a panel doesn't matter, while losing one's shortcuts does: if `settings.json` can't be read, Nesso says so and never overwrites it. It is a file and not part of the database so that it can be read before the document opens, even a damaged one, and corrected by hand. So far it has only the permissions of agents, and Nesso only reads it. With the dialog it takes the theme from `window.json`.
 
 **Backups in the settings:** restoring any of the backups, also when the document opens, after saving the current one; saving a copy anywhere; and choosing the folder they go in, for example on another disk.
+
+**`nesso` in the terminal:** a button in the settings puts it on the `PATH`, since the installed app keeps the program inside its own folder.
 
 The right panel shows the details of what is selected, whichever view is open. No plugin takes over the whole panel.
 
@@ -267,32 +269,19 @@ Still to build:
 
 ### Agents
 
-- The **CLI** is the main entry point: JSON output, composable, natural for plugin authors. **MCP** is a thin adapter (`nesso mcp`) for clients without a terminal, such as Claude Desktop and ChatGPT.
-- The first time an agent connects, the person gives it one of two **permissions**, and can change or revoke it in the settings: **read** the whole document, or **read and edit**, which includes the commands of the plugins installed. Within them it works without confirmation; every change carries its name and can be undone.
-- **From the terminal nobody counts as the person,** because a command doesn't show who wrote it. An agent says its name, such as `--as claude`, which goes with its permission and its changes; without one it is "Terminal", which needs a permission too. So an agent that forgets its name can't act as the person. There is no secret for each agent: it would be in a file that other programs of the user can read as well.
-- Not by record type, as for plugins: a plugin declares the little it needs, while an agent is asked for something different each time. The request says that the agent sees everything, and that what it reads can reach the service it runs on. Leaving out single projects can come later.
+The CLI, scripts, and the two permissions, read or read and edit, are in `ARCHITECTURE.md`. For now the CLI works only with the window closed, where it can only read. Still to build:
+
+- **MCP** is a thin adapter (`nesso mcp`) for clients without a terminal, such as Claude Desktop and ChatGPT. It needs very few tools: run a script, read the documentation, work on a plugin.
+- The first time an agent connects, the person gives it one of the **permissions**, and can change or revoke it in the settings. The request says that the agent sees everything, and that what it reads can reach the service it runs on. Leaving out single projects can come later.
 - **The request** appears in the window, and the command waits a minute for the answer, so that the agent can go on by itself. After that it gets an error that says to ask the person to answer in Nesso and then try again: the request stays, and the answer counts from the next try. An agent refused can't ask again until Nesso is reopened.
-- **The permissions given** are in `settings.json`, only on this computer.
-- Without a window only agents already allowed can work. A new one gets an error that says to open Nesso.
+- **The request to edit:** when an agent that can only read tries to change something, the window asks again: "claude also wants to edit", with "Allow" and "Keep read only". It follows the same rules, and after a no reading goes on working.
 - Installing a plugin, widening permissions, and publishing always need a person's confirmation.
 - Limit: a program running under the user's account can still read Nesso's files. Permissions prevent mistakes and abuse through Nesso, not a hostile program.
-
-**One API for plugins and agents.** An agent writes small scripts with the same `nesso.list`, `nesso.apply`, and `nesso.run` as plugins, instead of making many calls. There is one API to learn and keep stable, a script is one undo step, and one that works can become the command of a plugin. MCP then needs very few tools: run a script, read the documentation, work on a plugin.
-
-**The CLI, to start with.** Results are JSON.
-
-| Command | What it does |
-|---|---|
-| `nesso help` | explains the CLI and lists every command, those of plugins included; with a command, its parameters |
-| `nesso concept create --name Sleep` | runs one command |
-| `nesso run script.js` | runs a script from a file; with `-e`, one written on the command line; without either, from standard input, which avoids trouble with quotes |
-
-- **Reading is only through scripts.** There is one way to learn, the same as in plugins, and a script gives back only what is needed, where a full list would make an agent read hundreds of concepts. Ready-made commands such as `nesso concept list` can be added later without breaking anything.
-- **Importing from the current Nesso** stays in the window: a person does it, once, and its code goes away after the replacement.
 
 **Trying a plugin while it is written.** `nesso plugin dev` loads it from its folder in the Nesso that is open, on the real document, and reloads it on every save, so the person tries it while the agent writes it.
 
 - The person confirms the first time, seeing what the plugin can read and write. Reloading doesn't ask again, unless it wants more.
+- Enabling a plugin that was refused before must forget the refusal, or a mistyped command would still say that the plugin couldn't be enabled.
 - **On a copy** of the document, in a window of its own, when the person asks. The agent proposes it when a mistake would cost more, such as with a plugin that changes or deletes many concepts.
 - What the agent tries by itself, such as clicks and tests, never runs on the real document.
 - While a plugin is being written, the format of its data often changes, and Nesso refuses it if there are records of the old one. It offers to delete those of that plugin, after asking.

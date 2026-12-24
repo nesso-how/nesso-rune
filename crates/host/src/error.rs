@@ -53,6 +53,8 @@ pub enum ErrorCode {
     InUse,
     /// A command got an unknown parameter, a wrong one, or not all it needs.
     InvalidParameter,
+    /// Something in `settings.json` isn't valid.
+    InvalidSettings,
     /// A plugin's manifest or code doesn't let Nesso enable it.
     InvalidPlugin,
     /// The document isn't there, but something of it is, such as its backups.
@@ -69,7 +71,11 @@ pub enum ErrorCode {
     OlderFormat,
     /// The code of a plugin threw an error, or was stopped.
     PluginFailed,
+    /// The same for a script.
+    ScriptFailed,
     UnknownCommand,
+    /// It needs Nesso's window to be open.
+    WindowClosed,
 }
 
 impl ErrorCode {
@@ -82,13 +88,16 @@ impl ErrorCode {
             Self::InUse => "in-use",
             Self::InvalidParameter => "invalid-parameter",
             Self::InvalidPlugin => "invalid-plugin",
+            Self::InvalidSettings => "invalid-settings",
             Self::Missing => "missing",
             Self::NameTooLong { .. } => "name-too-long",
             Self::NewerFormat => "newer-format",
             Self::NotYourChange => "not-your-change",
             Self::OlderFormat => "older-format",
             Self::PluginFailed => "plugin-failed",
+            Self::ScriptFailed => "script-failed",
             Self::UnknownCommand => "unknown-command",
+            Self::WindowClosed => "window-closed",
         }
     }
 }

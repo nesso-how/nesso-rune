@@ -1,0 +1,235 @@
+use super::*;
+use crate::{commands::tests::person, storage::tests::Folder};
+use nesso_core::{Author, ErrorCode as Core};
+use rune_psychoscript::ScriptOptions;
+
+/// With one command, `test`, that gives back its parameters.
+fn plugin(id: &str, code: &str) -> Sources {
+    let fields = json!({ "times": { "type": "number", "optional": true } });
+    let nesso = json!({
+        "id": id,
+        "api": "0.1",
+        "write": ["project"],
+        "commands": { "test": { "label": "Test it", "params": fields } },
+    });
+    let package = json!({ "name": "nesso-plugin", "nesso": nesso }).to_string();
+    Sources::single(code).with("package.json", package)
+}
+
+const CODE: &str = r#"module.exports = { commands: { test: (params) => {
+    require("nesso").run("project.create", { name: "From a plugin" });
+    return params;
+} } };"#;
+
+struct Terminal(Folder);
+
+impl Terminal {
+    fn new() -> Self {
+        let folder = Folder::new();
+        let settings = json!({ "agents": {
+            "claude": "edit", "reader": "read", "tally": "edit"
+        } });
+        fs::write(folder.0.join("settings.json"), settings.to_string()).unwrap();
+        Self(folder)
+    }
+
+    fn run_with(&self, args: &[&str], input: &str, plugin: Sources) -> Result<String, Error> {
+        let args = args.iter().map(|&arg| arg.into()).collect();
+        let plugins = Plugins::new(ScriptOptions::new(), |_, _, _, _| {}, "en", || 0);
+        let folder = || Ok(self.0.0.clone());
+        run(args, input.as_bytes(), folder, plugins, [plugin])
+    }
+
+    fn run(&self, args: &[&str]) -> Result<Json, Error> {
+        let answer = self.run_with(args, "", plugin("tally", CODE))?;
+        Ok(serde_json::from_str(&answer).unwrap())
+    }
+}
+
+#[test]
+fn with_the_window_closed_an_agent_only_reads() {
+    let terminal = Terminal::new();
+    let mut storage = terminal.0.open().unwrap();
+    let params = json!({ "name": "Sleep" });
+    storage.run("concept.create", params, &person()).unwrap();
+    storage.close().map_err(|(_, error)| error).unwrap();
+
+    let read = [
+        "run",
+        "-e",
+        "nesso.list('concept').map((it) => it.fields.name)",
+    ];
+    let denied = ErrorCode::Core(Core::PermissionDenied);
+    for (agent, code) in [
+        ("--as=claude", ErrorCode::WindowClosed),
+        ("--as=reader", denied),
+    ] {
+        for args in [
+            &["concept", "create", "--name", "Lost"][..],
+            &["run", "-e", "nesso.run('concept.create', { name: 'Lost' })"],
+            &["tally", "test"],
+            &["history", "undo"],
+            &["history", "redo"],
+        ] {
+            let error = terminal.run(&[args, &[agent]].concat()).unwrap_err();
+            assert_eq!(error.code, code, "{args:?}");
+        }
+        let names = terminal.run(&[&read[..], &[agent]].concat());
+        assert_eq!(names, Ok(json!(["Sleep"])));
+    }
+}
+
+#[test]
+fn who_has_no_permission_or_a_plugin_s_name_is_refused() {
+    let terminal = Terminal::new();
+    let error = terminal.run(&["run", "-e", "1"]).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Core(Core::PermissionDenied));
+    let error = terminal.run(&["--as", "tally", "run", "-e", "1"]);
+    assert_eq!(error.unwrap_err().code, ErrorCode::InvalidParameter);
+}
+
+#[test]
+fn a_script_comes_from_a_file_the_line_or_the_input() {
+    let terminal = Terminal::new();
+    let file = terminal.0.0.join("script.ts");
+    fs::write(&file, "const three: number = 3; three").unwrap();
+    let file = file.to_str().unwrap();
+    for (args, answer) in [
+        (&["run"][..], "1"),
+        (&["run", "-e", "2"], "2"),
+        (&["run", file], "3"),
+    ] {
+        let args = [args, &["--as", "reader"]].concat();
+        let given = terminal.run_with(&args, "1", plugin("tally", CODE));
+        assert_eq!(given.unwrap(), answer);
+    }
+    for args in [&["run", "-e"][..], &["run", "none.js"], &["run", file, "x"]] {
+        let args = [args, &["--as", "reader"]].concat();
+        let error = terminal.run(&args).unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidParameter);
+    }
+}
+
+#[test]
+fn an_agent_runs_the_commands_of_plugins_as_itself() {
+    let folder = Folder::new();
+    let mut storage = folder.open().unwrap();
+    let mut plugins = Plugins::new(ScriptOptions::new(), |_, _, _, _| {}, "en", || 0);
+    plugins.enable(plugin("tally", CODE), &mut storage).unwrap();
+    for (caller, author) in [
+        (person(), Author::Plugin("tally".into())),
+        (
+            Caller {
+                author: Author::Agent("claude".into()),
+                ..person()
+            },
+            Author::Agent("claude".into()),
+        ),
+    ] {
+        let asked = Asked::Command(vec!["tally".into(), "test".into()]);
+        let request = Request {
+            agent: "claude".into(),
+            asked,
+        };
+        request.answer(&caller, &plugins, &mut storage).unwrap();
+        let step = storage.document().next_undo().unwrap();
+        assert_eq!((&step.author, &*step.command), (&author, "tally.test"));
+    }
+    storage.close().map_err(|(_, error)| error).unwrap();
+}
+
+#[test]
+fn parameters_are_read_by_their_kind() {
+    let field = |kind| nesso_core::Field {
+        kind,
+        required: false,
+    };
+    let command = Command {
+        params: [
+            ("name".into(), field(FieldKind::Text)),
+            ("order".into(), field(FieldKind::Number)),
+            ("pinned".into(), field(FieldKind::Bool)),
+        ]
+        .into(),
+        ..find("project.create", commands()).unwrap()
+    };
+    let read = |line: &str| {
+        let flags: Vec<_> = line.split(' ').map(String::from).collect();
+        params(&command, &flags)
+    };
+    for (line, expected) in [
+        (
+            "--name 12 --order -1.5",
+            json!({ "name": "12", "order": -1.5 }),
+        ),
+        (
+            "--pinned --name=a=b",
+            json!({ "pinned": true, "name": "a=b" }),
+        ),
+        ("--pinned false", json!({ "pinned": false })),
+        // The command refuses these, and says what it wants.
+        (
+            "--order many --pinned yes",
+            json!({ "order": "many", "pinned": "yes" }),
+        ),
+        ("--other 1", json!({ "other": "1" })),
+    ] {
+        assert_eq!(read(line), Ok(expected), "{line}");
+    }
+    for (line, problem) in [
+        ("--name a b", "\"b\" belongs to no parameter"),
+        ("--name --pinned", "--name needs a value"),
+        ("--name a --name b", "--name is there twice"),
+    ] {
+        let error = read(line).unwrap_err();
+        assert!(error.message.contains(problem), "{error}");
+    }
+}
+
+#[test]
+fn a_plugin_that_does_not_work_stops_only_itself() {
+    let terminal = Terminal::new();
+    let run = |args: &[&str]| terminal.run_with(args, "", plugin("tally", "null.x"));
+    run(&["run", "-e", "1", "--as", "claude"]).unwrap();
+    for (args, code) in [
+        (&["tally", "test"][..], ErrorCode::InvalidPlugin),
+        (&["concpt", "create"], ErrorCode::UnknownCommand),
+        (
+            &["run", "-e", "nesso.run('concpt.create')"],
+            ErrorCode::UnknownCommand,
+        ),
+    ] {
+        let error = run(&[args, &["--as", "claude"]].concat()).unwrap_err();
+        assert_eq!(error.code, code, "{error}");
+    }
+    // Its name is still taken.
+    let error = run(&["run", "-e", "1", "--as", "tally"]).unwrap_err();
+    assert_eq!(error.code, ErrorCode::InvalidParameter);
+}
+
+#[test]
+fn help_needs_no_document() {
+    let ask = |args: &[&str]| {
+        let args = args.iter().map(|&arg| arg.into()).collect();
+        let plugins = Plugins::new(ScriptOptions::new(), |_, _, _, _| {}, "en", || 0);
+        let folder = || unreachable!("it was asked for the folder");
+        run(
+            args,
+            "".as_bytes(),
+            folder,
+            plugins,
+            [plugin("tally", CODE)],
+        )
+    };
+    let all = ask(&[]).unwrap();
+    for line in ["nesso run FILE", "concept create", "tally test", "Test it"] {
+        assert!(all.contains(line), "{line}");
+    }
+    assert_eq!(ask(&["help"]).as_ref(), Ok(&all));
+    assert_eq!(ask(&["run", "--help"]).as_ref(), Ok(&all));
+    let one = "nesso tally test\nTest it\n  --times  a finite number (optional)";
+    assert_eq!(ask(&["help", "tally", "test"]).as_deref(), Ok(one));
+    assert_eq!(ask(&["tally", "test", "--help"]).as_deref(), Ok(one));
+    let error = ask(&["help", "tally", "none"]).unwrap_err();
+    assert_eq!(error.code, ErrorCode::UnknownCommand);
+}

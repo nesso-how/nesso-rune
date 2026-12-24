@@ -1,7 +1,7 @@
 //! The manifest: the `nesso` field of a plugin's `package.json`.
 
 use crate::{
-    Command, Section, View,
+    Command, Error, ErrorCode, Section, Sources, View,
     commands::{Action, commands},
     storage::json::read_field,
 };
@@ -23,8 +23,17 @@ pub struct Manifest {
 }
 
 impl Manifest {
+    /// That of the plugin with these files.
+    pub fn of(files: &Sources, language: &str) -> Result<Self, Error> {
+        let refuse = |problem: String| Error::new(ErrorCode::InvalidPlugin, problem);
+        let package = files.get("package.json");
+        let package = package.ok_or_else(|| refuse("The plugin has no package.json".into()))?;
+        Self::read(package, language)
+            .map_err(|problem| refuse(format!("The plugin's package.json: {problem}")))
+    }
+
     /// The labels are read in this language.
-    pub fn read(package: &str, language: &str) -> Result<Self, String> {
+    fn read(package: &str, language: &str) -> Result<Self, String> {
         let package: Json = serde_json::from_str(package).map_err(|error| error.to_string())?;
         let nesso = object("nesso", package.get("nesso"))?;
         // First, because another version can have other properties.
@@ -41,7 +50,9 @@ impl Manifest {
 
         let id = nesso.get("id").and_then(Json::as_str).unwrap_or_default();
         check_name("nesso.id", id)?;
-        if commands().iter().any(|command| owner(&command.id) == id) {
+        // The others are commands of the terminal, with those that `PLAN.md` adds.
+        let own = ["help", "mcp", "plugin", "run"].contains(&id);
+        if own || commands().iter().any(|command| owner(&command.id) == id) {
             return Err(format!("nesso.id can't be {id:?}, which is Nesso's"));
         }
         let full = |name: &str| format!("{id}.{name}");
@@ -80,10 +91,15 @@ impl Manifest {
             &nesso,
             &["label", "params"],
             |at, name, json| {
+                let params = json.get("params");
+                if params.is_some_and(|params| params.get("as").is_some()) {
+                    // In a terminal it says who runs the command.
+                    return Err(format!("{at}.params can't have \"as\", which is Nesso's"));
+                }
                 Ok(Command {
                     id: full(name),
                     label: label(at, json, language)?,
-                    params: fields(&format!("{at}.params"), json.get("params"), &known)?,
+                    params: fields(&format!("{at}.params"), params, &known)?,
                     action: Action::Plugin,
                 })
             },
@@ -183,9 +199,13 @@ fn label(at: &str, json: &Map<String, Json>, language: &str) -> Result<String, S
     Ok(label.into())
 }
 
-fn check_name(at: &str, name: &str) -> Result<(), String> {
+pub fn is_plain(name: &str) -> bool {
     let valid = |c| matches!(c, b'a'..=b'z' | b'0'..=b'9' | b'-');
-    if name.is_empty() || !name.bytes().all(valid) {
+    !name.is_empty() && name.bytes().all(valid)
+}
+
+fn check_name(at: &str, name: &str) -> Result<(), String> {
+    if !is_plain(name) {
         return Err(format!(
             "{at} must be a name in lowercase letters, digits, and hyphens"
         ));

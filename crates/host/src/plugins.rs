@@ -10,10 +10,12 @@ use crate::{
     storage::Storage,
 };
 use functions::{Lent, Look, Reads, register};
-use manifest::{Manifest, owner};
-use nesso_core::{Author, ErrorCode as Core, Name};
+use manifest::owner;
+pub(crate) use manifest::{Manifest, is_plain};
+use nesso_core::{Author, Name};
 use rune::{El, Tx};
 pub use rune_psychoscript::Sources;
+use rune_psychoscript::psychoscript::{CompileOptions, CompiledModule, Runtime};
 use rune_psychoscript::{Data, ErrorKind, LogLevel, Script, ScriptError, ScriptOptions};
 use serde_json::{Value as Json, json};
 use std::{
@@ -26,15 +28,20 @@ use std::{
 
 const ENTRY: &str = "nesso/entry.js";
 
+/// The name of a script in its undo step and in its errors, like the command of the CLI.
+const SCRIPT: &str = "run";
+
 const MINUTE: i64 = 60_000;
 
 /// The plugins that are enabled.
 pub struct Plugins {
     enabled: BTreeMap<Name, Plugin>,
+    /// Why the others couldn't be.
+    refused: BTreeMap<Name, Error>,
     options: ScriptOptions,
     around: Around,
     language: &'static str,
-    clock: fn() -> i64,
+    pub(crate) clock: fn() -> i64,
 }
 
 /// What the window does with an event of a plugin: from its own state, it calls
@@ -45,7 +52,7 @@ struct Plugin {
     commands: Vec<Command>,
     views: Vec<View>,
     sections: Vec<Section>,
-    /// The author and the permissions of what it does.
+    /// The permissions of what it does, and the author when a person starts it.
     caller: Caller,
     script: Script,
     lent: Rc<RefCell<Lent>>,
@@ -121,6 +128,7 @@ impl Plugins {
     ) -> Self {
         Self {
             enabled: BTreeMap::new(),
+            refused: BTreeMap::new(),
             options,
             around,
             language,
@@ -131,13 +139,25 @@ impl Plugins {
     /// Enables the plugin with these files, `package.json` included; [`Sources::from_dir`] reads
     /// them from a folder. If it can't, the records of the plugin stay as they are.
     pub fn enable(&mut self, files: Sources, storage: &mut Storage) -> Result<(), Error> {
-        let refuse = |problem: String| Error::new(ErrorCode::InvalidPlugin, problem);
-        let package = files.get("package.json");
-        let package = package.ok_or_else(|| refuse("The plugin has no package.json".into()))?;
-        let manifest = Manifest::read(package, self.language)
-            .map_err(|problem| refuse(format!("The plugin's package.json: {problem}")))?;
+        let manifest = Manifest::of(&files, self.language)?;
+        let id = manifest.id.clone();
+        let result = self.enable_as(manifest, files, storage);
+        if let Err(error) = &result {
+            self.refused.insert(id, error.clone());
+        }
+        result
+    }
+
+    fn enable_as(
+        &mut self,
+        manifest: Manifest,
+        files: Sources,
+        storage: &mut Storage,
+    ) -> Result<(), Error> {
         let id = manifest.id;
-        let refuse = |problem: String| refuse(format!("Plugin {id}: {problem}"));
+        let refuse = |problem: String| {
+            Error::new(ErrorCode::InvalidPlugin, format!("Plugin {id}: {problem}"))
+        };
         if self.enabled.contains_key(&id) {
             return Err(refuse("another one with this id is already enabled".into()));
         }
@@ -147,24 +167,15 @@ impl Plugins {
             return Err(refuse(problem.into()));
         }
 
-        let lent = Rc::<RefCell<Lent>>::default();
-        let logged = Rc::<RefCell<Option<String>>>::default();
-        let (functions, log) = (lent.clone(), logged.clone());
-        let (around, name) = (self.around, id.clone());
-        let (language, clock) = (self.language, self.clock);
-        let options = self.options.clone();
-        let options = options
-            .setup(move |host| register(host, functions.clone(), language, clock))
-            .around(move |state, tx, run| around(&name, state, tx, run))
-            .on_log(move |level, message| {
-                if level == LogLevel::Error {
-                    log.replace(Some(message.into()));
-                }
-            });
-        let files = files.with(ENTRY, include_str!("plugins/entry.js"));
-        let script = Script::with_options(&id, files.entry(ENTRY), options);
-        let (exported, _) = query(&script, "exported", []);
-        let exported = exported.map_err(|error| refuse(script.error().unwrap_or(error).message))?;
+        let caller = Caller {
+            author: Author::Plugin(id.clone()),
+            permissions: manifest.permissions,
+            visit: None,
+        };
+        let mut plugin = self.start(&id, files, caller, None);
+        let (exported, _) = query(&plugin.script, "exported", []);
+        let exported =
+            exported.map_err(|error| refuse(plugin.script.error().unwrap_or(error).message))?;
         let Data::List(exported) = exported else {
             return Err(refuse(format!("{init} must not replace Object.keys")));
         };
@@ -189,25 +200,102 @@ impl Plugins {
         for (name, declared) in manifest.types {
             storage.declare(name, declared)?;
         }
-        let caller = Caller {
-            author: Author::Plugin(id.clone()),
-            permissions: manifest.permissions,
-            visit: None,
-        };
-        let plugin = Plugin {
-            commands,
-            views,
-            sections,
+        (plugin.commands, plugin.views, plugin.sections) = (commands, views, sections);
+        self.enabled.insert(id, plugin);
+        Ok(())
+    }
+
+    /// Runs the code in these files. If there is a `program`, they find it in `require("program")`,
+    /// and it finds `nesso` without a `require`.
+    fn start(
+        &self,
+        name: &Name,
+        files: Sources,
+        caller: Caller,
+        program: Option<CompiledModule>,
+    ) -> Plugin {
+        let lent = Rc::<RefCell<Lent>>::default();
+        let logged = Rc::<RefCell<Option<String>>>::default();
+        let (functions, log) = (lent.clone(), logged.clone());
+        let (around, of) = (self.around, name.clone());
+        let (language, clock) = (self.language, self.clock);
+        let options = self.options.clone();
+        let options = options
+            .setup(move |host| {
+                let nesso = register(host, functions.clone(), language, clock);
+                if let Some(program) = program.clone() {
+                    let ctx = host.ctx();
+                    let run =
+                        ctx.new_local_fn("program", move |ctx, _| ctx.eval_compiled(&program));
+                    host.register_module("program", run);
+                    host.global("nesso", nesso);
+                }
+                Ok(())
+            })
+            .around(move |state, tx, run| around(&of, state, tx, run))
+            .on_log(move |level, message| {
+                if level == LogLevel::Error {
+                    log.replace(Some(message.into()));
+                }
+            });
+        let files = files.with(ENTRY, include_str!("plugins/entry.js"));
+        Plugin {
+            commands: Vec::new(),
+            views: Vec::new(),
+            sections: Vec::new(),
             caller,
-            script,
+            script: Script::with_options(name, files.entry(ENTRY), options),
             lent,
             seen: RefCell::default(),
             logged,
             problems: RefCell::default(),
             restarts: Cell::default(),
-        };
-        self.enabled.insert(id, plugin);
-        Ok(())
+        }
+    }
+
+    /// Runs a script, JavaScript or TypeScript, as one undo step, or not at all. It has the functions
+    /// of plugins in `nesso`, and the limits of their commands. The answer is what it returns or, as
+    /// in a console, the value of its last expression.
+    pub fn run_script(
+        &self,
+        code: &str,
+        caller: &Caller,
+        storage: &mut Storage,
+    ) -> Result<Json, Error> {
+        let failed = |problem| Error::new(ErrorCode::ScriptFailed, format!("{SCRIPT}: {problem}"));
+        let options = CompileOptions::new().typescript(true);
+        let program = Runtime::make().compile_module_with(code, SCRIPT, &options);
+        let program = program.map_err(|error| failed(ScriptError::from(error).message))?;
+        let files = Sources::single(r#"exports.commands = { run: require("program") }"#);
+        let mut script = self.start(&SCRIPT.into(), files, caller.clone(), Some(program));
+        script.commands.push(Command {
+            id: SCRIPT.into(),
+            label: SCRIPT.into(),
+            params: BTreeMap::new(),
+            action: Action::Plugin,
+        });
+        let commands = vec![(SCRIPT.into(), json!({}))];
+        let answer = script.run(commands, &caller.author, storage);
+        answer.map_err(|error| match error.code {
+            ErrorCode::PluginFailed => Error::new(ErrorCode::ScriptFailed, error.message),
+            _ => error,
+        })
+    }
+
+    /// Whether a plugin has this id, also if it couldn't be enabled.
+    pub(crate) fn has(&self, id: &str) -> bool {
+        self.enabled.contains_key(id) || self.refused.contains_key(id)
+    }
+
+    /// Why the plugin of this command couldn't be enabled, if that is why the command is missing.
+    pub(crate) fn why_missing(&self, command: &str) -> Option<Error> {
+        let id = owner(command);
+        let mut error = self.refused.get(id)?.clone();
+        error.message = format!(
+            "The plugin {id} couldn't be enabled, so its commands are missing; tell the person why: {}",
+            error.message
+        );
+        Some(error)
     }
 
     /// Nesso's commands and those of the plugins.
@@ -233,7 +321,9 @@ impl Plugins {
     }
 
     /// The same for one or more commands of this plugin, all as one undo step. Each sees what the
-    /// ones before it did. The answer is that of the last.
+    /// ones before it did. The answer is that of the last. They have the plugin's permissions, so
+    /// only who can edit everything can run them. The author is the plugin for a person, and the
+    /// agent for an agent.
     pub fn run_all(
         &self,
         plugin: &str,
@@ -241,12 +331,14 @@ impl Plugins {
         caller: &Caller,
         storage: &mut Storage,
     ) -> Result<Json, Error> {
-        if caller.author != Author::Person {
-            // The plugin's permissions could be wider than the caller's.
-            let message = "Only a person can run the commands of plugins; ask them to do it";
-            return Err(Error::new(ErrorCode::Core(Core::PermissionDenied), message));
-        }
-        self.enabled[plugin].run(commands, storage)
+        // The plugin's permissions could be wider than the caller's.
+        caller.permissions.check_all()?;
+        let plugin = &self.enabled[plugin];
+        let author = match &caller.author {
+            Author::Person => &plugin.caller.author,
+            author => author,
+        };
+        plugin.run(commands, author, storage)
     }
 
     pub fn views(&self) -> impl Iterator<Item = &View> {
@@ -383,14 +475,23 @@ impl Plugin {
         self.restarts.update(|times| times + 1);
     }
 
-    /// One undo step, with the name of the first command.
-    fn run(&self, commands: Vec<(String, Json)>, storage: &mut Storage) -> Result<Json, Error> {
+    /// One undo step, with this author and the name of the first command.
+    fn run(
+        &self,
+        commands: Vec<(String, Json)>,
+        author: &Author,
+        storage: &mut Storage,
+    ) -> Result<Json, Error> {
         let mut stopped = false;
         let name = commands
             .first()
             .map_or("", |(command, _)| command)
             .to_owned();
-        let result = storage.lend(&name, &self.caller, |mut transaction| {
+        let caller = Caller {
+            author: author.clone(),
+            ..self.caller.clone()
+        };
+        let result = storage.lend(&name, &caller, |mut transaction| {
             let mut result = Ok(Json::Null);
             for (command, params) in commands {
                 (transaction, result, stopped) = self.run_one(&command, params, transaction);
