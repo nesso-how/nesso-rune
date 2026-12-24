@@ -23,6 +23,7 @@ icons! {
     ARROW_RIGHT = r#"<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>"#;
     ARROW_UP = r#"<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>"#;
     ARROW_UP_DOWN = r#"<path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/>"#;
+    BAN = r#"<path d="M4.929 4.929 19.07 19.071"/><circle cx="12" cy="12" r="10"/>"#;
     BOLD = r#"<path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/>"#;
     CHEVRON_DOWN = r#"<path d="m6 9 6 6 6-6"/>"#;
     CHEVRON_LEFT = r#"<path d="m15 18-6-6 6-6"/>"#;

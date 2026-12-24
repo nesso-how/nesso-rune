@@ -30,6 +30,8 @@ let placed;
 let drag;
 // The styles of the selected concepts, as last read.
 let styled;
+// The color being tried in the picker, and the memberships of its concepts.
+let tried;
 
 const ref = (id) => ({ "@id": id });
 const widths = new Map();
@@ -286,6 +288,7 @@ function create(project, x, y, source) {
 const views = {
   map(view, { project, selection }) {
     const { nodes, relations } = read(project, selection);
+    for (const n of nodes) if (tried?.memberships.has(n.membership)) n.color = tried.color;
     const ids = new Set(selection);
     const only = ids.size === 1 ? selection[0] : undefined;
     const isSelected = ({ id }) => id === CONNECT || ids.has(id);
@@ -373,14 +376,14 @@ const views = {
 const sections = {
   // How the selected concepts look on this map.
   style(view, { project, selection }) {
-    // A drag draws this again at every movement, and changes nothing here.
+    // A drag, also in the picker, draws this again at every movement, and changes nothing here.
     const of = String([project, ...selection]);
-    if (!drag || styled?.of !== of) {
+    if (!(drag || tried) || styled?.of !== of) {
       const concepts = selection.map((id) => {
         const ends = { project: ref(project), concept: ref(id) };
         const [membership] = nesso.list("membership", ends, []);
         const its = { membership: ref(membership.id) };
-        const [node] = nesso.list("maps.node", its, Object.keys(STYLES));
+        const [node] = nesso.list("maps.node", its, ["color", ...Object.keys(STYLES)]);
         return { membership: membership.id, look: node?.fields ?? {} };
       });
       styled = { of, concepts };
@@ -400,7 +403,20 @@ const sections = {
         },
       });
     });
-    return ui.row({ gap: 4 }, buttons);
+    const colors = new Set(concepts.map(({ look }) => (isColor(look.color) ? look.color : undefined)));
+    const swatch = ui.color({
+      label: "Color",
+      color: tried ? tried.color : colors.size > 1 ? "mixed" : [...colors][0],
+      onChange({ phase, color }) {
+        const memberships = new Set(concepts.map(({ membership }) => membership));
+        tried = phase === "move" ? { memberships, color } : undefined;
+        if (phase !== "end") return;
+        for (const membership of memberships) {
+          nesso.run("maps.style", { membership, color: color ?? null });
+        }
+      },
+    });
+    return ui.row({ gap: 8, wrap: true, align: "center" }, [swatch, ui.row({ gap: 4 }, buttons)]);
   },
 };
 

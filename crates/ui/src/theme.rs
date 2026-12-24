@@ -29,7 +29,12 @@ pub fn tooltips(theme: &Kit) -> rune::HelpLook {
         .help_look()
 }
 
-/// A color a person can give to something: one of eight presets, which follow the theme, or
+/// The names of the colors that follow the theme.
+pub const PRESETS: [&str; 8] = [
+    "neutral", "sand", "peach", "rose", "sage", "mint", "sky", "lavender",
+];
+
+/// A color a person can give to something: one of [`PRESETS`], or
 /// `#rrggbb`, the same in both themes.
 pub fn chosen_color(name: &str, dark: bool) -> Option<Color> {
     let (light, dark_) = match name {
@@ -170,9 +175,8 @@ mod tests {
 
     #[test]
     fn a_text_is_readable_on_every_color() {
-        let presets = "neutral sand peach rose sage mint sky lavender";
-        for (name, dark) in presets
-            .split(' ')
+        for (name, dark) in PRESETS
+            .iter()
             .flat_map(|name| [(name, false), (name, true)])
         {
             let text = text_on(chosen_color(name, dark).expect(name));

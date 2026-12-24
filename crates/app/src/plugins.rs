@@ -1,16 +1,17 @@
 //! What connects plugins to Nesso: those that come with the program, what their views and sections
 //! are made of and where they go, and what their events do.
 
-use crate::{center, details, window::Nesso, window::Phase};
+use crate::{center, colors, details, window::Nesso, window::Phase};
 use nesso_host::{Caller, Plugins, Sources, storage::Storage};
 use nesso_ui::components::button::Button;
+use nesso_ui::components::color_picker::{ColorState, MIXED, color_button};
 use nesso_ui::components::empty_state::empty_state;
 use nesso_ui::components::icon_button::toggle_button;
 use nesso_ui::components::scene::{
     Action, Camera, DragPhase, Layer, SceneEvent, Targets, scene, with_controls,
 };
 use nesso_ui::components::section::section;
-use nesso_ui::{Theme, chosen_color, icons, text_on, theme};
+use nesso_ui::{PRESETS, Theme, chosen_color, icons, text_on, theme};
 use rune::{Color, El, TextStyle, Tx};
 use rune_psychoscript::{Data, HostNode, NodeArgs, ScriptOptions};
 use serde_json::json;
@@ -21,7 +22,8 @@ pub fn none(camera: Rc<Camera>) -> Plugins {
     let options = ScriptOptions::new()
         .palette(Rc::new(color))
         .node(scene_node(camera))
-        .node(button_node());
+        .node(button_node())
+        .node(color_node());
     Plugins::new(options, on_event)
 }
 
@@ -130,6 +132,35 @@ fn button_node() -> HostNode {
             }
         });
         Ok(button.build(theme(args.dark())))
+    })
+}
+
+/// `ui.color`.
+fn color_node() -> HostNode {
+    HostNode::new("color", |args| {
+        let label = args.string("label");
+        let label = label.ok_or("ui.color: its label is the text that says what it colors")?;
+        let color = match args.data("color") {
+            None | Some(Data::Nil) => None,
+            Some(Data::String(color))
+                if color == MIXED || chosen_color(&color, args.dark()).is_some() =>
+            {
+                Some(color)
+            }
+            _ => {
+                return Err(format!(
+                    "ui.color: its color is {}, \"#rrggbb\", \"mixed\", or nothing",
+                    PRESETS.join(", ")
+                ));
+            }
+        };
+        let (theme, on_change) = (theme(args.dark()), args.press_later("onChange"));
+        let (name, shown) = (label.to_owned(), color.clone());
+        let open = move |nesso: &mut Nesso, button| {
+            let state = ColorState::new(&name, button, shown.as_deref(), theme);
+            colors::open(nesso, state, on_change.clone());
+        };
+        Ok(color_button(theme, label, color.as_deref(), open))
     })
 }
 

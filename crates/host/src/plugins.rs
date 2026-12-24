@@ -24,7 +24,7 @@ use rune_psychoscript::{
 use serde_json::{Value as Json, json};
 use std::{
     any::Any,
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{BTreeMap, BTreeSet},
     hash::{DefaultHasher, Hash, Hasher},
     rc::Rc,
@@ -58,6 +58,7 @@ struct Plugin {
     logged: Rc<RefCell<Option<String>>>,
     /// Why these views and sections aren't shown, until [`Plugins::retry`].
     problems: RefCell<BTreeMap<String, String>>,
+    restarts: Cell<usize>,
 }
 
 /// A way to see a project, drawn by a plugin.
@@ -245,6 +246,7 @@ impl Plugins {
             seen: RefCell::default(),
             logged,
             problems: RefCell::default(),
+            restarts: Cell::default(),
         };
         self.enabled.insert(id, plugin);
         Ok(())
@@ -367,6 +369,11 @@ impl Plugins {
         Ok(look.asked.unwrap_or_default())
     }
 
+    /// How many times a script has started again after a failure, losing its variables.
+    pub fn restarts(&self) -> usize {
+        self.enabled.values().map(|it| it.restarts.get()).sum()
+    }
+
     /// Whether this view or section has stopped.
     pub fn is_stopped(&self, id: &str) -> bool {
         self.enabled[owner(id)].problems.borrow().contains_key(id)
@@ -404,6 +411,7 @@ impl Plugin {
     /// fails, what needs the script next says so.
     fn restart(&self) {
         self.script.reload(self.script.sources()).ok();
+        self.restarts.update(|times| times + 1);
     }
 
     /// One undo step, with the name of the first command.

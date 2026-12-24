@@ -3,6 +3,7 @@
 pub mod button;
 pub mod checkbox;
 pub mod choice;
+pub mod color_picker;
 pub mod confirmation;
 pub mod context_menu;
 pub mod dialog;

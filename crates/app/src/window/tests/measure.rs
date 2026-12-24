@@ -18,7 +18,7 @@ fn measure() {
     fs::create_dir_all(&folder.0).unwrap();
     let file = folder.0.join("backup.json");
     fs::write(&file, backup().to_string()).unwrap();
-    let mut times = [const { Vec::new() }; 14];
+    let mut times = [const { Vec::new() }; 16];
 
     for i in 0..10 {
         let document = folder.0.join(i.to_string());
@@ -84,6 +84,14 @@ fn measure() {
         assert_eq!(window.ui.state.refused, None);
         assert!((window.place(&name).0 - x - 20.0).abs() < 1.0);
         times[12].push(window.make_bold());
+        window.open_picker("No color");
+        let (left, top) = window.hold_at(window.square(), (10.0, 10.0));
+        for i in 1..=20 {
+            times[14].push(window.time(|ui| ui.pointer_move(left + i as f32, top)));
+        }
+        times[15].push(window.time(|ui| ui.pointer_up(left + 20.0, top)));
+        assert_eq!(window.ui.state.refused, None);
+        window.press(Key::Escape);
         window.press(Key::Escape);
         for i in 0..20 {
             let wheel = rune::WheelEvent::new(0.0, [-20.0, 20.0][i % 2]).at(x, y);
@@ -114,6 +122,8 @@ fn measure() {
         "Select all 200 concepts",
         "Make them bold",
         "The same without saved places",
+        "Try a color on them",
+        "Give it to them",
     ];
     println!("{:32}{:>10}{:>10}", "milliseconds", "median", "slowest");
     for (name, mut times) in names.into_iter().zip(times) {
