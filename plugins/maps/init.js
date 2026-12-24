@@ -2,7 +2,7 @@
 // relations between them, bent as their `maps.curve` says.
 const ui = require("@rune/ui");
 const nesso = require("nesso");
-const { enclose } = require("./boxes.js");
+const { bounds, enclose } = require("./boxes.js");
 const { arrowhead, bendAt, route } = require("./curves.js");
 
 const HEIGHT = 44;
@@ -269,10 +269,8 @@ const hint = (text, x, y) => ({
 // Under the concepts, until two are connected.
 function connectHint(nodes, relations) {
   if (nodes.length < 2 || relations.length) return [];
-  const left = Math.min(...nodes.map((n) => n.x));
-  const right = Math.max(...nodes.map((n) => n.x + n.w));
-  const bottom = Math.max(...nodes.map((n) => n.y)) + HEIGHT;
-  return [hint("Select a concept and drag its dot to another", (left + right) / 2, bottom + 24)];
+  const { x, y, w, h } = bounds(nodes);
+  return [hint("Select a concept and drag its dot to another", x + w / 2, y + h + 24)];
 }
 
 // What the drag of a dot does to the relations it holds, a new one or those selected: the end it
@@ -343,10 +341,8 @@ function paste(project, { concepts, from, cut }) {
     // Those without a record would go elsewhere, now that others have one.
     const loose = there.find((n) => !n.node);
     if (loose) nesso.run("maps.move", { membership: loose.membership, x: loose.x, y: loose.y });
-    const [left, top] = ["x", "y"].map((at) => Math.min(...added.map((n) => n[at])));
-    const right = Math.max(...added.map((n) => n.x + n.w));
-    const bottom = Math.max(...added.map((n) => n.y)) + HEIGHT;
-    placed = { project, id: added[0].id, rect: [left, top, right - left, bottom - top] };
+    const { x, y, w, h } = bounds(added);
+    placed = { project, id: added[0].id, rect: [x, y, w, h] };
   }
   nesso.select(concepts);
 }

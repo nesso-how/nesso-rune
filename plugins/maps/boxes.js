@@ -15,11 +15,12 @@ function distance(a, b) {
   return Math.hypot(x, y);
 }
 
-function around(members) {
-  const x = Math.min(...members.map((n) => n.x)) - PAD;
-  const y = Math.min(...members.map((n) => n.y)) - PAD;
-  const w = Math.max(...members.map((n) => n.x + n.w)) + PAD - x;
-  const h = Math.max(...members.map((n) => n.y + n.h)) + PAD - y;
+// The rectangle around these concepts, with some space between.
+function bounds(nodes, space = 0) {
+  const x = Math.min(...nodes.map((n) => n.x)) - space;
+  const y = Math.min(...nodes.map((n) => n.y)) - space;
+  const w = Math.max(...nodes.map((n) => n.x + n.w)) + space - x;
+  const h = Math.max(...nodes.map((n) => n.y + n.h)) + space - y;
   return { x, y, w, h };
 }
 
@@ -61,7 +62,7 @@ function enclose(nodes, relations) {
     if (relations.length < 2) continue;
     for (const chain of chains(relations, end)) {
       const inside = chain.map((relation) => relation[end]);
-      const frame = around(inside);
+      const frame = bounds(inside, PAD);
       if (nodes.some((n) => touch(n, frame) && !inside.includes(n))) continue;
       const members = inside.map((n) => n.id).sort();
       const box = { ...frame, id: members.join(), members };
@@ -86,4 +87,4 @@ function enclose(nodes, relations) {
   return { boxes: [...boxes.values()], relations: [...alone, ...arrows] };
 }
 
-module.exports = { enclose };
+module.exports = { bounds, enclose };
