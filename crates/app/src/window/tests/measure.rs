@@ -20,15 +20,15 @@ fn measure() {
     fs::create_dir_all(&folder.0).unwrap();
     let file = folder.0.join("backup.json");
     fs::write(&file, backup().to_string()).unwrap();
-    let mut times = [const { Vec::new() }; 24];
+    let mut times = Times::default();
 
     for i in 0..2 {
         let document = folder.0.join(i.to_string());
         let (mut window, _) = open(&document);
         let start = Instant::now();
         let import = import::read(&file).unwrap();
-        times[3].push(start.elapsed());
-        times[4].push(window.time(|ui| {
+        times.of("Read a backup").push(start.elapsed());
+        times.of("Add what it holds").push(window.time(|ui| {
             ui.state.handle.update(|nesso, _| {
                 nesso.change(|storage, person| storage.import(import, person).map(|()| json!({})));
             });
@@ -38,16 +38,20 @@ fn measure() {
         open(&document).0.quit();
 
         let (mut window, time) = open(&document);
-        times[0].push(time);
+        times.of("Open the document").push(time);
         window.click_on("multiline-text-input", "Note");
         for _ in 0..20 {
-            times[1].push(window.time(|ui| ui.key(letter("a"))));
+            times
+                .of("Write a letter in a note")
+                .push(window.time(|ui| ui.key(letter("a"))));
         }
         let written = "a".repeat(20);
         assert!(notes(&window).iter().any(|note| note.contains(&written)));
         window.shortcut('k');
         for text in ["m", "e", "m", "o", "r", "y"] {
-            times[2].push(window.time(|ui| ui.key(letter(text))));
+            times
+                .of("Write a letter in the search")
+                .push(window.time(|ui| ui.key(letter(text))));
         }
         window.press(Key::Escape);
         let tree = window.ui.accessibility_json();
@@ -62,7 +66,9 @@ fn measure() {
         let name = names.next().unwrap();
         let (x, y) = window.hold(&name, (10.0, 10.0));
         for i in 1..=20 {
-            times[5].push(window.time(|ui| ui.pointer_move(x + i as f32, y)));
+            times
+                .of("Drag one of 200 concepts")
+                .push(window.time(|ui| ui.pointer_move(x + i as f32, y)));
         }
         assert!((window.place(&name).0 - x - 20.0).abs() < 1.0);
         window.ui.pointer_up(x + 20.0, y);
@@ -72,40 +78,57 @@ fn measure() {
             window.ui.pointer_move(x, y);
             window.ui.pointer_down(x, y);
             window.frame();
-            times[10].push(window.time(|ui| ui.pointer_up(x, y)));
+            times
+                .of("Select one of 200 concepts")
+                .push(window.time(|ui| ui.pointer_up(x, y)));
             assert_eq!(window.selected(), Some(&*name));
         }
         let (key, mods) = (Key::Command('a'), command());
-        times[11].push(window.time(|ui| ui.key(KeyEvent { key, mods })));
+        times
+            .of("Select all 200 concepts")
+            .push(window.time(|ui| ui.key(KeyEvent { key, mods })));
         window.frame();
         let (x, y) = window.hold(&name, (10.0, 10.0));
         for i in 1..=20 {
-            times[8].push(window.time(|ui| ui.pointer_move(x + i as f32, y)));
+            times
+                .of("Drag all 200 concepts")
+                .push(window.time(|ui| ui.pointer_move(x + i as f32, y)));
         }
-        times[9].push(window.time(|ui| ui.pointer_up(x + 20.0, y)));
+        times
+            .of("Drop them")
+            .push(window.time(|ui| ui.pointer_up(x + 20.0, y)));
         assert_eq!(window.ui.state.refused, None);
         assert!((window.place(&name).0 - x - 20.0).abs() < 1.0);
-        times[12].push(window.make_bold());
+        times.of("Make them bold").push(window.make_bold());
         window.open_picker("No color");
         let (left, top) = window.hold_at(window.square(), (10.0, 10.0));
         for i in 1..=20 {
-            times[14].push(window.time(|ui| ui.pointer_move(left + i as f32, top)));
+            times
+                .of("Try a color on them")
+                .push(window.time(|ui| ui.pointer_move(left + i as f32, top)));
         }
-        times[15].push(window.time(|ui| ui.pointer_up(left + 20.0, top)));
+        times
+            .of("Give it to them")
+            .push(window.time(|ui| ui.pointer_up(left + 20.0, top)));
         assert_eq!(window.ui.state.refused, None);
         window.press(Key::Escape);
         window.press(Key::Escape);
         for i in 0..20 {
             let wheel = rune::WheelEvent::new(0.0, [-20.0, 20.0][i % 2]).at(x, y);
-            times[7].push(window.time(|ui| ui.wheel_event(wheel)));
+            times
+                .of("Zoom the map of 200 concepts")
+                .push(window.time(|ui| ui.wheel_event(wheel)));
         }
         window.shortcut('a');
         let text = window.cut();
         window.open_new_project();
         // The second time they are there, so it makes copies.
-        for (time, here) in [(18, 200), (19, 400)] {
+        for (time, here) in [
+            ("Paste 200 concepts that are cut", 200),
+            ("Paste copies of them", 400),
+        ] {
             let request = window.ask_to_paste().unwrap();
-            times[time].push(window.time(|ui| {
+            times.of(time).push(window.time(|ui| {
                 ui.complete_clipboard_read(request, ClipboardContent::new(&text));
             }));
             assert_eq!(window.ui.state.refused, None);
@@ -113,7 +136,9 @@ fn measure() {
         }
         undo(&mut window);
         window.update(open_without_places);
-        times[13].push(window.make_bold());
+        times
+            .of("Make them bold without saved places")
+            .push(window.make_bold());
         window.update(make_boxes);
         let details = &window.ui.state.details;
         let pair = details.concepts.iter();
@@ -131,17 +156,19 @@ fn measure() {
         assert_eq!(window.counted(), "2 concepts");
         window.press(Key::Escape);
         window.click("Show everything");
-        for time in [16, 17] {
+        for time in ["Drag one, on a map with boxes", "Drag all of them there"] {
             let (x, y) = window.hold(&pair[0], (10.0, 10.0));
             for i in 1..=20 {
-                times[time].push(window.time(|ui| ui.pointer_move(x + i as f32, y)));
+                times
+                    .of(time)
+                    .push(window.time(|ui| ui.pointer_move(x + i as f32, y)));
             }
             window.release((x + 20.0, y));
             window.shortcut('a');
         }
         window.open_graph();
         for _ in 0..20 {
-            times[6].push(window.time(|_| {}));
+            times.of("Move the graph of all").push(window.time(|_| {}));
         }
         window.update(|nesso| {
             let projects = nesso.graph.places.projects.iter().take(3);
@@ -152,7 +179,9 @@ fn measure() {
             }
         });
         for _ in 0..20 {
-            times[20].push(window.time(|_| {}));
+            times
+                .of("Move it with 3 projects included")
+                .push(window.time(|_| {}));
         }
         assert!(window.ui.state.graph.layout.is_moving());
         window.update(|nesso| {
@@ -167,51 +196,46 @@ fn measure() {
         let rows: Vec<_> = rows.map(|row| window.find(&row, BUTTONS)).collect();
         for i in 0..20 {
             let (x, y) = rows[i % 2];
-            times[21].push(window.time(|ui| ui.pointer_move(x, y)));
+            times
+                .of("Preview another project there")
+                .push(window.time(|ui| ui.pointer_move(x, y)));
         }
         window.update(rate_many);
         window.click_on("tab", "Review");
         window.click("Start");
         for _ in 0..10 {
-            times[22].push(window.time(|ui| ui.key(letter(" "))));
-            times[23].push(window.time(|ui| ui.key(letter("3"))));
+            times
+                .of("Show an answer, with 5,000 ratings")
+                .push(window.time(|ui| ui.key(letter(" "))));
+            times
+                .of("Rate it")
+                .push(window.time(|ui| ui.key(letter("3"))));
         }
         assert!(says(&window).contains("10 left"));
         window.quit();
     }
 
-    let names = [
-        "Open the document",
-        "Write a letter in a note",
-        "Write a letter in the search",
-        "Read a backup",
-        "Add what it holds",
-        "Drag one of 200 concepts",
-        "Move the graph of all",
-        "Zoom the map of 200 concepts",
-        "Drag all 200 concepts",
-        "Drop them",
-        "Select one of 200 concepts",
-        "Select all 200 concepts",
-        "Make them bold",
-        "The same without saved places",
-        "Try a color on them",
-        "Give it to them",
-        "Drag one, on a map with boxes",
-        "Drag all of them there",
-        "Paste 200 concepts that are cut",
-        "Paste copies of them",
-        "Move it with 3 projects included",
-        "Preview another project there",
-        "Show an answer, with 5,000 ratings",
-        "Rate it",
-    ];
-    println!("{:32}{:>10}{:>10}", "milliseconds", "median", "slowest");
-    for (name, mut times) in names.into_iter().zip(times) {
+    println!("{:36}{:>10}{:>10}", "milliseconds", "median", "slowest");
+    for (name, mut times) in times.0 {
         times.sort();
         let [median, slowest] =
             [times.len() / 2, times.len() - 1].map(|i| 1000.0 * times[i].as_secs_f64());
-        println!("{name:32}{median:10.1}{slowest:10.1}");
+        println!("{name:36}{median:10.1}{slowest:10.1}");
+    }
+}
+
+/// Those of each thing measured, in the order in which they first come.
+#[derive(Default)]
+struct Times(Vec<(&'static str, Vec<Duration>)>);
+
+impl Times {
+    fn of(&mut self, name: &'static str) -> &mut Vec<Duration> {
+        let known = self.0.iter().position(|(it, _)| *it == name);
+        let at = known.unwrap_or_else(|| {
+            self.0.push((name, Vec::new()));
+            self.0.len() - 1
+        });
+        &mut self.0[at].1
     }
 }
 

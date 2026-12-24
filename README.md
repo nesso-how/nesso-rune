@@ -18,11 +18,11 @@ Nesso today is built around concepts and maps. The redesign covers the whole pat
 ## What works today
 
 - Projects in groups, with concepts, relations, and notes in Markdown.
-- Maps, as a plugin, and a graph of every concept.
+- Maps and review, as plugins, and a graph of every concept.
 - Search by name, undo, and daily backups.
 - Importing a backup of the current Nesso, which stays as it is.
 
-Reading, review, agents, and sync are still to come. To try it from the code, with its document in a folder of your choice:
+Reading, agents, and sync are still to come. To try it from the code, with its document in a folder of your choice:
 
 ```sh
 NESSO_DATA=/some/folder cargo run -p nesso-app
