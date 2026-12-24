@@ -118,7 +118,6 @@ A view shows the open project in the center, a section what is selected in the r
 It is called again when something it read changes, when `ctx` or the theme does, or after its plugin's code has run. There is nothing to declare, so nothing to forget.
 
 - **What it read** is counted by record type and field, not by record. So it is also called again when another record of the same type changes in a field it read, or is created or deleted. A filter counts as reading its fields, and a `get` that found nothing waits for that record.
-- The rows of a `ui.virtualList` are drawn after the view has returned, when the document can no longer be read: read what they need before.
 - The right panel can be 200 points wide, and a section has to fit. A view taller than the window scrolls.
 
 ### Events
@@ -139,56 +138,47 @@ They come from `nesso`, and take their look from the theme:
 | `Column`, `Row` | `gap` and `padding` in points, none if missing; `align`: `start`, `center`, `end`, or `stretch`, across its direction. A column starts from `start`, a row from `center`. In a row, `wrap` moves what doesn't fit to a new line. A column with `maxWidth`, in points, grows no wider and stays in the middle |
 | `Footer` | nothing: it holds other components, and stays at the bottom while the rest of the view scrolls. It goes last in the outermost `Column` |
 | `Text` | `size`: `body`, `small`, or `title`; `color`, one of those below, or `text` if missing |
-| `Button` | `onPress`, required; `variant`: `secondary`, `primary` for the main action, or `ghost` for a minor one; `disabled`; `detail`, a second line; `shortcut`, a key that also presses it |
+| `Button` | `onPress`, required; `variant`: `secondary`, `primary` for the main action, or `ghost` for a minor one; `disabled`; `detail`, a second line; `shortcut`, a key that also presses it. With an `icon`, `bold`, `italic`, `strikethrough`, or `group`, it shows only that, and its text is the tooltip and the name for screen readers. Then it has no `variant` or `detail`, and `pressed` is required: `true`, `false`, or `"mixed"`, for what only some of the selected records have |
 | `Item` | a row of a list: `onPress`, required; `color`, for a small square before its name; `detail`, at its end; `selected` |
 | `Group` | a list that opens and closes: `title` and `onToggle`, required; `open`; `detail`, at the end of the title. The view keeps whether it is open, and changes it in `onToggle` |
 | `Note` | nothing: it shows the Markdown it holds, as the right panel does |
 | `Progress` | a bar: `label`, the text above it, and `value`, from 0 to 1, both required |
+| `ColorPicker` | a button that opens a color picker: `label` and `onChange`, required; `color`, a preset, `"#rrggbb"`, `"mixed"`, or nothing. See below |
+| `Scene` | a plane without edges, which the person moves and zooms. See "Scene" |
 
 - A `Text` goes on in the next line when it doesn't fit. In a row without `wrap`, texts narrow down to their longest word to leave room for the rest.
-- `Text`, `Button`, `Item`, and `Note` hold only text, and in a `Column`, a `Row`, a `Group`, or a `Footer` a text goes in a `Text`. Two components on the same line with a space between them have a text there too.
+- `Text`, `Button`, `Item`, and `Note` hold only text, and in the others that hold something a text goes in a `Text`. Two components on the same line with a space between them have a text there too.
 - **A `shortcut`** is `Space`, `Escape`, a digit in quotes, or a letter other than F, which is the app's. It works while the button is on screen and enabled, and no field, dialog, menu, or list, such as the Explorer after a click there, has the keys. After a click on a button or an `Item`, Space presses that one again as long as it is on screen. Holding a key presses once. Escape first closes or deselects what the app has open. Of two buttons with the same key, the last one drawn has it.
 - Any of them takes a `key`. In a list that changes, give each item its own. A `key` on a function of yours does nothing: pass it on to the component it returns.
-- Anything else, or a value of the wrong kind, stops the view with an error that says what is accepted.
+- **The `onChange({ phase, color })` of a `ColorPicker`** gets `move` for a color to show without saving it, then `end` with the choice, or `cancel`. "No color" is an `end` without `color`. The picker closes with a `cancel` if the project, the selection, the view, or the closed sections change, because its `onChange` is about the records it was opened with.
+- Anything else, or a value of the wrong kind, stops the view with an error that says what is accepted. So do the elements of Rune, both from `require("@rune/ui")` and as tags such as `<row>`: they change with Rune, and a plugin has to keep working.
 
 **Colors** have names, so that they follow the theme: `background`, `surface`, `text`, `muted`, `border`, `line`, and `primary`. `line` is for lines, on which `border` would be too faint. For what a person colors there are also eight presets, `neutral`, `sand`, `peach`, `rose`, `sage`, `mint`, `sky`, and `lavender`, and any `"#rrggbb"`, the same in both themes.
 
-## Elements of Rune
+### Scene
 
-`require("@rune/ui")` is there until Maps, which was written before the components, uses them too: a new plugin does without it if it can. It gives the elements of Rune, such as `row`, `col`, and `text`, and the ones below. A value of the wrong kind stops the view with an error that says what is accepted, except for a handler that isn't a function, which counts as missing, and where noted.
+It is always a whole view: a view returns it by itself, not inside another component, and a section can't have one, because the window has one camera. The buttons it holds go next to the one that shows everything.
 
-**`ui.button({ icon, label, pressed, shortcut, onPress })`** is a button with an icon and its label as a tooltip.
-
-- `icon` is `bold`, `italic`, `strikethrough`, or `group`.
-- `pressed` is `true`, `false`, or `"mixed"`, for what only some of the selected records have.
-- `shortcut`, optional, is a letter that presses it while it is on screen, when no field, dialog, or menu has the keys. The app's own F comes first, and of two buttons with the same letter the last one drawn has it.
-
-**`ui.color({ label, color, onChange })`** is a button that opens a color picker.
-
-- `color` is a preset, `"#rrggbb"`, `"mixed"`, or nothing.
-- `onChange({ phase, color })` gets `move` for a color to show without saving it, then `end` with the choice, or `cancel`. "No color" is an `end` without `color`.
-- The picker closes with a `cancel` if the project, the selection, the view, or the closed sections change, because its `onChange` is about the records it was opened with.
-
-**`ui.scene(props, buttons)`** is a plane without edges, which the person moves and zooms. Its buttons go next to the one that shows everything. Only a view can have one, not a section or a row of a `ui.virtualList`, because the window has one camera.
-
-```js
-ui.scene({
-  layers: [
+```tsx
+<Scene
+  layers={[
     { type: "rects", points: [x, y, width, height, …], color, radius, border: { width, color, dashed }, ids, drag },
     // The start, its control point, that of the end, and the end.
     { type: "curves", points: [x1, y1, cx1, cy1, cx2, cy2, x2, y2, …], width, color, ids, drag },
     { type: "triangles", points: [x1, y1, x2, y2, x3, y3, …], color },
     { type: "texts", points: [x, y, …], texts, width, color, size, bold, italic, strikethrough },
-  ],
-  fit,    // a text: when it changes, every rectangle with an id is brought into view
-  reveal, // [x, y, width, height], brought into view when it changes, zooming out if it doesn't fit
-  onClick({ id, x, y, double }) {},
-  onDrag({ phase, id, x, y, dx, dy }) {}, // phase is "move", "end", or "cancel"
-  onPaste({ concepts, from, cut }) {}, // see "Copying and pasting"
-});
+  ]}
+  fit={text} // when it changes, every rectangle with an id is brought into view
+  reveal={[x, y, width, height]} // brought into view when it changes, zooming out if it doesn't fit
+  onClick={({ id, x, y, double }) => {}}
+  onDrag={({ phase, id, x, y, dx, dy }) => {}} // phase is "move", "end", or "cancel"
+  onPaste={({ concepts, from, cut }) => {}} // see "Copying and pasting"
+>
+  <Button icon="group" pressed={boxed} onPress={toggle}>Boxes</Button>
+</Scene>
 ```
 
-Each layer is over those before it. `id` is `null` on the empty space, where dragging moves the plane. The view hears of neither a click with Cmd, Ctrl, or Shift nor a drag with Shift from there: with those the app selects several.
+Only `layers` is required. Each layer is over those before it. `id` is `null` on the empty space, where dragging moves the plane. The view hears of neither a click with Cmd, Ctrl, or Shift nor a drag with Shift from there: with those the app selects several.
 
 - **`ids`** go with the shapes in order, and only a shape with one reacts to the pointer. A click takes the nearest curve within 9 points of the screen, so a thin line is as easy to take at any zoom, unless there is a rectangle under the pointer in the same layer or in one over it: then it takes the topmost rectangle.
 - **A shape that stands for several records,** such as a line they share, has a list of ids in `ids` instead of a text: `ids: ["a", ["b", "c"]]`. `onClick` and `onDrag` get as `id` what was in `ids`, that text or that list. With Cmd, Ctrl, or Shift a click adds them all to the selection, or takes them away if all are already selected.
@@ -197,7 +187,7 @@ Each layer is over those before it. `id` is `null` on the empty space, where dra
 - **Rectangles without a `color`** aren't drawn but still react, to make something small easier to grab.
 - **`color: { on: color }`**, only for texts, is light or dark, whichever is easier to read on that color, so a plugin doesn't compute contrast. With a preset it is the same as `text`.
 - **`border`** is optional, and drawn inside the rectangle. It is never thinner than a pixel, so it shows on all sides at any zoom, while a larger rectangle under another can lose some. With `dashed: true` it is dashed; a plugin can't choose the lengths.
-- **Wrong values.** An unknown type or color, a point that isn't a finite number, an opacity that isn't a number from 0 to 1, an id that is neither a text nor a list of at least one text, or a missing color stop the view with an error that says what a layer can be. Points left over after the last whole shape are ignored, and so are valid ids without a shape. A size, a width, `dashed`, or a text style of the wrong kind counts as not given.
+- **What is left over** is ignored: points after the last whole shape, and ids without a shape.
 - **Size.** Rune passes at most 65,536 values to a scene, counting every number, text, list, and object. All the points of a layer count as one, because the host's `entry.js` turns them into bytes, which a plugin doesn't see. A scene that is too large stops the view with an error that says so, instead of losing what is over.
 
 ### Copying and pasting

@@ -1,7 +1,8 @@
 //! The boxes around concepts that are near each other on the map.
 
+use super::components::with_view;
 use super::connections::relations;
-use super::map::{ELSEWHERE, enable, near, with_view};
+use super::map::{ELSEWHERE, enable, near};
 use super::*;
 use nesso_host::Sources;
 
@@ -482,14 +483,16 @@ fn g_hides_the_boxes_unless_something_else_takes_the_keys() {
 fn a_shortcut_that_is_not_a_letter_or_is_taken_leaves_the_app_working() {
     let button = |shortcut: &str| {
         with_view(&format!(
-            r#"return ui.scene({{ layers: [] }}, [ui.button({{ icon: "group", label: "Test",
-                pressed: false, shortcut: {shortcut}, onPress() {{ nesso.run("test.fail"); }} }})]);"#
+            r#"const fail = () => nesso.run("test.fail");
+            return <Scene layers={{[]}}>
+                <Button icon="group" pressed={{false}} shortcut={{{shortcut}}} onPress={{fail}}>Test</Button>
+            </Scene>;"#
         ))
     };
-    for wrong in [r#""GG""#, r#""""#, r#""é""#, r#""Mod+G""#, "1", r#""1""#] {
+    for wrong in [r#""GG""#, r#""""#, r#""é""#, r#""Mod+G""#, "1", r#""F""#] {
         assert!(button(wrong).shows("Try again", BUTTONS), "{wrong}");
     }
-    for (shortcut, pressed) in [(r#""x""#, true), ("undefined", false), (r#""F""#, false)] {
+    for (shortcut, pressed) in [(r#""x""#, true), ("undefined", false)] {
         let mut window = button(shortcut);
         assert!(window.shows("Test", BUTTONS), "{shortcut}");
         for key in ["x", "f"] {
@@ -502,14 +505,12 @@ fn a_shortcut_that_is_not_a_letter_or_is_taken_leaves_the_app_working() {
 #[test]
 fn a_shortcut_ends_with_the_button_that_has_it() {
     let mut window = with_view(
-        r#"const button = (shortcut, onPress) =>
-            ui.button({ icon: "group", label: "Test", pressed: false, shortcut, onPress });
-        button("y", () => nesso.run("test.fail"));
-        const pressed = module.exports.pressed;
-        return ui.scene({ layers: [] }, [button(pressed ? undefined : "x", () => {
-            if (pressed) nesso.run("test.fail");
-            module.exports.pressed = true;
-        })]);"#,
+        r#"const fail = () => nesso.run("test.fail");
+        <Button shortcut="y" onPress={fail}>Not shown</Button>;
+        return <Button shortcut={open ? undefined : "x"} onPress={() => {
+            if (open) fail();
+            open = true;
+        }}>Test</Button>;"#,
     );
     // The first isn't on screen, and the other loses its letter when it is pressed.
     for key in ["y", "x", "x"] {
@@ -526,9 +527,9 @@ fn a_click_takes_a_line_before_what_is_under_it_but_not_over_it() {
     let rect = r#"{ type: "rects", points: [0, 0, 900, 900], ids: ["rect"] }"#;
     for (layers, taken) in [([rect, line], "line"), ([line, rect], "rect")] {
         let mut window = with_view(&format!(
-            r#"return ui.scene({{ layers: [{}, {}], onClick({{ id }}) {{
+            r#"return <Scene layers={{[{}, {}]}} onClick={{({{ id }}) => {{
                 if (id === "{taken}") nesso.run("test.fail");
-            }} }});"#,
+            }}}} />;"#,
             layers[0], layers[1]
         ));
         window.click_at((420.0, 340.0));

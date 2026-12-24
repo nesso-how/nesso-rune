@@ -1,9 +1,8 @@
 // The Maps plugin: the concepts of a project, each where its `maps.node` record says, and the
 // relations between them, bent as their `maps.curve` says.
-const ui = require("@rune/ui");
-const nesso = require("nesso");
-const { bounds, enclose } = require("./boxes.js");
-const { arrowhead, bendAt, route } = require("./curves.js");
+import nesso, { Button, ColorPicker, Row, Scene } from "nesso";
+import { bounds, enclose } from "./boxes.js";
+import { arrowhead, bendAt, route } from "./curves.js";
 
 const HEIGHT = 44;
 const FONT = { size: 14 };
@@ -395,7 +394,7 @@ function paste(project, { concepts, from, cut }) {
   nesso.select(concepts.map((id) => copies.get(id) ?? id));
 }
 
-const views = {
+export const views = {
   map(view, { project, selection, cut }) {
     const { nodes, relations } = read(project, selection);
     for (const n of nodes) if (tried?.memberships.has(n.membership)) n.color = tried.color;
@@ -452,70 +451,71 @@ const views = {
     ];
     // Not on another map, nor once undone: the same place again would then not move the map.
     const isThere = placed?.project === project && nodes.some(({ id }) => id === placed.id);
-    const scene = {
-      layers: nodes.length ? layers : [hint(FIRST, 0, 0)],
-      fit: project,
-      reveal: nodes.length ? isThere && placed.rect : [-150, -10, 300, 20],
-      onClick({ id, x, y, double }) {
-        if (id === BEND) {
-          if (double) nesso.run("maps.bend", { project, relation: only, bend: 0 });
-          return;
-        }
-        if ([SOURCE, TARGET, CONNECT].includes(id)) return;
-        if (id || !double) return nesso.select(id ? [id].flat() : [], { rename: double });
-        create(project, x, y);
-      },
-      onDrag({ phase, ...event }) {
-        drag = phase === "move" ? event : undefined;
-        if (phase !== "end") return;
-        const { id, x, y, dx, dy } = event;
-        const { nodes, relations } = read(project);
-        // What is dragged can leave the project in the meantime.
-        const bent = id === BEND && relations.find(isSelected);
-        if (bent) {
-          const bend = bendAt(bent, x, y);
-          nesso.run("maps.bend", { project, relation: bent.id, bend });
-        }
-        for (const { membership, x, y } of dragged(nodes, ids, id)) {
-          nesso.run("maps.move", { membership, x: x + dx, y: y + dy });
-        }
-        const pulled = pull({ nodes, relations }, ids, event);
-        if (pulled?.to) {
-          const to = { [id]: pulled.to.id };
-          for (const { id: relation } of pulled.held) nesso.run("maps.move-end", { relation, ...to });
-        }
-        const linked = link(nodes, enclosed(nodes, relations).boxes, ids, event);
-        if (!linked) return;
-        const { from, over, to } = linked;
-        if (!over) return create(project, x, y, conceptsOf(from));
-        if (!to) return;
-        // Those already there are only selected.
-        const connect = (source, target) => {
-          const there = relations.find((r) => r.a.id === source && r.b.id === target && !r.type);
-          if (there) return there.id;
-          const created = crypto.randomUUID();
-          nesso.run("maps.connect", { id: created, source, target });
-          return created;
-        };
-        const targets = conceptsOf(to);
-        nesso.select(conceptsOf(from).flatMap((a) => targets.map((b) => connect(a, b))));
-      },
-      onPaste: (pasted) => paste(project, pasted),
+    const onClick = ({ id, x, y, double }) => {
+      if (id === BEND) {
+        if (double) nesso.run("maps.bend", { project, relation: only, bend: 0 });
+        return;
+      }
+      if ([SOURCE, TARGET, CONNECT].includes(id)) return;
+      if (id || !double) return nesso.select(id ? [id].flat() : [], { rename: double });
+      create(project, x, y);
     };
-    const button = ui.button({
-      icon: "group",
-      label: nesso.text({ en: "Boxes around nearby concepts", it: "Riquadri attorno ai concetti vicini" }),
-      pressed: boxed,
-      shortcut: "G",
-      onPress() {
-        boxed = !boxed;
-      },
-    });
-    return ui.scene(scene, [button]);
+    const onDrag = ({ phase, ...event }) => {
+      drag = phase === "move" ? event : undefined;
+      if (phase !== "end") return;
+      const { id, x, y, dx, dy } = event;
+      const { nodes, relations } = read(project);
+      // What is dragged can leave the project in the meantime.
+      const bent = id === BEND && relations.find(isSelected);
+      if (bent) {
+        const bend = bendAt(bent, x, y);
+        nesso.run("maps.bend", { project, relation: bent.id, bend });
+      }
+      for (const { membership, x, y } of dragged(nodes, ids, id)) {
+        nesso.run("maps.move", { membership, x: x + dx, y: y + dy });
+      }
+      const pulled = pull({ nodes, relations }, ids, event);
+      if (pulled?.to) {
+        const to = { [id]: pulled.to.id };
+        for (const { id: relation } of pulled.held) nesso.run("maps.move-end", { relation, ...to });
+      }
+      const linked = link(nodes, enclosed(nodes, relations).boxes, ids, event);
+      if (!linked) return;
+      const { from, over, to } = linked;
+      if (!over) return create(project, x, y, conceptsOf(from));
+      if (!to) return;
+      // Those already there are only selected.
+      const connect = (source, target) => {
+        const there = relations.find((r) => r.a.id === source && r.b.id === target && !r.type);
+        if (there) return there.id;
+        const created = crypto.randomUUID();
+        nesso.run("maps.connect", { id: created, source, target });
+        return created;
+      };
+      const targets = conceptsOf(to);
+      nesso.select(conceptsOf(from).flatMap((a) => targets.map((b) => connect(a, b))));
+    };
+    const toggle = () => {
+      boxed = !boxed;
+    };
+    return (
+      <Scene
+        layers={nodes.length ? layers : [hint(FIRST, 0, 0)]}
+        fit={project}
+        reveal={nodes.length ? (isThere ? placed.rect : undefined) : [-150, -10, 300, 20]}
+        onClick={onClick}
+        onDrag={onDrag}
+        onPaste={(pasted) => paste(project, pasted)}
+      >
+        <Button icon="group" pressed={boxed} shortcut="G" onPress={toggle}>
+          {nesso.text({ en: "Boxes around nearby concepts", it: "Riquadri attorno ai concetti vicini" })}
+        </Button>
+      </Scene>
+    );
   },
 };
 
-const sections = {
+export const sections = {
   // How the selected concepts look on this map.
   style(view, { project, selection }) {
     // A drag, also in the picker, draws this again at every movement, and changes nothing here.
@@ -533,31 +533,33 @@ const sections = {
     const buttons = Object.entries(STYLES).map(([name, label]) => {
       const count = concepts.filter(({ look }) => look[name]).length;
       const pressed = count === concepts.length || (count > 0 && "mixed");
-      return ui.button({
-        key: name,
-        icon: name,
-        label,
-        pressed,
-        onPress() {
-          const style = { [name]: pressed === true ? null : true };
-          for (const { membership } of concepts) nesso.run("maps.style", { membership, ...style });
-        },
-      });
+      const toggle = () => {
+        const style = { [name]: pressed === true ? null : true };
+        for (const { membership } of concepts) nesso.run("maps.style", { membership, ...style });
+      };
+      return (
+        <Button key={name} icon={name} pressed={pressed} onPress={toggle}>{label}</Button>
+      );
     });
     const colors = new Set(concepts.map(({ look }) => (isColor(look.color) ? look.color : undefined)));
-    const swatch = ui.color({
-      label: nesso.text({ en: "Color", it: "Colore" }),
-      color: tried ? tried.color : colors.size > 1 ? "mixed" : [...colors][0],
-      onChange({ phase, color }) {
-        const memberships = new Set(concepts.map(({ membership }) => membership));
-        tried = phase === "move" ? { memberships, color } : undefined;
-        if (phase !== "end") return;
-        for (const membership of memberships) {
-          nesso.run("maps.style", { membership, color: color ?? null });
-        }
-      },
-    });
-    return ui.row({ gap: 8, wrap: true, align: "center" }, [swatch, ui.row({ gap: 4 }, buttons)]);
+    const choose = ({ phase, color }) => {
+      const memberships = new Set(concepts.map(({ membership }) => membership));
+      tried = phase === "move" ? { memberships, color } : undefined;
+      if (phase !== "end") return;
+      for (const membership of memberships) {
+        nesso.run("maps.style", { membership, color: color ?? null });
+      }
+    };
+    return (
+      <Row gap={8} wrap>
+        <ColorPicker
+          label={nesso.text({ en: "Color", it: "Colore" })}
+          color={tried ? tried.color : colors.size > 1 ? "mixed" : [...colors][0]}
+          onChange={choose}
+        />
+        <Row gap={4}>{buttons}</Row>
+      </Row>
+    );
   },
 };
 
@@ -594,7 +596,7 @@ function checkColor(color) {
   }
 }
 
-const commands = {
+export const commands = {
   move: ({ membership, x, y }) => save(membership, { x, y }),
   // What isn't given stays as it is, and `null` clears it.
   style({ membership, ...look }) {
@@ -643,5 +645,3 @@ const commands = {
     ]);
   },
 };
-
-module.exports = { views, sections, commands };

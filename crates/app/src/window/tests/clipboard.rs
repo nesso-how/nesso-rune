@@ -1,6 +1,7 @@
 //! Copying or cutting concepts, and pasting them.
 
-use super::map::{ELSEWHERE, with_view};
+use super::components::with_view;
+use super::map::ELSEWHERE;
 use super::*;
 use crate::clipboard;
 use nesso_core::Value;
@@ -571,7 +572,7 @@ fn only_concepts_of_a_project_are_cut() {
 
 #[test]
 fn a_view_without_on_paste_leaves_it_to_nesso() {
-    let mut window = with_view("return ui.scene({ layers: [] });");
+    let mut window = with_view("return <Scene layers={[]} />;");
     let from = window.opened();
     window.shortcut('a');
     let text = window.cut();
@@ -584,7 +585,7 @@ fn a_view_without_on_paste_leaves_it_to_nesso() {
 
 #[test]
 fn without_on_paste_nesso_makes_the_copies() {
-    let mut window = with_view("return ui.scene({ layers: [] });");
+    let mut window = with_view("return <Scene layers={[]} />;");
     let project = window.opened();
     let [curve, spaced, working] = ["Forgetting curve", "Spaced repetition", "Working memory"]
         .map(|name| window.concept(name));
@@ -626,12 +627,12 @@ fn without_on_paste_nesso_makes_the_copies() {
 #[test]
 fn a_view_is_told_what_is_cut_and_pasted() {
     let mut window = with_view(
-        r#"const label = String(arguments[1].cut.length);
+        r#"const label = String(context.cut.length);
         const layers = [{ type: "texts", points: [0, 0], texts: [label], color: "text" }];
         const onPaste = ({ concepts, from, cut }) => {
             throw new Error([concepts.length, from, cut]);
         };
-        return ui.scene({ layers, onPaste });"#,
+        return <Scene layers={layers} onPaste={onPaste} />;"#,
     );
     let from = window.opened();
     window.shortcut('a');

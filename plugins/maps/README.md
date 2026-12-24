@@ -1,0 +1,43 @@
+# Maps
+
+Draws the map of a project. It uses only what every plugin can. It writes concepts, memberships, and relations, and its manifest asks for those permissions: a path for the app alone would be private access.
+
+The project says **which** concepts are there, Maps **where** they are and how they look. Each project has one map.
+
+| Record type | Fields | Key |
+|---|---|---|
+| `maps.node`: how a concept appears on a project's map | `membership`, `x`, `y`; optional `color`, `bold`, `italic`, `strikethrough` | `membership` |
+| `maps.curve`: how far a relation is bent by hand | `project`, `relation`, `source` and `target` (the memberships of its two concepts), `bend` | `project`, `relation` |
+
+Both types are declared in full from the start, because changing a declaration that has records needs a conversion.
+
+- **`color`** is the name of a preset or `#rrggbb`, as in the current Nesso. The core knows only that it is a text, so one that is neither, as in a file edited by hand, is drawn as no color.
+- **The section "Style on the map"** has one swatch and not a row of presets, because the panel can be 200 px wide. A concept without a saved position that gets a style gets a position too, as after a drag: they are in the same record.
+- **The halo of a selected concept** is there because its border doesn't show on a color equal to its own.
+- **A map opens showing everything.** Where it was left isn't remembered.
+- **A concept without a position** goes near one it is related to that has a position, however it joined the project. If the selected relation is one of its own, it goes near that one: it joined by being connected. Otherwise it gets the first free spot of a grid under the others. It keeps its place while the program is open. It isn't saved, because a view can't write: on a map where nothing was ever dragged, a new concept can take another's spot after a restart.
+- **A drag** of a selected concept moves all the selected ones; one of another concept moves only that. It stays in the plugin until the release, which runs `maps.move` for each, one undo step. It also saves the positions still missing on that map, in the same step, so those no longer move after a restart.
+- **Pasted concepts** look as on the map they come from, with their places, colors, text styles, and the bends of the relations between them. That map is read at the paste, not at the copy, so later changes count and nothing has to be kept. They keep their coordinates if none would be on another concept, otherwise they move together under the others. Each runs `maps.paste-concept`, which also takes a cut one out of its project, and `maps.bend` does the bends. Concepts already in the project stay as they are, and those that had no saved position get one, or the new ones would move them after a restart. A concept no longer on the first map gets its place as any other.
+- **Copies pasted on the same map** have the look of the originals and the same bends, through the same commands and `maps.connect`. They keep their arrangement and move together down and to the right, 40 points at a time as in the current Nesso, but until none is on another concept. The map moves to have the pasted ones in view.
+- **Cut concepts** are drawn faded, by a see-through rectangle of the background's color over each. With `opacity` on their own layers, lines would show through them, and a light name on a dark color would be hard to read.
+- **Speed.** On an M4 Pro a frame takes about 12.5 ms while dragging one of 200 concepts with 300 relations. With 500 and 750 it is about 30, over the 16.7 of a smooth drag, and with 1,000 and 1,500 about 60. A letter in a note takes about 3 with the map of 200 open, because the map doesn't read notes and isn't drawn again; it took 14 when it was. At about 1,850 and 2,775 a map without saved places no longer opens: its first drawing takes more than the 250 ms a plugin has, a limit that a slower computer reaches with fewer. None of this is worth more code until real maps are that large.
+
+## Relations
+
+Those between two concepts of the project are arrows, with their type on them. `curves.js` works out their lines from the places of the concepts at every drawing, so nothing about them is stored except a bend.
+
+- **Several on one side** of a concept are spread along it, in the order of the concepts they go to.
+- **Shared arrows.** Relations of the same type that leave or reach a concept on the same side share one labeled segment that branches, if the other concepts are far enough for it. There is no switch. Relations without a type share a segment without a label, and one bent by hand stays on its own. A click on a branch selects its relation; one on the segment, or on its label, selects them all, and only then is the segment drawn as selected.
+- **Connecting.** The selected concept has a dot on its top right corner. Dragging it to another concept runs `maps.connect` and selects the relation, which has no type; if that relation is already there, it is only selected. On the empty part of a box it connects the concept to each of those in it, unless it is one of them. On an empty spot `maps.create-concept` and `maps.connect` create a connected concept there, and the cursor goes in its name. On the same concept nothing happens. Whatever it connects is one undo step.
+- **Boxes.** Concepts at most 28 points apart, related to the same one by the same type in the same direction, get a box around them, with one arrow for all; relations without a type count as of the same one. `boxes.js` works them out at every drawing, before the lines, so nothing is saved, and a drag opens and closes them as it goes. Each concept only has to be near another of the group.
+  - **When there is none.** If it would touch another concept, there is no box, not even a smaller one. Of two boxes that would touch, or that would share a relation, the one with more concepts stays. A bent relation stays out.
+  - **Several arrows** go to one box if they are for the same concepts. A box counts as one concept in a shared arrow, so a branch can end there.
+  - **The box** is see-through, with a dashed border, and behind everything. A click on its empty part selects its concepts, and dragging that moves them, or all those selected if they are among them.
+  - **Its dot** is there when exactly its concepts are selected, and connects each of them, as that of a concept does. Relations already there are selected with the new ones. On one of its concepts or on another box nothing happens. While it is dragged, one line stands for all, as the arrow of a box does.
+  - **Its arrow** is selected with any of its relations, and a click selects them all. It can't be bent, and it has a dot only at the concept, which moves them all. A branch that ends at a box has none: its other end is that of the shared arrow.
+  - **The button** next to "Show everything", also with G, hides them all until pressed again or until the app closes.
+- **Moving an end.** The selected relation has a dot at each end; in a shared arrow, only at that of the branch. The shared end has a dot when exactly the relations of that arrow are selected, and moves for them all. Dragging a dot to another concept runs `maps.move-end` for each, one undo step, and the relations keep their type. Nothing happens on an empty spot, on a concept at the other end of any of them, or if one of those relations already exists: all move or none does.
+- **While a dot that connects or moves an end is dragged,** the line goes to the pointer, or to the concept or the box it can go to, which is outlined. Relations moved together still share a segment where there is room, but join another arrow only on release.
+- **Bending.** The selected relation has a dot in the middle, unless it is in a shared arrow or too short to have it apart from those at the ends. Dragging it runs `maps.bend` on release, one undo step; a double click straightens the relation, which deletes its curve.
+- **`bend`** is how far the middle is from where it would be without it, as a part of the distance between the two ends. It is measured from the curve's own `source` to its `target`, not along the relation, so inverting a relation keeps the shape and flips only the arrowhead, without writing to the curve; the current Nesso straightens it instead. If the relation moves to another concept, the curve no longer matches and is ignored. For this `source` and `target` aren't part of the key. Bending it again updates that same curve.
+- **Leaving the project.** A curve points to memberships, so removing a concept from the project also removes its curves, and undo brings them back, without any code for it.

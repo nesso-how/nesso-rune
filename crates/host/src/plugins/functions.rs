@@ -89,6 +89,7 @@ pub fn register(
         "now" => Ok(clock().to_string()),
         _ => from_now(at, clock(), &formats),
     };
+    let ui = host.get_module("@rune/ui").expect("scripts can draw");
     let ctx = host.ctx();
     let function = ctx.new_local_fn("call", move |ctx, args| {
         let running = args.get(3).as_bool() == Some(true);
@@ -113,7 +114,23 @@ pub fn register(
     ctx.obj_set_str(module, "call", function);
     let language = ctx.new_str(language);
     ctx.obj_set_str(module, "language", language);
+    ctx.obj_set_str(module, "ui", ui);
+
+    // Plugins do without the elements of Rune, which change with it. TSX tags such as `<row>` are
+    // looked up here too.
+    let refused = ctx.new_local_fn("refused", |ctx, _| {
+        Err(ctx.type_error(
+            "Plugins can't use the elements of Rune; use the components of nesso, such as Column",
+        ))
+    });
+    let mut names = Vec::new();
+    ctx.obj_for_each(ui, |name, _| names.push(name.to_owned()));
+    let none = ctx.new_object(names.len());
+    for name in names {
+        ctx.obj_set_str(none, &name, refused);
+    }
     host.register_module("nesso", module);
+    host.register_module("@rune/ui", none);
     Ok(())
 }
 

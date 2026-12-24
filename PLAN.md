@@ -32,10 +32,7 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 | Search by name, over concepts and projects | nothing, but real data is unusable without it |
 | Import from the current Nesso | nothing, but it lets us try with real data |
 
-**Order**, for what is left:
-
-1. Moving Maps to the components of `nesso` and to TSX (see "Writing a view"), so that both plugins use the same API.
-2. Trying by hand what is listed below, then an installed app and the trial. It doesn't wait for 1, which changes nothing a person sees.
+**What is left** is trying by hand what is listed below, then an installed app and the trial.
 
 **To try by hand.** What needs gestures or a real window is merged after its tests and listed here. Remove each once tried.
 
@@ -128,7 +125,7 @@ Agents and sync will write operations in the same shape as `apply`.
 
 - There is no `watch`.
 - View state, such as the current card of a review, stays in the plugin. For an animation the plugin uses a timer, which also causes a redraw.
-- The rows of a `ui.virtualList` can't read the document yet. The first plugin with a long list adds it, with the `around_read` of `rune-psychoscript`.
+- There is no list that draws only the rows on screen. The first plugin with a long list adds it, with the `virtualList` of `rune-psychoscript`, and its `around_read` so that the rows can read the document.
 - Files, images, notifications, and network are capabilities to declare, added when a plugin really uses them.
 - No API for device state, such as zoom, until a plugin needs to keep it. To revisit if it annoys, during the trial, that a map always opens showing everything.
 
@@ -155,7 +152,7 @@ Still to add to the one in `docs/plugins.md`; until they work, declaring them is
 
 **Relations on the map**
 
-How they work is in `ARCHITECTURE.md`; still to build:
+How they work is in [the README of Maps](plugins/maps/README.md); still to build:
 
 - Dragging stays under 16.7 ms a frame in a release build with 200 concepts and their relations.
 
@@ -169,11 +166,7 @@ How they work is in `ARCHITECTURE.md`; still to build:
 
 The first components are there (see "Components" in [docs/plugins.md](docs/plugins.md)). What remains:
 
-- **The components are ours,** also for layout and text, and never those of `@rune/ui`: Rune is at 0.0.1, and a change there would break plugins with our API unchanged. Maps still uses those of Rune. Once it is moved, Nesso refuses them to every plugin, with an error that says to use the components of `nesso`: both `require("@rune/ui")` and Rune's own tags in TSX, such as `<row>`. So no check of the repo is needed, and it holds for the plugins of others too.
-- **For Maps** there are three more: `Button` also takes `icon` and `pressed`, and with an icon its text is the tooltip; `ColorPicker`, with `label`, `color`, and `onChange`; and `Scene`, with what `ui.scene` takes and its buttons inside.
-- **`Scene` is always the whole view:** inside another component it is an error. The field that writes a name over a concept expects it, and allowing more later breaks nothing.
 - We offer those that Maps and Review use, and add one when a plugin needs it, because each has to be kept for a long time. Before others start writing plugins there are at least a text field, a checkbox, and a menu: a plugin can draw other controls by itself, but not a text field, which has to keep its cursor and text.
-- By then a wrong kind of value is always an error, as it is in the components: in the elements Maps uses, an `onChange` that isn't a function counts as missing.
 - **Types** for an editor or `tsc` come with the single definition of the API (see "Agents"), so that nobody keeps a second copy by hand. TSX is the form of the examples and of new plugins because of them: they tell an agent what each function and component takes, and find mistakes before the code runs.
 
 **Languages**
@@ -397,7 +390,7 @@ Prefer configuration of existing tools over scripts of our own.
 - **Search inside notes.**
 - **A row of formatting buttons above the note**, and **pasting from the web with its formatting**. At first the note editor has only Markdown and shortcuts, and pastes plain text.
 - **Images, tables, formulas, and code blocks in notes.** They show as they are written, as in the current Nesso.
-- **Heavy views:** a view is always drawn in full, as at every frame of a drag (times in `ARCHITECTURE.md`). If a real one is slow, use Rune's `view.Memo`, similar to React's `useMemo`. To check during the trial, on real maps and on a slower computer.
+- **Heavy views:** a view is always drawn in full, as at every frame of a drag (times in [the README of Maps](plugins/maps/README.md)). If a real one is slow, use Rune's `view.Memo`, similar to React's `useMemo`. To check during the trial, on real maps and on a slower computer.
 - **Replacing the current Nesso:** how its users move to this one, such as whether its own update installs this app, is decided at the end of milestone 6, when this app can take its place. The backend comes after. The import and its dialog are deleted a few months after that; whoever comes later can import with an earlier version and then update.
 - **Reading plugin:** highlighting creates an excerpt, which becomes a concept when you rewrite it in your own words. Agreed direction, to pick up when the plugin is designed. Sources and excerpts open inside the project and don't appear in the Explorer.
 - **Fixed content in the right panel**, such as a timer or a chat: only if a real plugin needs it.

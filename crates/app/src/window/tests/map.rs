@@ -1,3 +1,4 @@
+use super::components::with_view;
 use super::*;
 use nesso_core::Value;
 use nesso_host::Sources;
@@ -604,30 +605,6 @@ fn a_concept_joins_near_the_one_it_is_connected_to_and_in_view() {
     assert!(load.0 < stress.0 && stress.0 < 540.0, "{stress:?}");
 }
 
-/// A plugin in the place of the map, with this code in its view.
-pub fn with_view(code: &str) -> Window {
-    let mut window = Window::scene("concept");
-    let package = json!({ "nesso": {
-        "api": "0.1",
-        "id": "test",
-        "commands": { "fail": { "label": "Fail" } },
-        "views": { "view": { "label": "Test" } },
-    } });
-    let code = format!(
-        r#"const [ui, nesso] = [require("@rune/ui"), require("nesso")];
-        const fail = () => {{ throw new Error("no") }};
-        module.exports = {{ commands: {{ fail }}, views: {{ view() {{ {code} }} }} }};"#
-    );
-    let files = Sources::new()
-        .with("package.json", package.to_string())
-        .with("init.js", code);
-    window.update(move |nesso| {
-        nesso.camera = Rc::default();
-        enable(nesso, files);
-    });
-    window
-}
-
 /// In the place of those that were.
 pub fn enable(nesso: &mut Nesso, files: Sources) {
     let mut plugins = plugins::none(nesso.camera.clone(), nesso.handlers.clone());
@@ -641,8 +618,7 @@ pub fn enable(nesso: &mut Nesso, files: Sources) {
 #[test]
 fn a_view_that_fails_leaves_the_rest_working() {
     let shown = |window: &Window| window.shows("Try again", BUTTONS);
-    let scene =
-        |layer: &str| with_view(&format!("return ui.scene({{ layers: [{{ {layer} }}] }});"));
+    let scene = |layer: &str| with_view(&format!("return <Scene layers={{[{{ {layer} }}]}} />;"));
     for wrong in [
         r#"type: "rects", points: [0, 0, NaN, 1]"#,
         r#"type: "rects", points: [0, 0, null, 1]"#,
@@ -663,6 +639,10 @@ fn a_view_that_fails_leaves_the_rest_working() {
         r#"type: "rects", points: [], ids: [[]]"#,
         r#"type: "rects", points: [], ids: ["a", ["b", 1]]"#,
         r#"type: "rects", points: [], ids: "a""#,
+        r#"type: "rects", points: [], drag: "no""#,
+        r#"type: "rects", points: [], radius: "8""#,
+        r#"type: "rects", points: [], border: { color: "sand", width: true }"#,
+        r#"type: "texts", points: [], texts: [], color: "text", bold: 1"#,
         // More than Rune passes, which cuts the rest.
         r#"type: "texts", points: [], color: "text", texts: Array(70_000).fill("a")"#,
     ] {
@@ -680,7 +660,7 @@ fn a_view_that_fails_leaves_the_rest_working() {
     assert!(!shown(&scene(
         r#"type: "rects", points: Array(70_000).fill(1)"#
     )));
-    let mut window = with_view(r#"return ui.scene({ layers: [{ type: "circles" }] });"#);
+    let mut window = with_view(r#"return <Scene layers={[{ type: "circles" }]} />;"#);
     assert!(shown(&window));
     window.click("Try again");
     assert!(shown(&window));
@@ -692,11 +672,11 @@ fn a_view_that_fails_leaves_the_rest_working() {
 fn a_stored_color_that_is_not_valid_is_drawn_as_none() {
     let mut window = Window::scene("map");
     window.update(|nesso| {
-        let maps = include_str!("../../../../../plugins/maps/init.js");
+        let maps = include_str!("../../../../../plugins/maps/init.tsx");
         // Only Maps can write its records, and its command refuses such a color.
         let code = r#"commands.move = () =>
             nesso.apply(nesso.list("maps.node").map(({ id }) => ({ update: id, fields: { color: "gold" } })));"#;
-        let files = plugins::maps().with("init.js", format!("{maps}{code}"));
+        let files = plugins::maps().with("init.tsx", format!("{maps}{code}"));
         enable(nesso, files);
     });
     let membership = &window.records("membership", None)[0];
@@ -713,14 +693,14 @@ fn a_stored_color_that_is_not_valid_is_drawn_as_none() {
 #[test]
 fn an_event_gets_the_id_as_the_view_gave_it() {
     for id in [r#""a""#, r#"["a"]"#, r#"["a","b"]"#, r#""[\"a\"]""#] {
-        for event in ["onClick({ id })", "onDrag({ id })"] {
+        for event in ["onClick", "onDrag"] {
             let mut window = with_view(&format!(
                 r#"const layer = {{ type: "rects", points: [0, 0, 900, 900], ids: [{id}] }};
-                return ui.scene({{ layers: [layer], {event} {{
+                return <Scene layers={{[layer]}} {event}={{({{ id }}) => {{
                     if (JSON.stringify(id) === JSON.stringify({id})) nesso.run("test.fail");
-                }} }});"#
+                }}}} />;"#
             ));
-            if event.starts_with("onClick") {
+            if event == "onClick" {
                 window.click_at(EMPTY);
             } else {
                 window.pull(EMPTY, (EMPTY.0 + 50.0, EMPTY.1));
@@ -733,7 +713,7 @@ fn an_event_gets_the_id_as_the_view_gave_it() {
 #[test]
 fn an_event_stops_at_what_is_refused() {
     let mut window = with_view(
-        r#"return ui.scene({ layers: [], onClick() { nesso.run("test.fail"); nesso.select([]); } });"#,
+        r#"return <Scene layers={[]} onClick={() => { nesso.run("test.fail"); nesso.select([]); }} />;"#,
     );
     window.click_at(EMPTY);
     assert!(window.ui.state.refused.is_some());
@@ -743,10 +723,10 @@ fn an_event_stops_at_what_is_refused() {
 #[test]
 fn a_drag_whose_events_fail_is_given_up_at_the_first() {
     let mut window = with_view(
-        r#"return ui.scene({
-            layers: [{ type: "rects", points: [0, 0, 900, 900], ids: ["a"] }],
-            onDrag() { throw new Error("no"); },
-        });"#,
+        r#"return <Scene
+            layers={[{ type: "rects", points: [0, 0, 900, 900], ids: ["a"] }]}
+            onDrag={() => { throw new Error("no"); }}
+        />;"#,
     );
     let (x, y) = window.hold_at(EMPTY, (20.0, 0.0));
     let refused = window.ui.state.refused.take();
@@ -766,11 +746,11 @@ fn a_drag_whose_events_fail_is_given_up_at_the_first() {
 fn a_failed_event_gives_up_the_drag_in_progress() {
     let mut window = Window::scene("explorer");
     window.update(|nesso| {
-        let maps = include_str!("../../../../../plugins/maps/init.js");
-        let drag = "onDrag({ phase, ...event }) {";
+        let maps = include_str!("../../../../../plugins/maps/init.tsx");
+        let drag = "const onDrag = ({ phase, ...event }) => {";
         assert!(maps.contains(drag));
         let fails = format!("{drag} if (event.dx > 50) throw new Error(\"no\");");
-        let files = plugins::maps().with("init.js", maps.replace(drag, &fails));
+        let files = plugins::maps().with("init.tsx", maps.replace(drag, &fails));
         enable(nesso, files);
         // Otherwise the map stays as the plugin before this one drew it.
         let concept = nesso.details.concepts[0].id.to_string();

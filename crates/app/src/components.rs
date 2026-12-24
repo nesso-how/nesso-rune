@@ -1,21 +1,28 @@
 //! What the views of plugins are made of. The host's `entry.js` puts these in `nesso` and says what
 //! each can be given; here a wrong value is an error that says what is accepted.
 
+pub mod scene;
+
+use crate::colors;
 use crate::plugins::{ESCAPE, Handled, Handlers, SPACE, handles};
 use crate::window::Nesso;
 use nesso_ui::components::button::{Button, ButtonVariant, detailed};
+use nesso_ui::components::color_picker::{ColorState, MIXED, color_button};
+use nesso_ui::components::icon_button::toggle_button;
 use nesso_ui::components::list_row::ListRow;
 use nesso_ui::components::note_view::note_view;
 use nesso_ui::components::progress::progress;
+use nesso_ui::components::scene::Camera;
 use nesso_ui::components::section::section;
-use nesso_ui::{t, theme};
+use nesso_ui::{PRESETS, chosen_color, icons, t, theme};
 use rune::{Color, El, GridTrack, Shadow, TextStyle, Tx, col, el, row, text};
 use rune_psychoscript::{HostNode, NodeArgs, Press, Prop};
 use std::{mem, rc::Rc};
 
-pub fn all(handlers: &Handlers) -> [HostNode; 9] {
-    let handlers = handlers.clone();
+/// All their scenes share one camera, because only one is shown at a time.
+pub fn all(camera: Rc<Camera>, handlers: Handlers) -> [HostNode; 11] {
     [
+        scene::node(camera, handlers.clone()),
         HostNode::new("Column", |args| {
             let align = one_of(args, "align", &[START, CENTER, END, STRETCH])?;
             let widest = match args.get("maxWidth") {
@@ -71,29 +78,87 @@ pub fn all(handlers: &Handlers) -> [HostNode; 9] {
                 .max_w_full())
         }),
         HostNode::new("Button", move |args| {
-            let variants = [
-                ("secondary", ButtonVariant::Outline),
-                ("primary", ButtonVariant::Submit),
-                ("ghost", ButtonVariant::Ghost),
-            ];
-            let variant = one_of(args, "variant", &variants)?;
             let press = function(args, "onPress")?;
-            let (label, detail) = (words(args)?, written(args, "detail")?);
+            let on_press = calls(press.clone());
+            let (theme, label) = (theme(args.dark()), words(args)?);
             let disabled = flag(args, "disabled")?;
             let shortcut = shortcut(args)?;
-            let button = Button::new(&label).variant(variant).disabled(disabled);
-            let button = button.on_press(calls(press.clone()));
             let key = shortcut.map(|key| match key {
                 SPACE => t!("key.space").to_owned(),
                 ESCAPE => "Esc".to_owned(),
                 key => key.to_string(),
             });
-            let theme = theme(args.dark());
-            let button = detailed(theme, button, &label, key.as_deref(), detail.as_deref());
+            let button = if args.get("icon").is_some() {
+                let extra = args.get("variant").or(args.get("detail"));
+                if label.is_empty() || extra.is_some() {
+                    let problem = "with an icon it has a text, which says what it does, and no \
+                                   variant or detail";
+                    return Err(problem.into());
+                }
+                let icons = [
+                    ("bold", &icons::BOLD),
+                    ("italic", &icons::ITALIC),
+                    ("strikethrough", &icons::STRIKETHROUGH),
+                    ("group", &icons::GROUP),
+                ];
+                let icon = one_of(args, "icon", &icons)?;
+                let (label, pressed) = match args.get("pressed") {
+                    Some(Prop::Bool(pressed)) => (label, Some(*pressed)),
+                    Some(Prop::String(mixed)) if mixed == MIXED => {
+                        (t!("plugin.only-some", label = label), None)
+                    }
+                    _ => return Err("its pressed is true, false, or \"mixed\"".into()),
+                };
+                let button = toggle_button(icon, label, pressed).disabled(disabled);
+                let button = match key {
+                    Some(key) => button.shortcut(key),
+                    None => button,
+                };
+                button.on_press(on_press).build(theme)
+            } else {
+                if args.get("pressed").is_some() {
+                    return Err("only with an icon it has pressed".into());
+                }
+                let variants = [
+                    ("secondary", ButtonVariant::Outline),
+                    ("primary", ButtonVariant::Submit),
+                    ("ghost", ButtonVariant::Ghost),
+                ];
+                let variant = one_of(args, "variant", &variants)?;
+                let detail = written(args, "detail")?;
+                let button = Button::new(&label).variant(variant).disabled(disabled);
+                let button = button.on_press(on_press);
+                detailed(theme, button, &label, key.as_deref(), detail.as_deref())
+            };
             Ok(match shortcut.filter(|_| !disabled) {
                 Some(key) => handles(&handlers, Handled::Key(key), &press, button),
                 None => button,
             })
+        }),
+        HostNode::new("ColorPicker", |args| {
+            let label = written(args, "label")?.ok_or("its label is the text that says of what")?;
+            let on_change = function(args, "onChange")?;
+            let color = match args.get("color") {
+                None => None,
+                Some(Prop::String(color))
+                    if color == MIXED || chosen_color(color, args.dark()).is_some() =>
+                {
+                    Some(color.clone())
+                }
+                Some(_) => {
+                    let presets = PRESETS.join(", ");
+                    return Err(format!(
+                        "its color is {presets}, \"#rrggbb\", \"mixed\", or nothing"
+                    ));
+                }
+            };
+            let theme = theme(args.dark());
+            let (name, shown) = (label.clone(), color.clone());
+            let open = move |nesso: &mut Nesso, button| {
+                let state = ColorState::new(&name, button, shown.as_deref(), theme);
+                colors::open(nesso, state, on_change.clone());
+            };
+            Ok(color_button(theme, &label, color.as_deref(), open))
         }),
         HostNode::new("Item", |args| {
             let theme = theme(args.dark());
