@@ -1,10 +1,10 @@
 //! The window in states worth a look, on made-up documents in temporary folders.
 
-use crate::details;
 use crate::import::Phase as ImportPhase;
 use crate::messages::Question;
 use crate::search;
 use crate::window::{Nesso, Phase, Start, load};
+use crate::{clipboard, details};
 use nesso_core::{Fields, Value};
 use nesso_host::{Error, ErrorCode, import::read, ordered, storage::Storage};
 use rune::{PointerPress, TextEdit};
@@ -72,6 +72,7 @@ pub const SCENES: &[(&str, Scene)] = &[
         n.details.pane.set_width(200.0);
     }),
     ("map-both", |n| several(n, true, true)),
+    ("map-pasted", pasted),
     ("map-colors", |n| colors(n, &[])),
     // One of each kind, and the color of the border itself.
     ("map-colors-selected", |n| {
@@ -278,6 +279,19 @@ fn map(nesso: &mut Nesso) {
         json!({ "project": project, "relation": bent, "bend": -0.25 }),
     );
     details::go(nesso, Some(project), Some(bent));
+}
+
+/// The concepts of that map pasted in a project that has one already.
+fn pasted(nesso: &mut Nesso) {
+    map(nesso);
+    let concepts = nesso.details.concepts.iter();
+    let concepts = concepts.map(|it| it.id.to_string()).collect();
+    let exam = create(nesso, "project", json!({ "name": "Exam" }));
+    let at = json!({ "project": exam, "x": 0, "y": 0 });
+    let stress = create_with(nesso, "maps.create-concept", "concept", at);
+    nesso.run("concept.update", json!({ "id": stress, "name": "Stress" }));
+    details::go(nesso, Some(exam), None);
+    clipboard::add(nesso, concepts);
 }
 
 /// A map with a box around three concepts. It has two arrows, one of which branches to another

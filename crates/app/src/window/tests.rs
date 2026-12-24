@@ -10,6 +10,7 @@ use std::{
 };
 
 mod boxes;
+mod clipboard;
 mod colors;
 mod connections;
 mod graph;
@@ -197,13 +198,20 @@ const BUTTONS: &[&str] = &["button", "tree-item", "check-box"];
 
 /// The middle of the first with this name and one of these roles.
 fn find(node: &rune::rune_json::Value, name: &str, roles: &[&str]) -> Option<(f32, f32)> {
+    let [x, y, width, height] = bounds(node, name, roles)?;
+    Some((x + width / 2.0, y + height / 2.0))
+}
+
+/// Its left, its top, its width, and its height.
+fn bounds(node: &rune::rune_json::Value, name: &str, roles: &[&str]) -> Option<[f32; 4]> {
     let role = node["role"].as_str().unwrap_or_default();
     if node["name"] == name && roles.contains(&role) {
-        let side = |i: usize| node["bounds"][i].as_f64().unwrap() as f32;
-        return Some((side(0) + side(2) / 2.0, side(1) + side(3) / 2.0));
+        return Some([0, 1, 2, 3].map(|i| node["bounds"][i].as_f64().unwrap() as f32));
     }
     let children = node.as_array().or_else(|| node["children"].as_array());
-    children?.iter().find_map(|child| find(child, name, roles))
+    children?
+        .iter()
+        .find_map(|child| bounds(child, name, roles))
 }
 
 struct Folder(PathBuf);

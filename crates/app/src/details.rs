@@ -1,6 +1,7 @@
 //! What is selected, and the panel on the right with its details.
 
 use crate::{
+    clipboard,
     connections::{self, Connections},
     explorer::{self, name},
     import::count,
@@ -274,13 +275,13 @@ pub fn select_all(nesso: &mut Nesso) {
     select_with_relations(nesso, concepts.collect());
 }
 
-/// Runs these commands as one undo step with the name of the last.
-pub fn run_each(nesso: &mut Nesso, commands: Vec<(&str, Json)>) {
+/// Runs these commands as one undo step with the name of the last. False if they were refused.
+pub fn run_each(nesso: &mut Nesso, commands: Vec<(&str, Json)>) -> bool {
     let Some((name, _)) = commands.last() else {
-        return;
+        return true;
     };
     let name = (*name).to_owned();
-    nesso.change(|storage, person| {
+    let done = nesso.change(|storage, person| {
         storage.transaction(&name, person, |transaction| {
             for (command, params) in commands {
                 transaction.run(command, params)?;
@@ -288,6 +289,7 @@ pub fn run_each(nesso: &mut Nesso, commands: Vec<(&str, Json)>) {
             Ok(Json::Null)
         })
     });
+    done.is_some()
 }
 
 /// Deletes the selected relations, and runs this command on the selected concepts.
@@ -515,22 +517,29 @@ fn menu(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
             act(nesso);
         })
     };
-    let leave = |nesso: &mut Nesso| remove(nesso, false);
     let mut menu = context_menu("details-menu", nesso.details.menu, MENU);
     let details = &nesso.details;
     let last = match details.subject() {
         Some(record) => format!("Delete {}", record.type_name),
         None => format!("Delete {}", details.count()),
     };
-    if nesso.explorer.open.is_some() && details.selected_relations().next().is_none() {
-        if details.concept().is_some() {
-            let connect = item(&icons::ARROW_RIGHT, "Connect to…", search::connect_to);
-            menu = menu.item(connect.shortcut(shortcut('L')));
-        }
-        let leave = item(&icons::FOLDER_MINUS, "Remove from project", leave);
-        menu = menu.item(leave).separator();
+    let in_project = nesso.explorer.open.is_some();
+    if in_project && details.concept().is_some() {
+        let connect = item(&icons::ARROW_RIGHT, "Connect to…", search::connect_to);
+        menu = menu.item(connect.shortcut(shortcut('L')));
     }
-    menu.item(item(&icons::TRASH, &last, ask_to_delete))
+    let copy = MenuItem::new("Copy").icon(&icons::COPY);
+    let copy = copy.on_select_tx(|nesso: &mut Nesso, tx| {
+        nesso.details.menu = None;
+        clipboard::copy(nesso, tx);
+    });
+    menu = menu.item(copy.shortcut(shortcut('C')));
+    if in_project && details.selected_relations().next().is_none() {
+        let leave = |nesso: &mut Nesso| remove(nesso, false);
+        menu = menu.item(item(&icons::FOLDER_MINUS, "Remove from project", leave));
+    }
+    menu.separator()
+        .item(item(&icons::TRASH, &last, ask_to_delete))
         .on_close(|nesso: &mut Nesso| nesso.details.menu = None)
         .build_overlay(theme, overlays);
     menu_button(theme, |nesso: &mut Nesso, at| nesso.details.menu = Some(at)).key(MENU)

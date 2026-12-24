@@ -2,6 +2,7 @@
 
 use crate::{
     center,
+    clipboard::{self, Clipboard},
     colors::{self, Picker},
     details::{self, Details},
     explorer::{self, Explorer},
@@ -47,6 +48,7 @@ pub struct Nesso {
     pub picker: Picker,
     pub search: Search,
     pub import: Importing,
+    pub clipboard: Clipboard,
     pub problems: Problems,
     /// Those of the open document. Shared, because a command of theirs changes the rest of this.
     pub plugins: Rc<Plugins>,
@@ -140,6 +142,7 @@ impl Nesso {
             picker: Picker::default(),
             search: Search::default(),
             import: Importing::default(),
+            clipboard: Clipboard::default(),
             problems: Problems::default(),
             plugins: Rc::new(plugins::none(camera.clone(), shortcuts.clone())),
             shortcuts,
@@ -167,6 +170,18 @@ impl Nesso {
             Phase::Open(storage) => Some(storage.document()),
             _ => None,
         }
+    }
+
+    /// One keeps the keys for itself.
+    pub fn has_dialog(&self) -> bool {
+        self.question.is_some()
+            || self.picker.is_open()
+            || self.search.list.is_open()
+            || self.import.phase.is_open()
+    }
+
+    pub fn has_menu(&self) -> bool {
+        self.details.menu.is_some() || self.explorer.menu.is_some()
     }
 
     /// `window` is what it remembers.
@@ -372,12 +387,7 @@ pub fn poll(nesso: &mut Nesso, now: f64, tx: &mut Tx) -> bool {
 }
 
 pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, tx: &mut Tx) -> bool {
-    // A dialog keeps the keys for itself.
-    let dialog = nesso.question.is_some()
-        || nesso.picker.is_open()
-        || nesso.search.list.is_open()
-        || nesso.import.phase.is_open();
-    if dialog || !matches!(nesso.phase, Phase::Open(_)) {
+    if nesso.has_dialog() || !matches!(nesso.phase, Phase::Open(_)) {
         return false;
     }
     if key.is_command('k') {
@@ -401,8 +411,14 @@ pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, tx: &mut Tx) -> bool {
         nesso.run(command, json!({}));
         return true;
     }
+    let menu = nesso.has_menu();
+    if key.is_command('c') && !menu {
+        return clipboard::copy(nesso, tx);
+    }
+    if key.is_command('v') && !menu {
+        return clipboard::paste(nesso, tx);
+    }
     // A menu leaves the letters that none of its items starts with.
-    let menu = nesso.details.menu.is_some() || nesso.explorer.menu.is_some();
     if let Key::Text(letter) = &key.key
         && !menu
     {
