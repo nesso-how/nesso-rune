@@ -1,13 +1,16 @@
-//! A scene with boxes that can be moved, and an arrow that can only be clicked. Several can be
+//! A scene with boxes that can be moved, an arrow that can only be clicked, and arcs. Several can be
 //! selected, with Shift.
 
 use super::Gallery;
-use nesso_ui::Theme;
 use nesso_ui::components::scene::{
     Action, Camera, DragPhase, Layer, SceneEvent, Targets, scene, with_controls,
 };
+use nesso_ui::{Theme, outline_color};
 use rune::El;
-use std::rc::Rc;
+use std::{
+    f32::consts::{FRAC_PI_2, TAU},
+    rc::Rc,
+};
 
 pub struct Plane {
     camera: Rc<Camera>,
@@ -108,6 +111,18 @@ pub fn view(g: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
         Layer::Triangles {
             triangles: vec![[290.0, 90.0, 286.0, 82.0, 294.0, 82.0]],
             color,
+        },
+        Layer::Arcs {
+            arcs: vec![[400.0, 22.0, 18.0, 0.0, TAU]],
+            width: 1.0,
+            dash: Some([3.0, 2.0]),
+            color,
+        },
+        Layer::Arcs {
+            arcs: vec![[400.0, 22.0, 24.0, -FRAC_PI_2, FRAC_PI_2]],
+            width: 6.0,
+            dash: None,
+            color: outline_color(0),
         },
     ];
     let on_event = |g: &mut Gallery, event, _: &mut _| g.plane.on_event(event);

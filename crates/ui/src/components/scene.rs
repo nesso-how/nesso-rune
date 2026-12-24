@@ -1,12 +1,12 @@
-//! Rectangles, curves, and texts on a plane without edges, which the person moves and zooms. The
-//! wheel and two fingers zoom around the pointer; dragging the empty space moves the plane, or draws
-//! a rectangle with Shift.
+//! Rectangles, curves, arcs, and texts on a plane without edges, which the person moves and zooms.
+//! The wheel and two fingers zoom around the pointer; dragging the empty space moves the plane, or
+//! draws a rectangle with Shift.
 
 use super::icon_button::icon_button;
 use crate::{Theme, icons};
 use rune::{
-    Align, Color, Drag, El, LineCap, Live, LiveText, Path, Phase, Pixels, Shape, TextStyle, Tx,
-    canvas, el, row, text,
+    Align, Color, Drag, El, LineCap, Live, LiveText, Path, Phase, Pixels, Shape, StrokeStyle,
+    TextStyle, Tx, canvas, el, row, text,
 };
 use rune_kit::headless::{
     node_graph::distance_to_path,
@@ -34,6 +34,15 @@ pub enum Layer {
         curves: Vec<[f32; 8]>,
         targets: Targets,
         width: f32,
+        color: Color,
+    },
+    /// `[x, y]` of the center, the radius, and the angles of the start and of the end, clockwise
+    /// from the right.
+    Arcs {
+        arcs: Vec<[f32; 5]>,
+        width: f32,
+        /// The lengths of a dash and of the space after it.
+        dash: Option<[f32; 2]>,
         color: Color,
     },
     /// `[x, y]` of each corner.
@@ -412,6 +421,33 @@ pub fn scene<S: 'static>(
                     together(curves.as_flattened(), drawn).map(|shape| ([color; 2], shape)),
                 );
                 lines.extend(curves.into_iter().zip(targets.each(at)));
+            }
+            Layer::Arcs {
+                arcs,
+                width,
+                dash,
+                color,
+            } => {
+                let corners = arcs.iter().flat_map(|[x, y, radius, ..]| {
+                    let away = radius + width / 2.0;
+                    [x - away, y - away, x + away, y + away]
+                });
+                let style = StrokeStyle::new().with_cap(LineCap::Butt);
+                let dashed = dash.map(|dash| style.with_dash_array(dash));
+                let drawn = |shape: Shape, [left, top]: [f32; 2]| {
+                    arcs.iter()
+                        .fold(shape, |shape, [x, y, radius, start, end]| {
+                            let arc = Path::arc([x - left, y - top], *radius, *start, *end);
+                            match &dashed {
+                                Some(style) => shape.stroke_path_styled(&arc, width, style, color),
+                                // Much faster than with a style, even a plain one. Round, or its
+                                // straight pieces would show.
+                                None => shape.stroke_path(&arc, width, LineCap::Round, color),
+                            }
+                        })
+                };
+                let shape = together(&corners.collect::<Vec<_>>(), drawn);
+                plane.extend(shape.map(|shape| ([color; 2], shape)));
             }
             Layer::Triangles { triangles, color } => {
                 let drawn = |shape: Shape, [left, top]: [f32; 2]| {
