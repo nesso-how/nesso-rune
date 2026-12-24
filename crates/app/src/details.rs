@@ -108,7 +108,7 @@ impl Details {
         };
         self.subjects = subjects;
         self.connections
-            .show(document, &self.subjects, &self.concepts, !same);
+            .show(document, &self.subjects, &here, !same);
         let subject = self.subject().cloned();
         for (field, edit) in [("name", &mut self.name), ("note", &mut self.note.edit)] {
             let text = subject.as_ref().and_then(|record| record.text(field));
@@ -139,7 +139,7 @@ impl Details {
         subjects.filter(move |record| *record.type_name == *type_name)
     }
 
-    fn selected_concepts(&self) -> impl Iterator<Item = &Arc<Record>> {
+    pub fn selected_concepts(&self) -> impl Iterator<Item = &Arc<Record>> {
         self.of_type("concept")
     }
 
@@ -162,7 +162,7 @@ fn is_concept(record: &Record) -> bool {
 }
 
 /// The concepts of a relation.
-fn ends(record: &Record) -> impl Iterator<Item = &Id> {
+pub fn ends(record: &Record) -> impl Iterator<Item = &Id> {
     let ends = ["source", "target"].into_iter();
     ends.filter_map(|end| record.reference(end))
 }
