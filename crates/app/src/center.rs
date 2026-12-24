@@ -68,7 +68,13 @@ pub fn tabs(nesso: &Nesso, theme: &'static Theme) -> Option<El> {
         .map(|view| (view.id.clone(), view.label.clone()))
         .unzip();
     let at = ids.iter().position(|id| id == shown)?;
-    let choose = move |nesso: &mut Nesso, i: usize, _: &mut Tx| nesso.view = Some(ids[i].clone());
+    let choose = move |nesso: &mut Nesso, i: usize, tx: &mut Tx| {
+        nesso.view = Some(ids[i].clone());
+        if !tx.by_keys() {
+            // The keys are for the view, as after a click on it.
+            tx.blur();
+        }
+    };
     (labels.len() > 1).then(|| tabs::tabs(theme, t!("views"), &labels, at, choose))
 }
 

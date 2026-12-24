@@ -137,7 +137,7 @@ They come from `nesso`, and take their look from the theme:
 | Component | What it can be given |
 |---|---|
 | `Column`, `Row` | `gap` and `padding` in points, none if missing; `align`: `start`, `center`, `end`, or `stretch`, across its direction. A column starts from `start`, a row from `center`. In a row, `wrap` moves what doesn't fit to a new line. A column with `maxWidth`, in points, grows no wider and stays in the middle |
-| `Footer` | nothing: it holds other components, and stays at the bottom while the rest of the view scrolls. It goes last in the outermost `Column`, with `align="stretch"` |
+| `Footer` | nothing: it holds other components, and stays at the bottom while the rest of the view scrolls. It goes last in the outermost `Column` |
 | `Text` | `size`: `body`, `small`, or `title`; `color`, one of those below, or `text` if missing |
 | `Button` | `onPress`, required; `variant`: `secondary`, `primary` for the main action, or `ghost` for a minor one; `disabled`; `detail`, a second line; `shortcut`, a key that also presses it |
 | `Item` | a row of a list: `onPress`, required; `color`, for a small square before its name; `detail`, at its end; `selected` |

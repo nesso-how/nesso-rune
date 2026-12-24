@@ -78,14 +78,17 @@ function read(project: string) {
       type: fields.type?.["@id"],
     }))
     .filter(({ source, target }) => all.has(source) && all.has(target));
-  return { all, relations };
+  const connected = new Set(relations.flatMap(({ source, target }) => [source, target]));
+  // The others have nothing to compare the answer with.
+  const canReview = ({ id, note }: Concept) => note !== "" || connected.has(id);
+  return { all, relations, canReview };
 }
 
 type Project = ReturnType<typeof read>;
 
 /** What is left of the round follows from the ratings, so undoing one brings its concept back. */
-function progress({ all }: Project, { concepts, start }: Round) {
-  const inRound = concepts.filter((id) => all.has(id)).map((id) => all.get(id));
+function progress({ all, canReview }: Project, { concepts, start }: Round) {
+  const inRound = concepts.filter((id) => all.has(id)).map((id) => all.get(id)).filter(canReview);
   const given = (it: Concept) => it.answers.filter(({ at }) => at >= start);
   const last = (it: Concept) => it.answers.at(-1);
   const rated = inRound.filter((it) => given(it).length > 0);
@@ -143,11 +146,9 @@ const Summary = ({ rated, total, forgotten }: ReturnType<typeof progress>) => (
 
 function Overview({ project, selection, read }: Context & { read: Project }) {
   const now = nesso.now();
-  const connected = new Set(read.relations.flatMap(({ source, target }) => [source, target]));
+  const { canReview } = read;
   const byName = [...read.all.values()].sort((a, b) => a.name.localeCompare(b.name));
   const byDate = [...byName].sort((a, b) => a.due - b.due);
-  // The others have nothing to compare the answer with.
-  const canReview = ({ id, note }: Concept) => note !== "" || connected.has(id);
   const due = byDate.filter((it) => canReview(it) && it.due !== null && it.due <= now);
   const fresh = byName.filter((it) => canReview(it) && it.due === null);
   const later = byDate.filter((it) => canReview(it) && it.due > now);

@@ -122,6 +122,30 @@ fn undo_takes_back_a_rating_and_shows_its_concept_again() {
 }
 
 #[test]
+fn a_concept_with_nothing_left_to_recall_leaves_the_round() {
+    let mut window = round();
+    assert_eq!(question(&window), "Attention");
+    window.update(|nesso| {
+        let document = nesso.document().unwrap();
+        let concepts = document.list("concept", &Fields::new()).unwrap();
+        let mut concepts = concepts.iter();
+        let attention = concepts.find(|it| it.text("name") == Some("Attention"));
+        let id = attention.unwrap().id.to_string();
+        let relations = document.list("relation", &Fields::new()).unwrap();
+        nesso.run("concept.update", json!({ "id": id, "note": "" }));
+        for relation in relations {
+            if ["source", "target"]
+                .iter()
+                .any(|end| **relation.reference(end).unwrap() == *id)
+            {
+                nesso.run("relation.delete", json!({ "id": *relation.id }));
+            }
+        }
+    });
+    assert_eq!(question(&window), "Sleep");
+}
+
+#[test]
 fn a_round_can_end_before() {
     let mut window = round();
     window.write(" 3");
@@ -159,6 +183,11 @@ fn the_view_stays_the_chosen_one() {
     let is_review = |window: &Window| says(window).contains("to review");
     assert!(!is_review(&window));
     window.click_on("tab", "Review");
+    assert!(is_review(&window));
+    // The tab doesn't keep the keys of the view.
+    window.write(" ");
+    assert!(says(&window).contains("Show answer"));
+    window.press(Key::Escape);
     assert!(is_review(&window));
     // Only the map can show where a name is written.
     window.click("New concept");
