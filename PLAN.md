@@ -36,11 +36,11 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 
 1. Filters and outlines on the graph.
 2. What the maintainer missed while trying: the boxes and the border of a selected concept as in the current Nesso, hiding the panels, renaming on the map, pasting copies.
-3. Trying by hand what is listed below, then an installed app and the trial week.
+3. Trying by hand what is listed below, then an installed app and the trial.
 
 **To try by hand.** What needs gestures or a real window is merged after its tests and listed here. Remove each once tried. Nothing is left for now.
 
-**Done when** the maintainer has used it for a week on real projects. If the old Nesso is still the one they go back to, we find out why before going on.
+**Done when** the maintainer has tried it for some hours on real projects. If the old Nesso is still the one they go back to, we find out why before going on.
 
 ### Later
 
@@ -130,7 +130,7 @@ Agents and sync will write operations in the same shape as `apply`.
 - Until 1.0, layout uses `@rune/ui` as it is (see "Compatibility"); controls such as buttons come from Nesso's components (see "Components").
 - The rows of a `ui.virtualList` can't read the document yet. The first plugin with a long list adds it, with the `around_read` of `rune-psychoscript`.
 - Files, images, notifications, and network are capabilities to declare, added when a plugin really uses them.
-- No API for device state, such as zoom, until a plugin needs to keep it. To revisit if it annoys, during the trial week, that a map always opens showing everything.
+- No API for device state, such as zoom, until a plugin needs to keep it. To revisit if it annoys, during the trial, that a map always opens showing everything.
 
 **Dependencies**
 
@@ -308,7 +308,7 @@ The server receives **encrypted** data and can't read it. The declarations of pl
 
 ### Compatibility
 
-Five contracts can't change freely once something rests on them. Data, operations, and the JSON-LD format: from the trial week of milestone 1, when every format change converts the data already written. Commands, and the plugin API with its manifest: from when this app replaces the current Nesso.
+Five contracts can't change freely once something rests on them. Data, operations, and the JSON-LD format: from the trial of milestone 1, when every format change converts the data already written. Commands, and the plugin API with its manifest: from when this app replaces the current Nesso.
 
 | Contract | Used by | Version |
 |---|---|---|
@@ -354,7 +354,7 @@ Prefer configuration of existing tools over scripts of our own.
 | What | When |
 |---|---|
 | `nesso plugin check` on bundled plugins | with the CLI |
-| A release workflow for macOS, started by a `v*` tag: `rune bundle` signs the app and has Apple approve it. Updates wait for milestone 6 | after the trial week, if we go on |
+| A release workflow for macOS, started by a `v*` tag: `rune bundle` signs the app and has Apple approve it. Updates wait for milestone 6 | after the trial, if we go on |
 | A skill for writing plugins, for our agents and external ones. Other topics become skills, loaded only when needed, instead of making `AGENTS.md` longer | milestone 3 |
 | `retro`, a skill that looks at past sessions for repeated corrections | when there are enough sessions to learn from |
 | `SECURITY.md` | before giving the app to anyone |
@@ -367,9 +367,9 @@ Prefer configuration of existing tools over scripts of our own.
 - **Search inside notes.**
 - **A row of formatting buttons above the note**, and **pasting from the web with its formatting**. At first the note editor has only Markdown and shortcuts, and pastes plain text.
 - **Images, tables, formulas, and code blocks in notes.** They show as they are written, as in the current Nesso.
-- **Heavy views:** a view is always drawn in full, as at every frame of a drag (times in `ARCHITECTURE.md`). If a real one is slow, use Rune's `view.Memo`, similar to React's `useMemo`. To check during the trial week, on real maps and on a slower computer.
+- **Heavy views:** a view is always drawn in full, as at every frame of a drag (times in `ARCHITECTURE.md`). If a real one is slow, use Rune's `view.Memo`, similar to React's `useMemo`. To check during the trial, on real maps and on a slower computer.
 - **Review plugin:** at first it reviews only concepts, with the same dates as in the current Nesso. Relations and excerpts can come later. The import will bring the review data of the current Nesso, as it does with that of Maps: a backup already holds it. It has to come in the same import as the concepts, because they get new ids.
-- **Replacing the current Nesso:** how its users move to this one, such as whether its own update installs this app, is decided with milestone 6. The import and its dialog are deleted a few months after that; whoever comes later can import with an earlier version and then update.
+- **Replacing the current Nesso:** how its users move to this one, such as whether its own update installs this app, is decided at the end of milestone 6, when this app can take its place. The backend comes after. The import and its dialog are deleted a few months after that; whoever comes later can import with an earlier version and then update.
 - **Reading plugin:** highlighting creates an excerpt, which becomes a concept when you rewrite it in your own words. Agreed direction, to pick up when the plugin is designed. Sources and excerpts open inside the project and don't appear in the Explorer.
 - **Fixed content in the right panel**, such as a timer or a chat: only if a real plugin needs it.
 - **Functions shared between plugins:** when a real case needs them. OpenCode Rune already has a similar model (`Contracts`).
