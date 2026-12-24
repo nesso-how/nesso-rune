@@ -4,7 +4,7 @@ This repo is a redesign of [Nesso](https://github.com/nesso-how/nesso), the desk
 
 It is an experiment: we are building the first milestone, and there is nothing to install yet. To use Nesso, get the [current app](https://github.com/nesso-how/nesso).
 
-[![Roadmap: basic app (now), review, agents, reading, folder sync, release, server](.github/roadmap.svg)](PLAN.md#2-milestones)
+[![Roadmap: basic app (now), review (done), agents, reading, folder sync, release, server](.github/roadmap.svg)](PLAN.md#2-milestones)
 
 ## What changes
 
