@@ -243,14 +243,14 @@ fn scene_node(camera: Rc<Camera>, handlers: Handlers) -> HostNode {
         let layers = layers.iter().map(|data| layer(args, data));
         let layers = layers.collect::<Option<_>>().ok_or(
             "ui.scene: a layer is { type: \"rects\", points: [x, y, width, height, …], color, \
-             radius, border: { width, color }, ids, drag }, { type: \"curves\", points: [x1, y1, \
-             cx1, cy1, cx2, cy2, x2, y2, …], width, color, ids, drag }, { type: \"triangles\", \
-             points: [x1, y1, x2, y2, x3, y3, …], color }, or { type: \"texts\", points: [x, \
-             y, …], texts, width, color, size, bold, italic, strikethrough }; its points are \
-             finite numbers, and its color is background, surface, text, muted, border, line, \
-             primary, neutral, sand, peach, rose, sage, mint, sky, lavender, or \"#rrggbb\", which \
-             only rects can leave out; that of texts can also be { on: color }, to be readable on \
-             it; each of its ids is a text, or a list of texts for a shape that stands \
+             radius, border: { width, color, dashed }, ids, drag }, { type: \"curves\", points: \
+             [x1, y1, cx1, cy1, cx2, cy2, x2, y2, …], width, color, ids, drag }, { type: \
+             \"triangles\", points: [x1, y1, x2, y2, x3, y3, …], color }, or { type: \"texts\", \
+             points: [x, y, …], texts, width, color, size, bold, italic, strikethrough }; its \
+             points are finite numbers, and its color is background, surface, text, muted, border, \
+             line, primary, neutral, sand, peach, rose, sage, mint, sky, lavender, or \"#rrggbb\", \
+             which only rects can leave out; that of texts can also be { on: color }, to be \
+             readable on it; each of its ids is a text, or a list of texts for a shape that stands \
              for several records; its opacity, optional, is a number from 0 to 1",
         )?;
         let reveal = args.data("reveal");
@@ -342,7 +342,7 @@ fn layer(args: &NodeArgs, layer: &Data) -> Option<Layer> {
                     args.palette(border.get("color").as_str()?)?.alpha(opacity),
                 )),
             },
-            dashed: false,
+            dashed: layer.get("border").get("dashed").as_bool() == Some(true),
         },
         "curves" => Layer::Curves {
             curves: points.as_chunks().0.to_vec(),

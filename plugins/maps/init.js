@@ -198,7 +198,7 @@ function drawBox({ x, y, w, h, members }, selected) {
     points: [x, y, w, h],
     radius: 12,
     color: "surface",
-    border: { width: 1, color: selected ? "primary" : "line" },
+    border: { width: 1, color: selected ? "primary" : "line", dashed: true },
     opacity: 0.5,
     ids: [members],
   };
