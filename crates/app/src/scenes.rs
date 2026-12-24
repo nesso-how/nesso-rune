@@ -58,6 +58,10 @@ pub const SCENES: &[(&str, Scene)] = &[
         n.details.pane.set_width(200.0);
     }),
     ("relation", relation),
+    ("relation-types", |n| {
+        relation(n);
+        write_type(n);
+    }),
     ("relation-narrow", |n| {
         relation(n);
         n.details.pane.set_width(200.0);
@@ -342,6 +346,11 @@ fn limit_type(nesso: &mut Nesso) {
     let kind = json!({ "id": relation, "type": "is slowed down for longer than" });
     nesso.run("relation.update", kind);
     details::select(nesso, Some(relation));
+    write_type(nesso);
+}
+
+/// The cursor goes in the type of the relation, so its list opens.
+fn write_type(nesso: &mut Nesso) {
     let write = |nesso: &mut Nesso, tx: &mut _| details::write_in(nesso, connections::TYPE, tx);
     nesso.handle.update(write);
 }

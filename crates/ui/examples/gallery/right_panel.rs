@@ -84,6 +84,7 @@ pub fn kind(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
         label: "Type",
         value: &right.kind,
         names: &right.kinds,
+        suggested: &[],
         create: |name| format!("Create “{name}”"),
         clear: "Clear type",
         limit: 60,

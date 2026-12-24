@@ -6,13 +6,13 @@ use crate::{
     window::Nesso,
 };
 use nesso_core::{Document, Id, Record};
-use nesso_host::{name_limit, records};
+use nesso_host::{name_limit, records, suggested};
 use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::choice::{Choice, ComboboxState, choice};
 use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::list_row::{ControlSize, ListRow};
 use nesso_ui::components::text_field::field;
-use nesso_ui::{Theme, icons, t};
+use nesso_ui::{Theme, icons, language, t};
 use rune::{El, Tx, col, row, text};
 use serde_json::{Value as Json, json};
 use std::{collections::BTreeSet, sync::Arc};
@@ -29,6 +29,8 @@ pub struct Connections {
     kind: Option<String>,
     /// The names of the types in use.
     kinds: Vec<String>,
+    /// Those of the ready-made types to suggest.
+    suggested: Vec<&'static str>,
     choice: ComboboxState,
 }
 
@@ -56,8 +58,10 @@ impl Connections {
             self.choice = ComboboxState::default();
         }
         let every = records(document, "relation", None);
-        let kinds: BTreeSet<_> = every.iter().map(|each| kind(document, each)).collect();
-        self.kinds = kinds.into_iter().filter(|kind| !kind.is_empty()).collect();
+        let mut used: BTreeSet<_> = every.iter().map(|each| kind(document, each)).collect();
+        used.remove("");
+        self.suggested = suggested(&used, language::current()).collect();
+        self.kinds = used.into_iter().collect();
         let first = subjects.first();
         let same = |record: &Arc<Record>| {
             let kind = first.and_then(|first| first.reference("type"));
@@ -186,6 +190,7 @@ pub fn relations(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -
         label: t!("relation.type"),
         value,
         names: &connections.kinds,
+        suggested: &connections.suggested,
         create: |name| t!("create-name", name = name),
         clear: t!("relation.clear-type"),
         limit: name_limit("relation"),

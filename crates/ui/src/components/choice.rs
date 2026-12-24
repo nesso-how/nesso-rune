@@ -14,6 +14,8 @@ pub struct Choice<'a> {
     /// Empty when nothing is chosen.
     pub value: &'a str,
     pub names: &'a [String],
+    /// Others, listed last: Enter takes one only if it was moved to or typed whole.
+    pub suggested: &'a [&'static str],
     /// The row that creates the name it is given.
     pub create: fn(&str) -> String,
     pub clear: &'a str,
@@ -22,7 +24,7 @@ pub struct Choice<'a> {
 }
 
 /// A text field that lists the names matching what is typed. `on_choose` gets the name, which is
-/// new when it isn't among `names`, or an empty one to clear the choice. Leaving the field or
+/// new when it isn't in the list, or an empty one to clear the choice. Leaving the field or
 /// pressing Esc brings the current value back.
 ///
 /// Ours, because Rune Kit's combobox opens from a button and has a field of its own.
@@ -39,6 +41,7 @@ pub fn choice<S: 'static>(
         label,
         value,
         names,
+        suggested,
         create,
         clear,
         limit,
@@ -51,16 +54,22 @@ pub fn choice<S: 'static>(
     // Before anything is typed, the list has every other name.
     let query = if typed == value { "" } else { &typed };
     let fold = Fold::default();
-    let mut rows: Vec<PopupItem> = names
-        .iter()
-        .filter(|name| *name != value && fold.contains(name, query))
-        .map(|name| PopupItem::new(name, name))
-        .collect();
     // Unlike the search, accents matter here: "e" and "è" are different names.
-    let known = |name: &String| name.to_lowercase() == typed.to_lowercase();
-    if !query.is_empty() && !names.iter().any(known) {
+    let same = |name: &str| !query.is_empty() && name.to_lowercase() == query.to_lowercase();
+    let matches = |name: &&str| same(name) || *name != value && fold.contains(name, query);
+    let row = |name| PopupItem::new(name, name);
+    let names = names.iter().map(String::as_str);
+    let suggested = suggested.iter().copied();
+    let is_known = names.clone().chain(suggested.clone()).any(same);
+    let mut rows: Vec<_> = names.filter(matches).map(row).collect();
+    if !query.is_empty() && !is_known {
         let plus = icon(&icons::PLUS, 14.0).color(theme.c.icon_muted);
         rows.push(PopupItem::new(&typed, create(&typed)).leading(plus));
+    }
+    rows.extend(suggested.filter(matches).map(row));
+    if is_known {
+        // First, because Enter takes the first.
+        rows.sort_by_key(|row| !same(row.id()));
     }
 
     let open = |state: &mut ComboboxState| {
