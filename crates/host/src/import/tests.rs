@@ -475,3 +475,22 @@ fn the_latest_backup_is_found_where_the_previous_nesso_keeps_them() {
     write(&settings, "{");
     assert_eq!(latest(&previous).unwrap_err().code, ErrorCode::Damaged);
 }
+
+#[test]
+fn a_name_over_the_limit_is_imported_whole() {
+    let folder = Folder::new();
+    let mut storage = open(&folder);
+    let long = "a".repeat(100);
+    let mut backup = backup();
+    let document = &mut backup["records"]["document"];
+    document["graph"]["@graph"][2]["rdfs:label"] = json!(long);
+    document["graph"]["@graph"][8]["rdfs:label"] = json!(long);
+    document["workspace"]["maps"][1]["name"] = json!(long);
+    let import = read_json(&folder, &backup).unwrap();
+    storage.import(import, &person()).unwrap();
+    for type_name in ["concept", "project", "relation-type"] {
+        let all = storage.document().list(type_name, &Fields::new()).unwrap();
+        let named = all.iter().any(|record| record.text("name") == Some(&*long));
+        assert!(named, "{type_name}");
+    }
+}

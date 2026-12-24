@@ -89,6 +89,7 @@ Whoever changes a document does it with a command, apart from importing, through
 - **Order:** a move normally changes one record, with a number between its neighbors. The others are numbered again only when none is left there.
 - **`delete-orphans`**, which also deletes the concepts that are in no other project, is off unless given, so forgetting it loses nothing.
 - **A relation's `type` is a name:** it reuses the type with that name, whatever the spaces around it and the case, or creates it. No command renames or deletes a type. Giving a name needs permission to read relation types, or the answer would tell which ones exist.
+- **Names have a limit in the commands,** and not in the core: a longer one can come from an import, and a document that has it is valid. A command accepts it only if a record of that type already has it, so it can be saved as it is and copied, but any change must respect the limit. A plugin that creates a concept with `apply` runs no command, so nothing checks its name.
 - **Undo and redo:** a person can do it to any change; an agent or a plugin only to its own, so it can't take back by mistake what a person has just done. Permissions wouldn't be enough: deleting a concept also takes records of plugins the agent can't write, and it couldn't undo that.
 
 Errors are like the core's, with more codes, all in the host's `ErrorCode`. They are in English, because the host doesn't know the language of the window.

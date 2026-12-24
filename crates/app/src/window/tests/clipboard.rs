@@ -34,7 +34,7 @@ impl Window {
         self.frame();
     }
 
-    fn paste(&mut self, text: &str) {
+    pub fn paste(&mut self, text: &str) {
         let request = self.ask_to_paste().expect("the clipboard is read");
         self.answer(request, text);
     }

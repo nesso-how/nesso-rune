@@ -9,22 +9,25 @@ use crate::{
     window::{Nesso, panel_button, shortcut},
 };
 use nesso_core::{Document, Record, Value};
-use nesso_host::{ordered, orphans, records};
+use nesso_host::{name_limit, ordered, orphans, records};
 use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::context_menu::{MenuEntry, MenuItem, context_menu, menu_button};
 use nesso_ui::components::empty_state::empty_state;
 use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::list_row::ListRow;
 use nesso_ui::components::panel_header::{after_button, window_header};
+use nesso_ui::components::text_field::characters_left_over;
 use nesso_ui::components::tree::{
     self, Drag, DropMark, RowExtras, Tree, TreeItem, TreeModel, TreeRow,
 };
 use nesso_ui::{Theme, icons, plural, t, theme};
-use rune::{El, Icon, Key, KeyEvent, PointerPress, Tx, col, el, icon, row, text};
+use rune::{El, Icon, InputBudget, Key, KeyEvent, PointerPress, Tx, col, el, icon, row, text};
 use serde_json::json;
 use std::sync::Arc;
 
 pub const KEY: &str = "projects";
+/// The key Rune Kit gives to the field of the row being renamed.
+const EDITOR: &str = "projects-edit";
 /// Rows that aren't records. A record's row has its id, and a pinned project has a second row.
 const PINNED: &str = "pinned";
 const UNGROUPED: &str = "ungrouped";
@@ -163,6 +166,9 @@ impl Explorer {
         if let Some(record) = self.record(row).cloned() {
             self.rows
                 .begin_edit(row, record.text("name").unwrap_or_default());
+            if let Some(name) = self.rows.editor_mut() {
+                name.set_input_budget(Some(InputBudget::chars(name_limit(&record.type_name))));
+            }
         }
     }
 
@@ -310,7 +316,9 @@ fn on_drag(nesso: &mut Nesso, event: Drag, _: &mut Tx) {
 fn set_name(nesso: &mut Nesso, row: &str, name: &str) {
     let name = name.trim();
     let record = nesso.explorer.record(row).cloned();
-    if let Some(record) = record.filter(|_| !name.is_empty()) {
+    // As in the panel, spaces around an imported name aren't a change.
+    let is_new = |record: &Arc<Record>| record.text("name").map(str::trim) != Some(name);
+    if let Some(record) = record.filter(|it| !name.is_empty() && is_new(it)) {
         let command = format!("{}.update", record.type_name);
         let params = json!({ "id": &*record.id, "name": name });
         nesso.commit(|storage, person| storage.run(&command, params, person));
@@ -363,6 +371,10 @@ pub fn view(nesso: &Nesso, dark: bool, start: f32, overlays: &mut Vec<El>) -> El
     }
     let theme = theme(dark);
     menu(nesso, theme, overlays);
+    if let Some(name) = nesso.explorer.rows.editor() {
+        let limit = name.max_len().unwrap_or(usize::MAX);
+        overlays.extend(characters_left_over(theme, EDITOR, &name.text, limit));
+    }
     let new_group = |nesso: &mut Nesso, tx: &mut Tx| {
         create(nesso, "group", tx);
     };

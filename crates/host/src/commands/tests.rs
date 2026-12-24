@@ -573,3 +573,84 @@ fn only_a_person_undoes_the_changes_of_others() {
     assert_eq!(nesso.run("history.undo", json!({})), step);
     assert_eq!(nesso.list("concept").len(), 1);
 }
+
+/// How many characters a name can have, whatever they are: Rune's fields count the same way.
+#[test]
+fn a_name_has_a_limit() {
+    let mut nesso = Nesso::new();
+    let [a, b] = ["A", "B"].map(|name| nesso.create("concept.create", json!({ "name": name })));
+    let relate = |name| json!({ "source": a, "target": b, "type": name });
+    for (type_name, param, limit) in [
+        ("concept", "name", 60),
+        ("project", "name", 70),
+        ("relation", "type", 30),
+    ] {
+        // The last is two characters, a letter and its accent.
+        for letter in ["a", "è", "🌱", "e\u{301}"] {
+            let long = letter.repeat(limit);
+            let [most, over] = [limit, limit + 1].map(|n| long.chars().take(n).collect::<String>());
+            let over = if over == most {
+                format!("{over}a")
+            } else {
+                over
+            };
+            let params = |name: &str| match type_name {
+                "relation" => relate(name.to_owned()),
+                _ => json!({ "name": name }),
+            };
+            let [create, update] = ["create", "update"].map(|verb| format!("{type_name}.{verb}"));
+            let id = nesso.create(&create, params(&most));
+            nesso.run(&update, json!({ "id": id, param: "short" }));
+            nesso.run(&update, json!({ "id": id, param: most }));
+            for (command, params) in [
+                (create, params(&over)),
+                (update, json!({ "id": id, param: over })),
+            ] {
+                let error = nesso.refused(&command, params, &person());
+                let length = limit + 1;
+                let code = ErrorCode::NameTooLong {
+                    limit: limit as u32,
+                    length: length as u32,
+                };
+                assert_eq!(error.code, code);
+                let says = format!("at most {limit} characters, and this has {length}");
+                assert!(error.message.contains(&says), "{}", error.message);
+            }
+            nesso.run(&format!("{type_name}.delete"), json!({ "id": id }));
+        }
+    }
+    nesso.create("group.create", json!({ "name": "a".repeat(200) }));
+}
+
+#[test]
+fn a_longer_name_stays_until_it_changes() {
+    let mut nesso = Nesso::new();
+    let long = "a".repeat(80);
+    let [first, second, third] = ['1', '2', '3'].map(id);
+    let kept = ["concept", "project", "relation-type"]
+        .into_iter()
+        .zip([&first, &second, &third]);
+    let kept =
+        kept.map(|(type_name, id)| create(type_name, id.clone(), fields([("name", text(&long))])));
+    apply(&mut nesso.storage, kept.collect()).unwrap();
+    for (id, type_name) in [(&first, "concept"), (&second, "project")] {
+        let update = format!("{type_name}.update");
+        nesso.run(&update, json!({ "id": **id, "note": "A note" }));
+        nesso.run(&update, json!({ "id": **id, "name": long }));
+        nesso.create(&format!("{type_name}.create"), json!({ "name": long }));
+        let shorter = json!({ "id": **id, "name": long[1..] });
+        nesso.refused(&update, shorter, &person());
+    }
+    let other = nesso.create("concept.create", json!({ "name": "Cell" }));
+    let relation = json!({ "source": *first, "target": other, "type": long });
+    // It would learn that the name is there.
+    let blind = agent("helper", &[], &["relation"]);
+    let error = nesso.refused("relation.create", relation.clone(), &blind);
+    assert_eq!(error.code.as_str(), "name-too-long");
+    let relation = nesso.create("relation.create", relation);
+    assert_eq!(nesso.type_name(&relation), Some(&*long));
+    nesso.run(
+        "relation.update",
+        json!({ "id": relation, "source": other, "target": *first }),
+    );
+}

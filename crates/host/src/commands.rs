@@ -134,6 +134,18 @@ pub fn commands() -> Vec<Command> {
     commands
 }
 
+/// The most characters that a name given to a command can have, by the type of the record. For a
+/// relation it is the name of its type. A field for a name must stop there too, with the same
+/// count: `char`s, as Rune's `max_len`.
+pub fn name_limit(type_name: &str) -> usize {
+    match type_name {
+        "concept" => 60,
+        "relation" => 30,
+        "project" => 70,
+        _ => usize::MAX,
+    }
+}
+
 /// The records of a type, by id: all of them, or those whose reference `by` is to this id. The type
 /// and the reference must be declared.
 pub fn records(document: &Document, type_name: &str, by: Option<(&str, &str)>) -> Vec<Arc<Record>> {
@@ -251,7 +263,41 @@ impl Transaction {
 
     /// Runs any command but undo and redo.
     pub fn run(&mut self, command: &str, params: Json) -> Result<Json, Error> {
-        self.attempt(|transaction| transaction.try_run(command, params))
+        self.attempt(|transaction| {
+            transaction.check_name(command, &params)?;
+            transaction.try_run(command, params)
+        })
+    }
+
+    /// Refuses a name over its limit, unless a record already has it: so one that was imported can
+    /// be saved again as it is, and copied.
+    fn check_name(&self, command: &str, params: &Json) -> Result<(), Error> {
+        let type_name = command.split('.').next().unwrap_or_default();
+        let (param, named) = match type_name {
+            "relation" => ("type", "relation-type"),
+            _ => ("name", type_name),
+        };
+        let name = params[param].as_str().unwrap_or_default();
+        let (limit, length) = (name_limit(type_name), name.chars().count());
+        if length <= limit {
+            return Ok(());
+        }
+        // Otherwise the answer would tell which names exist.
+        if self.caller.permissions.check_read(named).is_ok() {
+            let same = [("name".into(), Value::Text(name.into()))].into();
+            if !self.document().list(named, &same)?.is_empty() {
+                return Ok(());
+            }
+        }
+        let message = format!(
+            "{command}: {param} can have at most {limit} characters, and this has {length}; \
+             shorten it"
+        );
+        let [limit, length] = [limit, length].map(|count| count as u32);
+        Err(Error::new(
+            ErrorCode::NameTooLong { limit, length },
+            message,
+        ))
     }
 
     /// Makes a change that takes back all the others if it fails.
@@ -266,7 +312,9 @@ impl Transaction {
         result
     }
 
-    fn try_run(&mut self, command: &str, params: Json) -> Result<Json, Error> {
+    /// As [`run`](Self::run), with names of any length and without taking back the other changes
+    /// if it fails.
+    pub(crate) fn try_run(&mut self, command: &str, params: Json) -> Result<Json, Error> {
         let command = find(command, commands())?;
         let caller = &self.caller;
         let document = self.changes.document();

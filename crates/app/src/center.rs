@@ -3,7 +3,8 @@
 use crate::{details, plugins, window::Nesso};
 use nesso_host::View;
 use nesso_ui::components::icon_button::icon_button;
-use nesso_ui::components::scene::field_over;
+use nesso_ui::components::scene::{FIELD, field_over};
+use nesso_ui::components::text_field::characters_left_over;
 use nesso_ui::{ScrollBar, Theme, icons, t};
 use rune::{El, ScrollSpec, Tx, col, el};
 use rune_psychoscript::Data;
@@ -56,7 +57,7 @@ pub fn shown(nesso: &Nesso) -> Option<&View> {
 }
 
 /// The open project as a plugin shows it, or why it can't.
-pub fn view(nesso: &Nesso, theme: &'static Theme) -> Option<El> {
+pub fn view(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -> Option<El> {
     let view = shown(nesso)?;
     let drawn = plugins::draw(nesso, theme, &view.id, &view.label, &nesso.details.selected)?;
     // As tall as the center, so that only what is taller scrolls. Another project starts from the top.
@@ -70,6 +71,8 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> Option<El> {
             // The view doesn't show that concept.
             nesso.handle.update(details::rename_in_panel);
         }
+        let limit = nesso.details.name_limit();
+        overlays.extend(characters_left_over(theme, FIELD, name, limit));
         Some(field?.key(details::NAME_ON_VIEW))
     });
     // Always inside another, or the scene would start again whenever the field opens.

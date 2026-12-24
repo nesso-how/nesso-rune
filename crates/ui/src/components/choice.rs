@@ -4,7 +4,7 @@ use rune_kit::{ComboboxEvent, PopupItem, TextInput};
 
 pub use rune_kit::ComboboxState;
 
-use super::text_field::text_field;
+use super::text_field::{characters_left, text_field};
 use crate::{Theme, icons, options};
 
 /// A name to choose from a list, or a new one to create.
@@ -17,6 +17,8 @@ pub struct Choice<'a> {
     /// The row that creates the name it is given.
     pub create: fn(&str) -> String,
     pub clear: &'a str,
+    /// The most characters a new name can have.
+    pub limit: usize,
 }
 
 /// A text field that lists the names matching what is typed. `on_choose` gets the name, which is
@@ -39,6 +41,7 @@ pub fn choice<S: 'static>(
         names,
         create,
         clear,
+        limit,
     } = choice;
     let mut shown = state.search().clone();
     if !shown.focused {
@@ -78,6 +81,7 @@ pub fn choice<S: 'static>(
     let on_choose = std::rc::Rc::new(on_choose);
     let on_clear = on_choose.clone();
     let mut input = TextInput::new(&shown)
+        .max_len(limit)
         .on_focus_change(move |s: &mut S, focused, _: &mut Tx| {
             let state = access(s);
             if !focused {
@@ -137,11 +141,13 @@ pub fn choice<S: 'static>(
     // name. This one, up to the clear button, selects the name as Tab does.
     let press = (!shown.focused && !shown.text.is_empty()).then(|| {
         let field = key.to_owned();
-        el().pin(Some(0.0), None, Some(32.0), Some(0.0))
+        el().pin(Some(0.0), Some(22.0), Some(32.0), None)
             .h(36.0)
             .cursor(Cursor::Text)
             .a11y_hidden()
             .on_press(move |_: &mut S, tx: &mut Tx| tx.focus(&field, false))
     });
-    text_field(theme, label, input).key(key).children(press)
+    let left = characters_left(theme, &shown.text, limit);
+    let field = text_field(theme, label, input).key(key);
+    field.children(press).children(left)
 }

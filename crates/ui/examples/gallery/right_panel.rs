@@ -86,6 +86,7 @@ pub fn kind(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
         names: &right.kinds,
         create: |name| format!("Create “{name}”"),
         clear: "Clear type",
+        limit: 60,
     };
     let on_choose = |g: &mut Gallery, name: &str, _: &mut _| {
         let right = &mut g.right;

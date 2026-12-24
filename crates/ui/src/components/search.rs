@@ -5,6 +5,7 @@ use rune_kit::{ComboboxEvent, PopupItem, TextInput};
 pub use rune_kit::ComboboxState;
 pub use rune_kit::search::Fold;
 
+use super::text_field::characters_left;
 use crate::{Theme, icons, options};
 
 pub struct Search<'a> {
@@ -14,6 +15,8 @@ pub struct Search<'a> {
     /// Shown when `groups` has no results.
     pub empty: &'a str,
     pub groups: Vec<ResultGroup>,
+    /// The most characters that can be typed, for one that also creates what it is given.
+    pub limit: usize,
     /// The key of what gets the keyboard back when it closes.
     pub focus_return: &'a str,
 }
@@ -74,7 +77,9 @@ pub fn search<S: 'static>(
         }));
     }
     let escape = text("esc").font(theme.ty.small_medium).color(c.text_muted);
+    let left = characters_left(theme, &state.search().text, search.limit);
     let input = TextInput::new(state.search())
+        .max_len(search.limit)
         .label(search.label)
         .placeholder(search.label)
         .text_style(TextStyle::new(15.0, 400.0).lh(22.0))
@@ -105,6 +110,7 @@ pub fn search<S: 'static>(
         .radius(16.0)
         .fill(c.layer_01)
         .child(field)
+        .children(left.map(|left| left.px(18.0).pt(8.0)))
         .child(col().w_full().shrink().min_h(0.0).padding(6.0).child(list));
     // Rune Kit's dialog stays centered, so the field would move as the results change.
     Dialog::new(search.key)

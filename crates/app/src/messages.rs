@@ -252,6 +252,9 @@ pub fn explain(error: &Error, about: About) -> String {
         }
         (ErrorCode::InUse, ..) => t!("error.in-use"),
         (ErrorCode::Missing, ..) => t!("error.missing"),
+        (ErrorCode::NameTooLong { limit, length }, ..) => {
+            return t!("error.name-too-long", limit = limit, length = length);
+        }
         (ErrorCode::NewerFormat, Document, _) => t!("error.newer"),
         (ErrorCode::NewerFormat, Backup, _) => t!("error.backup-newer"),
         (ErrorCode::OlderFormat, ..) => t!("error.backup-older"),

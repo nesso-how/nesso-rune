@@ -9,7 +9,7 @@ mod order;
 mod plugins;
 pub mod storage;
 
-pub use commands::{Caller, Command, Transaction, commands, orphans, records};
+pub use commands::{Caller, Command, Transaction, commands, name_limit, orphans, records};
 pub use error::{Error, ErrorCode};
 pub use order::ordered;
 pub use plugins::{Around, Asked, Plugins, Section, Select, Sources, View};

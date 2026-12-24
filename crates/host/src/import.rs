@@ -296,11 +296,11 @@ impl Import {
 impl Storage {
     /// Adds everything as one undo step, or nothing. What is already there doesn't change;
     /// relation types with the same name are reused. Groups and projects go last, in the order they
-    /// have in the backup.
+    /// have in the backup. Names keep their length.
     pub fn import(&mut self, import: Import, caller: &Caller) -> Result<(), Error> {
         self.transaction("import", caller, |commands| {
             for (command, params) in import.commands {
-                commands.run(command, params)?;
+                commands.try_run(command, params)?;
             }
             // In one batch, because the core checks all the relations of a concept each time.
             let mut operations = Vec::new();

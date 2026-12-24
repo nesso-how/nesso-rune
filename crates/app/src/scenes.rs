@@ -59,6 +59,28 @@ pub const SCENES: &[(&str, Scene)] = &[
         relation(n);
         n.details.pane.set_width(200.0);
     }),
+    ("limit", limit),
+    ("limit-narrow", |n| {
+        limit(n);
+        n.details.pane.set_width(200.0);
+    }),
+    ("limit-relation", |n| {
+        let relation = connected(n);
+        let kind = json!({ "id": relation, "type": "slows down for longer than" });
+        n.run("relation.update", kind);
+        details::select(n, Some(relation));
+    }),
+    ("limit-map", |n| {
+        limit(n);
+        n.details.pane.set_open(false);
+        n.handle.update(details::rename);
+    }),
+    ("limit-explorer", |n| {
+        let id = sample(n);
+        let name = "What helps to remember for a long time, and what we lose anyway";
+        n.run("project.update", json!({ "id": id, "name": name }));
+        n.handle.update(move |n, tx| n.explorer.rename(&id, tx));
+    }),
     ("map", map),
     ("map-narrow", |n| {
         map(n);
@@ -277,6 +299,15 @@ fn concept(nesso: &mut Nesso) {
     select(nesso, "Forgetting curve");
 }
 
+/// Selects a concept whose name can't have many more characters.
+fn limit(nesso: &mut Nesso) {
+    sample(nesso);
+    let id = find(nesso, "Forgetting curve");
+    let name = "The curve of what we forget in the days after a lesson";
+    nesso.run("concept.update", json!({ "id": id, "name": name }));
+    details::select(nesso, Some(id));
+}
+
 /// The same without one of the panels, or both.
 fn hide(nesso: &mut Nesso, explorer: bool, details: bool) {
     concept(nesso);
@@ -308,7 +339,7 @@ fn connected(nesso: &mut Nesso) -> String {
     let shared = json!({ "project": methods, "concept": spaced });
     nesso.run("project.add-concept", shared);
     connect(nesso, &curve, &working, "");
-    connect(nesso, &curve, &outside, "is measured in experiments with");
+    connect(nesso, &curve, &outside, "is measured in trials with");
     connect(nesso, &spaced, &curve, "slows down")
 }
 

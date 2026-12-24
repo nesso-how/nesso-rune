@@ -617,6 +617,9 @@ fn zooms(el: El, camera: &Rc<Camera>) -> El {
     })
 }
 
+/// The key of the field of [`field_over`].
+pub const FIELD: &str = "scene-field";
+
 /// To write the text of a rectangle of the scene in its place, in its color and in the style of the
 /// text at its center: goes over the scene, as large as it. `shown` is what the field shows, and as
 /// that grows, so does the field. None if no rectangle has this id, or the scene isn't on screen.
@@ -655,6 +658,7 @@ pub fn field_over(camera: &Rc<Camera>, id: &str, shown: &str, field: TextInput) 
         .fill(color)
         .border(1.0, theme.c.bg_icon_button_contrast)
         .live_scale(&camera.legible)
+        .key(FIELD)
         .child(field.build(&theme));
     let plane = el()
         .absolute(0.0, 0.0)

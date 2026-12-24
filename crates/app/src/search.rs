@@ -9,7 +9,7 @@ use crate::{
     window::Nesso,
 };
 use nesso_core::Record;
-use nesso_host::ordered;
+use nesso_host::{name_limit, ordered};
 use nesso_ui::components::search::{self, ComboboxState, Fold, ResultGroup, SearchResult};
 use nesso_ui::{Theme, icons, t};
 use rune::{El, Icon, Tx};
@@ -143,6 +143,10 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
         label,
         empty: t!("search.no-results"),
         groups,
+        limit: match purpose {
+            Purpose::Connect => name_limit("concept"),
+            _ => usize::MAX,
+        },
         focus_return,
     };
     search::search(theme, list, state, content, choose, overlays);

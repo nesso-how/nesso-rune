@@ -51,7 +51,7 @@ fn a_connection_outside_the_project_does_not_open() {
     let mut window = Window::scene("connections");
     window.click_on(
         "list-item",
-        "Savings method for syllables, is measured in experiments with",
+        "Savings method for syllables, is measured in trials with",
     );
     assert_eq!(window.selected(), Some("Forgetting curve"));
 }
@@ -121,7 +121,7 @@ fn the_type_of_a_relation_changes_and_goes_away() {
     window.click_on("text-input", "Type");
     window.write("measured");
     window.press(Key::Enter);
-    let measured = "Spaced repetition > is measured in experiments with > Forgetting curve";
+    let measured = "Spaced repetition > is measured in trials with > Forgetting curve";
     assert!(relations(&window).contains(&measured.into()));
 
     window.shortcut('z');
