@@ -166,8 +166,7 @@ fn a_row_of_the_panel_includes_a_project_or_hides_it() {
     window.click("Learning, 1 concept");
     window.click("Work, 2 concepts");
     window.click("Learning, included, 1 concept");
-    assert!(window.shows("1 project included", BUTTONS));
-    window.click("Clear");
+    window.click("1 project included");
     assert_eq!(filter(&window), Filter::default());
 
     // "Memory 0" is also in "Work".

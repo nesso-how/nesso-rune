@@ -396,7 +396,7 @@ Each layer is over those before it. `id` is `null` on the empty space, where dra
 
 - **A click on a row** includes it, and another takes it out. What is in no included row fades. With the pointer or the focus on a row, only what is in it stands out, unless it is hidden.
 - **The eye** hides a row. A concept disappears, with its relations, only when all its projects are hidden, and stays while it is selected. Hiding wins over including, also for a group and its projects.
-- **Rings.** Each included project has a color, in a ring around its concepts, split among those that share one, and in its row. An included group has none: many projects would need more colors than can be told apart. A dashed border means that a concept is in no project, with or without a filter.
+- **Rings.** Each included project has a color, in a ring around its concepts, split among those that share one, and in its row. An included group has none: many projects would need more colors than can be told apart. Relations have no color, unlike in the current Nesso, because the rings already say it and colored lines would cover the arrows. A dashed border means that a concept is in no project, with or without a filter.
 - **Nothing moves** when the filter changes. F and "Show everything" then fit what matches, or all that is visible if nothing does, and the camera keeps to that until the next time.
 - **A button** next to "Show everything", only with a filter, says how many projects are included and hidden, and clears it: with a concept selected the panel isn't there to say it.
 

@@ -2,11 +2,10 @@
 //! choose which concepts stand out and which are hidden.
 
 use crate::{
-    filter::{Filter, Mark, Part, Place},
+    filter::{Mark, Part, Place},
     import::count,
     window::Nesso,
 };
-use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::list_row::{ControlSize, ListRow, State};
 use nesso_ui::components::panel_header::{title, window_header};
@@ -100,19 +99,8 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32) -> El {
     }
 
     let heading = text("Projects").font(theme.ty.ui.lh(16.0));
-    let clear = (!graph.filter.is_empty()).then(|| {
-        let clear = Button::new("Clear").variant(ButtonVariant::Ghost);
-        let clear = clear.control_size(ControlSize::Small);
-        clear
-            .on_press(|nesso: &mut Nesso| nesso.graph.filter = Filter::default())
-            .build(theme)
-    });
-    let heading = row()
-        .w_full()
-        .h(24.0)
-        .center_y()
-        .child(heading.color(theme.c.text_muted).grow(1.0))
-        .children(clear);
+    let heading = heading.color(theme.c.text_muted);
+    let heading = row().h(24.0).center_y().child(heading);
     let content = col()
         .w_full()
         .grow(1.0)

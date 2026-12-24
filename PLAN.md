@@ -169,7 +169,6 @@ How they work is in `ARCHITECTURE.md`; still to build:
 - **Cmd+B, Cmd+I, and Cmd+Shift+X** for the style of the selected concepts, as today, once plugins can declare shortcuts with Cmd.
 - **In the header,** a plugin has only the tab of its view, so it doesn't compete for room with the buttons there.
 - No lock for the map, which the current Nesso has.
-- **The relations on the graph** have no color. **Proposal:** leave them so, unlike today, where they have those of the projects included, because the rings around the concepts already say which project they are in. To choose by looking at both.
 
 **Writing a view**
 
