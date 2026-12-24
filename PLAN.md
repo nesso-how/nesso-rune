@@ -170,7 +170,7 @@ How they work is in `ARCHITECTURE.md`; still to build:
 - **Cmd+B, Cmd+I, and Cmd+Shift+X** for the style of the selected concepts, as today, once plugins can declare shortcuts with Cmd.
 - **In the header,** a plugin has only the tab of its view, so it doesn't compete for room with the buttons there.
 - No lock for the map, which the current Nesso has.
-- **On the graph,** as today: filters by project and by group, and colored outlines around their concepts. After the rest of the map.
+- **On the graph,** as today: filters by project and by group, and colored outlines around their concepts. The window remembers the filter and the closed groups. Two additions: "Show on graph" in the menu of a project opens the graph with that project included, and a button next to "Show everything", there only while a filter is active, says how many projects are included or hidden and clears it. **Proposal:** leave the relations without a color, unlike today, because the rings around the concepts already say which project they are in. To choose by looking at both.
 
 **Examples of other plugin records**
 
@@ -195,6 +195,8 @@ The navbar stays as in the current Nesso. Neither it nor the Explorer is extensi
 - **Section:** a block in the right panel. Still to build is reordering and hiding them, once there are at least two.
 
 **Settings** is a dialog. It takes the light and dark switch from the bottom of the Explorer, and adds going back to following the system.
+
+What the person chooses there, such as the theme, shortcuts, active plugins, and language, goes in `settings.json`, which stays on this computer and is included in the backup. `window.json` keeps only how the window was left. They are apart because losing the width of a panel doesn't matter, while losing one's shortcuts does: if `settings.json` can't be read, Nesso says so and never overwrites it. It is a file and not part of the database so that it can be read before the document opens, even a damaged one, and corrected by hand. It arrives with the dialog, and takes the theme from `window.json`.
 
 The right panel shows the details of what is selected, whichever view is open. No plugin takes over the whole panel.
 
