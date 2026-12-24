@@ -23,9 +23,8 @@ The basic app and review are done. The next ones, in this order for now, each de
 3. **Agents,** in this order:
    1. The Export and Import plugins (see "Export and import"). They are small, and try the permissions and the commands of plugins before agents use them.
    2. Settings: appearance, active plugins, backups, and the agents connected, with their permissions.
-   3. The ready-made relation types.
-   4. Commands for writing plugins.
-   5. MCP.
+   3. Commands for writing plugins.
+   4. MCP.
 4. **Sync through a folder.** It comes before the release because the current Nesso has it, and whoever moves to this app would lose it.
 5. **Release:** installing external plugins, publishing, Windows and Linux, updates.
 6. **Reading:** PDF, sources, excerpts. It comes after the release because the current Nesso doesn't have it, so nobody loses anything by moving.
@@ -72,8 +71,6 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 **Relation types**
 
 Always write "record type" in full: **relation types**, such as "causes", are content chosen by the person studying. How to merge two identical relations created on separate devices is decided with sync.
-
-**Ready-made types** are a list inside the app, which grows over time, and not plugins as in the current Nesso: one vocabulary has been enough. It starts from the nine names the import already knows. The list of types suggests their names, and one enters the document only when a relation uses it, as when typing a new name. One already there in another language isn't suggested again.
 
 A new arrow has no label until it gets a name. The current Nesso does this with a hidden default type.
 

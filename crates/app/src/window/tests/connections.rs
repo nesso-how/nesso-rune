@@ -143,6 +143,40 @@ fn the_type_of_a_relation_changes_and_goes_away() {
 }
 
 #[test]
+fn a_ready_made_type_is_in_the_document_only_once_chosen() {
+    let mut window = Window::scene("relation");
+    assert!(!window.names("relation-type").contains(&"depends on".into()));
+    let write = |window: &mut Window, typed, keys: &[Key], kind| {
+        window.click_on("text-input", "Type");
+        window.write(typed);
+        for key in keys {
+            window.press(key.clone());
+        }
+        let relation = format!("Spaced repetition > {kind} > Forgetting curve");
+        assert!(relations(window).contains(&relation), "{typed}: {kind}");
+    };
+    // Enter alone never completes one.
+    write(&mut window, "depends", &[Key::Enter], "depends");
+    write(
+        &mut window,
+        "contra",
+        &[Key::Down, Key::Enter],
+        "contradicts",
+    );
+
+    // A whole name comes before a longer one in use: a ready-made one, then one in use, then the
+    // one that the relation has.
+    let [curve, spaced] = [0, 1].map(|i| window.ui.state.details.concepts[i].id.clone());
+    let back = |kind| json!({ "source": *curve, "target": *spaced, "type": kind });
+    window.run("relation.create", back("often depends on"));
+    write(&mut window, "Depends on", &[Key::Enter], "depends on");
+    window.run("relation.create", back("depends on"));
+    write(&mut window, "often", &[Key::Enter], "often depends on");
+    write(&mut window, "Depends on", &[Key::Enter], "depends on");
+    write(&mut window, "DEPENDS ON", &[Key::Enter], "depends on");
+}
+
+#[test]
 fn a_type_with_spaces_around_it_is_not_a_change() {
     let mut window = Window::scene("relation");
     window.click_on("text-input", "Type");
@@ -194,7 +228,8 @@ fn a_concept_is_connected_to_another_of_the_project() {
     connect(&mut window, "spaced");
     let relation = "Forgetting curve > - > Spaced repetition";
     assert_eq!(relations(&window), [relation]);
-    // It is selected.
+    // It is selected, under the list of types.
+    window.press(Key::Escape);
     window.click("Invert");
     let inverted = "Spaced repetition > - > Forgetting curve";
     assert_eq!(relations(&window), [inverted]);

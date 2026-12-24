@@ -9,6 +9,7 @@ mod error;
 pub mod import;
 mod order;
 mod plugins;
+mod relation_types;
 mod settings;
 pub mod storage;
 
@@ -16,4 +17,5 @@ pub use commands::{Caller, Command, Transaction, commands, name_limit, orphans, 
 pub use error::{Error, ErrorCode};
 pub use order::ordered;
 pub use plugins::{Around, Asked, Plugins, Section, Select, Sources, Theme, View};
+pub use relation_types::suggested;
 pub use settings::chosen_theme;

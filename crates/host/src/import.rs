@@ -3,6 +3,7 @@
 use crate::{
     Caller, Error, ErrorCode,
     commands::{create, membership, new_id, relation_type},
+    relation_types::{READY_MADE, in_language},
     storage::Storage,
 };
 use nesso_core::{Id, Operation, Value};
@@ -26,21 +27,8 @@ const PRESETS: [&str; 8] = [
     "neutral", "sand", "peach", "rose", "sage", "mint", "sky", "lavender",
 ];
 
-/// The relation types that came with the previous Nesso: id, saved name, and the names shown in
-/// English, Italian, and Chinese. The first was the hidden default, which becomes no type.
-#[rustfmt::skip]
-const VOCABULARY: [(&str, &str, [&str; 3]); 10] = [
-    ("urn:uuid:c7aeeb73-f438-5bc6-a02b-87c06755a15d", "linksTo", ["", "", ""]),
-    ("urn:uuid:6e17da14-65d3-5752-a73b-c9be499e7dc1", "partOf", ["is part of", "è parte di", "属于"]),
-    ("urn:uuid:d0804bfa-37bc-507b-a469-8e0c4d694314", "causes", ["causes", "causa", "导致"]),
-    ("urn:uuid:5fc5360c-cc6d-5f1b-919b-460f1aebb2c1", "kindOf", ["is a kind of", "è un tipo di", "是一种"]),
-    ("urn:uuid:c397889b-cd8c-5ecb-ace8-2c64eb08b68e", "dependsOn", ["depends on", "dipende da", "依赖于"]),
-    ("urn:uuid:5dc6fba9-f6d9-5c8a-b8b0-4c2cab405d7a", "exampleOf", ["is an example of", "è un esempio di", "是…的例子"]),
-    ("urn:uuid:3370d2fa-93d4-546f-a673-40fecc6ece5c", "contradicts", ["contradicts", "contraddice", "与…矛盾"]),
-    ("urn:uuid:5c410d1e-66bf-5b83-ae3f-ee6b1516dd16", "defines", ["defines", "definisce", "定义"]),
-    ("urn:uuid:d0b446ba-f3c9-514b-a046-9611c1af18b5", "enables", ["enables", "rende possibile", "促成"]),
-    ("urn:uuid:2f232a4b-1ea4-55fc-a2df-eafad150c655", "precedes", ["precedes", "precede", "先于"]),
-];
+/// The relation type that was the hidden default, which becomes no type: its id and saved name.
+const NO_TYPE: (&str, &str) = ("urn:uuid:c7aeeb73-f438-5bc6-a02b-87c06755a15d", "linksTo");
 
 /// What a backup would add, already checked.
 #[derive(Debug)]
@@ -364,15 +352,12 @@ impl Storage {
 
 /// The name the previous Nesso showed. One that the person changed stays as it is.
 fn shown_name<'a>(id: &str, name: &'a str, language: Option<&str>) -> &'a str {
-    let mut vocabulary = VOCABULARY.iter();
-    let Some((_, _, names)) = vocabulary.find(|known| (known.0, known.1) == (id, name)) else {
-        return name;
-    };
-    match language {
-        Some("it") => names[1],
-        Some("zh-CN") => names[2],
-        _ => names[0],
+    if (id, name) == NO_TYPE {
+        return "";
     }
+    let mut known = READY_MADE.iter();
+    let known = known.find(|(old, code, _)| (*old, *code) == (id, name));
+    known.map_or(name, |(_, _, names)| in_language(names, language))
 }
 
 fn add<'a>(ids: &mut Ids<'a>, old: &'a str) -> Result<Id, Error> {
