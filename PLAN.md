@@ -318,7 +318,6 @@ Prefer configuration of existing tools over scripts of our own.
 | What | When |
 |---|---|
 | `nesso plugin check` on bundled plugins | with the CLI |
-| An app to install, made by hand with `rune bundle`, not signed by Apple. Not tried yet | for the trial week |
 | A release workflow for macOS, started by a `v*` tag: `rune bundle` signs the app and has Apple approve it. Updates wait for milestone 5 | after the trial week, if we go on |
 | A skill for writing plugins, for our agents and external ones. Other topics become skills, loaded only when needed, instead of making `AGENTS.md` longer | milestone 2 |
 | `retro`, a skill that looks at past sessions for repeated corrections | when there are enough sessions to learn from |
