@@ -28,8 +28,8 @@ use window::Nesso;
 
 fn app() -> App<Nesso> {
     let app = App::new(AppSpec {
-        // Both panels at their first widths, and 200 points for the center.
-        min_size: Some((780.0, 480.0)),
+        // Both panels at their first widths, and 320 points for the tabs and buttons of the center.
+        min_size: Some((900.0, 480.0)),
         scenes: scenes::SCENES,
         fonts: FONTS,
         families: FAMILIES,
