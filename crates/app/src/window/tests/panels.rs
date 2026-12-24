@@ -3,7 +3,7 @@ use rune::ChromeInsets;
 
 impl Window {
     /// Whether the Explorer and the details are shown.
-    fn panels(&self) -> [bool; 2] {
+    pub fn panels(&self) -> [bool; 2] {
         let nesso = &self.ui.state;
         [nesso.sidebar, nesso.details.pane].map(|pane| pane.is_open())
     }
@@ -53,19 +53,12 @@ fn hiding_a_panel_keeps_what_is_being_written_there() {
 #[test]
 fn a_hidden_panel_comes_back_to_be_written_in() {
     let mut window = Window::scene("hidden-both");
-    window.click("New concept");
-    window.write("Sleep");
-    window.press(Key::Enter);
-    assert_eq!(window.selected(), Some("Sleep"));
-    assert_eq!(window.panels(), [false, true]);
-
-    window.click("Hide the details");
     window.shortcut('l');
-    window.write("Forgetting");
+    window.write("Spaced");
     window.press(Key::Enter);
     window.write("slows down");
     window.press(Key::Enter);
-    let relation = "Sleep > slows down > Forgetting curve";
+    let relation = "Forgetting curve > slows down > Spaced repetition";
     assert!(connections::relations(&window).contains(&relation.into()));
     assert_eq!(window.panels(), [false, true]);
 

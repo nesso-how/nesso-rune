@@ -462,7 +462,7 @@ const views = {
           return;
         }
         if ([SOURCE, TARGET, CONNECT].includes(id)) return;
-        if (id || !double) return nesso.select(id ? [id].flat() : []);
+        if (id || !double) return nesso.select(id ? [id].flat() : [], { rename: double });
         create(project, x, y);
       },
       onDrag({ phase, ...event }) {

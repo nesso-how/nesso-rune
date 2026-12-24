@@ -63,9 +63,13 @@ pub fn outline_color(number: usize) -> Color {
 /// The text of the light or of the dark theme, whichever is easier to read on this color. Between
 /// the two, where neither is enough, it gets closer to black or white.
 pub fn text_on(color: Color) -> Color {
+    legible(theme_on(color).c.text_base, color, 4.5)
+}
+
+/// The light or the dark theme, whichever is easier to read on this color.
+pub fn theme_on(color: Color) -> &'static Kit {
     // Under this luminance white has more contrast than black.
-    let text = theme(color.luminance() < 0.179).c.text_base;
-    legible(text, color, 4.5)
+    theme(color.luminance() < 0.179)
 }
 
 fn build(dark: bool) -> Kit {

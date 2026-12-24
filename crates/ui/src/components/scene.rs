@@ -2,13 +2,14 @@
 //! The wheel and two fingers zoom around the pointer; dragging the empty space moves the plane, or
 //! draws a rectangle with Shift.
 
-use super::icon_button::icon_button;
-use crate::{Theme, icons};
+use super::{icon_button::icon_button, text_field::TextInput};
+use crate::{Theme, icons, text_on, theme_on};
 use rune::{
     Align, Color, Drag, El, LineCap, Live, LiveText, Path, Phase, Pixels, Shape, TextStyle, Tx,
     canvas, el, row, text,
 };
 use rune_kit::headless::{
+    TextField,
     node_graph::distance_to_path,
     zoom_pan::{CanvasBounds, ZoomPanGeom},
 };
@@ -112,6 +113,8 @@ pub struct Camera {
     small: Live<f32>,
     /// The scale of the texts with an edge, over that of the plane.
     edged: Live<f32>,
+    /// The same for [`field_over`], which is never smaller than at 100%.
+    legible: Live<f32>,
     offset: Live<[f32; 2]>,
     /// The scale as a percentage.
     zoom: LiveText,
@@ -123,6 +126,11 @@ pub struct Camera {
     /// What to show as soon as the size is known.
     fitting: Cell<Option<[f32; 4]>>,
     revealed: Cell<Option<[f32; 4]>>,
+    /// What the scene last drew: its rectangles, and where its texts are.
+    boxes: RefCell<Rc<Vec<TargetBox>>>,
+    texts: RefCell<Vec<([f32; 2], TextStyle)>>,
+    /// Where [`field_over`] last was, at 100%.
+    field: Cell<Option<[f32; 4]>>,
     /// The rectangle being drawn, in points of the element.
     drawn: Live<[f32; 4]>,
     gesture: RefCell<Gesture>,
@@ -143,11 +151,14 @@ enum Gesture {
     Drag(String),
 }
 
+type TargetBox = ([f32; 4], Target);
+
 #[derive(Clone)]
 struct Target {
     id: String,
     drag: bool,
     layer: usize,
+    color: Option<Color>,
 }
 
 const MARGIN: f32 = 40.0;
@@ -185,6 +196,7 @@ impl Default for Camera {
             scale: Live::new(1.0),
             small: Live::new(1.0),
             edged: Live::new(1.0),
+            legible: Live::new(1.0),
             offset: Live::new([0.0; 2]),
             zoom: LiveText::new("100%"),
             all: Cell::default(),
@@ -192,6 +204,9 @@ impl Default for Camera {
             fitted: RefCell::default(),
             fitting: Cell::default(),
             revealed: Cell::default(),
+            boxes: RefCell::default(),
+            texts: RefCell::default(),
+            field: Cell::default(),
             drawn: Live::new(NOWHERE),
             gesture: RefCell::default(),
             clicked: RefCell::default(),
@@ -238,6 +253,7 @@ impl Camera {
         self.scale.set(scale);
         self.small.set(if scale < READABLE { 0.0 } else { 1.0 });
         self.edged.set(scale.recip().min(1.0));
+        self.legible.set(scale.recip().max(1.0));
         self.offset.set(offset);
         self.zoom.set(format!("{:.0}%", scale * 100.0));
     }
@@ -304,7 +320,7 @@ impl Camera {
     fn drag(
         &self,
         drag: &Drag,
-        boxes: &[([f32; 4], Target)],
+        boxes: &[TargetBox],
         hit: impl Fn([f32; 2], f32) -> Option<Target>,
     ) -> Option<SceneEvent> {
         let (scale, by) = (self.scale.get(), [drag.dx, drag.dy]);
@@ -389,6 +405,7 @@ pub fn scene<S: 'static>(
     on_event: impl Fn(&mut S, SceneEvent, &mut Tx) + 'static,
 ) -> El {
     let mut boxes = Vec::new();
+    let mut written = Vec::new();
     let mut lines = Vec::new();
     let mut plane = Vec::new();
     // The scene is drawn whole at every change, and its rectangles jump: so must its texts, and the
@@ -412,7 +429,7 @@ pub fn scene<S: 'static>(
                         ([color, edge], rect.fill(color).border(width, edge))
                     }));
                 }
-                boxes.extend(rects.into_iter().zip(targets.each(at)));
+                boxes.extend(rects.into_iter().zip(targets.each(at, color)));
             }
             Layer::Curves {
                 curves,
@@ -428,7 +445,7 @@ pub fn scene<S: 'static>(
                 plane.extend(
                     together(curves.as_flattened(), drawn).map(|shape| ([color; 2], shape)),
                 );
-                lines.extend(curves.into_iter().zip(targets.each(at)));
+                lines.extend(curves.into_iter().zip(targets.each(at, None)));
             }
             Layer::Arcs { arcs, width, color } => {
                 let corners = arcs.iter().flat_map(|[x, y, radius, ..]| {
@@ -465,6 +482,7 @@ pub fn scene<S: 'static>(
                 hides,
                 edge,
             } => {
+                written.extend(points.iter().map(|point| (*point, style)));
                 let texts = points.iter().zip(texts).map(|([x, y], content)| {
                     let struck = if strikethrough { content.len() } else { 0 };
                     let text = text(content)
@@ -510,6 +528,8 @@ pub fn scene<S: 'static>(
     camera.revealed.set(reveal);
 
     let boxes = Rc::new(boxes);
+    camera.boxes.replace(boxes.clone());
+    camera.texts.replace(written);
     let targets = boxes.clone();
     let hit = Rc::new(move |[x, y]: [f32; 2], reach: f32| {
         let inside = |[left, top, w, h]: [f32; 4]| {
@@ -528,12 +548,12 @@ pub fn scene<S: 'static>(
         let nearest = near.min_by(|(a, _), (b, _)| a.total_cmp(b));
         nearest.map(|(_, target)| target).or(inside).cloned()
     });
-    let [sized, left, wheeled, pinched, dragged] = [(); 5].map(|()| camera.clone());
+    let [sized, left, dragged] = [(); 3].map(|()| camera.clone());
     let scene = match on_hover {
         Some(on_hover) => hovers(el(), camera, hit.clone(), on_hover),
         None => el(),
     };
-    scene
+    zooms(scene, camera)
         .w_full()
         .h_full()
         .clip_rounded(0.0)
@@ -551,19 +571,6 @@ pub fn scene<S: 'static>(
             left.fitted.take();
             left.fitting.set(Some(left.all.get()));
             left.size.take();
-        })
-        .on_wheel_any(move |wheel, tx| {
-            // As fast as in the previous Nesso; Rune Kit's own is seven times faster.
-            wheeled.zoom([wheel.x, wheel.y], (wheel.dy * 0.002).exp2());
-            tx.live_only();
-            true
-        })
-        .on_magnify_any(move |pinch, tx| {
-            // Also as there, where a browser turns a pinch into a wheel.
-            let by = (1.0 + pinch.delta).max(0.01).powf(2.0 * LN_2);
-            pinched.zoom([pinch.x, pinch.y], by);
-            tx.live_only();
-            true
         })
         .on_drag(move |state: &mut S, drag: &mut Drag, tx| {
             match dragged.drag(drag, &targets, &*hit) {
@@ -591,6 +598,75 @@ pub fn scene<S: 'static>(
                 .fill(theme.alpha(theme.c.bg_icon_button_contrast, 0.08))
                 .border(1.0, theme.c.bg_icon_button_contrast),
         )
+}
+
+fn zooms(el: El, camera: &Rc<Camera>) -> El {
+    let [wheeled, pinched] = [(); 2].map(|()| camera.clone());
+    el.on_wheel_any(move |wheel, tx| {
+        // As fast as in the previous Nesso; Rune Kit's own is seven times faster.
+        wheeled.zoom([wheel.x, wheel.y], (wheel.dy * 0.002).exp2());
+        tx.live_only();
+        true
+    })
+    .on_magnify_any(move |pinch, tx| {
+        // Also as there, where a browser turns a pinch into a wheel.
+        let by = (1.0 + pinch.delta).max(0.01).powf(2.0 * LN_2);
+        pinched.zoom([pinch.x, pinch.y], by);
+        tx.live_only();
+        true
+    })
+}
+
+/// To write the text of a rectangle of the scene in its place, in its color and in the style of the
+/// text at its center: goes over the scene, as large as it. `shown` is what the field shows, and as
+/// that grows, so does the field. None if no rectangle has this id, or the scene isn't on screen.
+pub fn field_over(camera: &Rc<Camera>, id: &str, shown: &str, field: TextInput) -> Option<El> {
+    let [visible, _] = camera.size.get();
+    let boxes = camera.boxes.borrow();
+    let found = boxes.iter().filter(|_| visible > 0.0);
+    // One without a color is only there to be clicked.
+    let ([x, y, w, h], color) = found
+        .rev()
+        .find_map(|(place, target)| Some((place, target.color.filter(|_| target.id == id)?)))?;
+    let [left, top] = [x + w / 2.0, y + h / 2.0];
+    // Its caret and its selection must also be seen on that color.
+    let mut theme = theme_on(color).clone();
+    theme.c.text_base = text_on(color);
+    let texts = camera.texts.borrow();
+    // Rounded on their own, the two can differ by a little.
+    let near = |[x, y]: [f32; 2]| (x - left).abs() < 0.5 && (y - top).abs() < 0.5;
+    let style = texts.iter().find(|(point, _)| near(*point));
+    let style = style.map_or(theme.ty.ui, |(_, style)| *style);
+
+    let widest = (visible - 2.0 * MARGIN - 1.0) / camera.scale.get().max(1.0);
+    let written = rune::text::measure(shown, &[], style, None).0.ceil() + 22.0;
+    let width = w.max(written + 4.0).min(widest);
+    let place = [left - width / 2.0, top - h / 2.0, width, *h];
+    if camera.field.replace(Some(place)) != Some(place) {
+        let [width, height] = [width, *h].map(|side| side * camera.legible.get());
+        camera.reveal([left - width / 2.0, top - height / 2.0, width, height]);
+    }
+    let field = field.plain().text_style(style);
+    let field = field.width(Some(written.min(width)));
+    let field = TextField::textbox_container(row().center())
+        .absolute(place[0], place[1])
+        .size(width, *h)
+        .radius(theme.radius.sm)
+        .fill(color)
+        .border(1.0, theme.c.bg_icon_button_contrast)
+        .live_scale(&camera.legible)
+        .child(field.build(&theme));
+    let plane = el()
+        .absolute(0.0, 0.0)
+        .origin(0.0, 0.0)
+        .live_scale(&camera.scale)
+        .live_offset(&camera.offset)
+        .instant_changes()
+        .child(field);
+    let closed = camera.clone();
+    let over = zooms(el(), camera).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+    let over = over.clip_rounded(0.0).child(plane);
+    Some(over.on_unmount_any(move |_| closed.field.set(None)))
 }
 
 /// A scene with the zoom and some buttons over it: first one, called `show_all`, for the caller to
@@ -665,11 +741,14 @@ fn hovers<S: 'static>(
 }
 
 impl Targets {
-    fn each(self, layer: usize) -> impl Iterator<Item = Target> {
+    fn each(self, layer: usize, color: Option<Color>) -> impl Iterator<Item = Target> {
         let drag = self.drag;
-        self.ids
-            .into_iter()
-            .map(move |id| Target { id, drag, layer })
+        self.ids.into_iter().map(move |id| Target {
+            id,
+            drag,
+            layer,
+            color,
+        })
     }
 }
 
