@@ -49,7 +49,7 @@ In this order for now, each defined when its turn comes:
 2. **Agents,** in this order:
    1. CLI and permissions.
    2. Settings: appearance, active plugins, and the agents connected, with their permissions.
-   3. Themes and vocabularies as plugins. They come before the commands for writing plugins, so that those aren't shaped around Maps alone.
+   3. Themes as plugins, before the commands for writing plugins, so that those aren't shaped around Maps alone. Also the ready-made relation types.
    4. Commands for writing plugins.
    5. MCP.
 3. **Reading:** PDF, sources, excerpts.
@@ -71,7 +71,7 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 
 | Level | Question | Contains |
 |---|---|---|
-| Plugin | What do you do with it? | maps, reading, review, import/export, themes, vocabularies |
+| Plugin | What do you do with it? | maps, reading, review, import/export, themes |
 | Host | Where is it saved, who connects? | storage, network, commands, plugin runtime, sync |
 | Core | What is valid? | records, operations, undo, references, permissions |
 
@@ -89,6 +89,8 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 **Relation types**
 
 Always write "record type" in full: **relation types**, such as "causes", are content chosen by the person studying. How to merge two identical relations created on separate devices is decided with sync.
+
+**Ready-made types** are a list inside the app, which grows over time, and not plugins as in the current Nesso: nobody needed more than one vocabulary. It starts from the ten the import already knows. The list of types suggests their names, and one enters the document only when a relation uses it, as when typing a new name. One already there in another language isn't suggested again.
 
 A new arrow has no label until it gets a name. The current Nesso does this with a hidden default type.
 
@@ -168,12 +170,9 @@ How they work is in `ARCHITECTURE.md`; still to build:
 - No lock for the map, which the current Nesso has.
 - **On the graph,** as today: filters by project and by group, and colored outlines around their concepts. The window remembers the filter and the closed groups. Two additions: "Show on graph" in the menu of a project opens the graph with that project included, and a button next to "Show everything", there only while a filter is active, says how many projects are included or hidden and clears it. **Proposal:** leave the relations without a color, unlike today, because the rings around the concepts already say which project they are in. To choose by looking at both.
 
-**Themes and vocabularies**
+**Themes**
 
-They are only data, without code, as in the current Nesso.
-
-- **A theme** declares its light and dark colors. The one in use is chosen in the settings.
-- **A vocabulary** declares a set of relation types. **Proposal:** while it is active, the list of types suggests its names, and a type enters the document only when a relation uses it, as when typing a new name. So turning the plugin off leaves the relations as they are, and there is nothing to clean up.
+A theme is only data, without code, as in the current Nesso: it declares its light and dark colors. The one in use is chosen in the settings.
 
 **Examples of other plugin records**
 
