@@ -293,6 +293,12 @@ The CLI, scripts, and the two permissions, read or read and edit, are in `ARCHIT
 | `nesso plugin snap` | image and structure of a scene |
 | `nesso plugin check` | checks the package before publishing |
 
+**How an agent learns to write one:** from the CLI alone, which works with any agent that has a terminal and always describes the version installed. There is no skill, which would be a second copy to install and keep up to date.
+
+- `nesso help` says in one line that plugins can be written, and `nesso help plugin` explains how the work goes. The whole API is in `nesso plugin spec`.
+- `nesso plugin new` also writes a short `AGENTS.md` that points to these commands, for whoever opens the plugin later.
+- If an agent can't write a plugin starting from `nesso help`, those texts get better.
+
 ### Sync through a folder
 
 Computers exchange operations through a folder that a service such as iCloud Drive or Dropbox shares, as in the current Nesso. Each writes only its own files there, so the service never has to choose between two versions of one.
@@ -359,7 +365,6 @@ Prefer configuration of existing tools over scripts of our own.
 |---|---|
 | `nesso plugin check` on bundled plugins | with the CLI |
 | A release workflow for macOS, started by a `v*` tag: `rune bundle` signs the app and has Apple approve it. Updates wait for milestone 6 | to decide |
-| A skill for writing plugins, for our agents and external ones. Other topics become skills, loaded only when needed, instead of making `AGENTS.md` longer | milestone 3 |
 | `retro`, a skill that looks at past sessions for repeated corrections | when there are enough sessions to learn from |
 | `SECURITY.md` | before giving the app to anyone |
 | `CHANGELOG.md`, the release process, and a `release` skill | with the release workflow |
