@@ -35,7 +35,8 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 **Order**, for what is left:
 
 1. Filters and outlines on the graph.
-2. Trying by hand what is listed below, then an installed app and the trial week.
+2. What the maintainer missed while trying: the boxes and the border of a selected concept as in the current Nesso, hiding the panels, renaming on the map, pasting copies.
+3. Trying by hand what is listed below, then an installed app and the trial week.
 
 **To try by hand.** What needs gestures or a real window is merged after its tests and listed here. Remove each once tried. Nothing is left for now.
 
@@ -150,8 +151,13 @@ How they work is in `ARCHITECTURE.md`; still to build:
 
 - Dragging stays under 16.7 ms a frame in a release build with 200 concepts and their relations.
 
+- **The dot of a box:** when exactly the concepts of a box are selected, it has a dot as a concept does. Dragging it to a concept connects each of them to it, and to an empty spot creates a concept connected to all. The dot of a concept dropped on a box connects it to each of its concepts. Always one undo step.
+
 **Controls of the map**
 
+- **Renaming on the map:** a double click on a concept, or Enter with one selected, opens a field in its place, which follows the map as it moves and zooms. Without it, a concept can't be renamed while the right panel is hidden. The field belongs to the app, and `ui.scene` gives plugins a way to open it: they can't draw one, because it has to keep its cursor and text.
+- **Pasting where it was copied** creates new concepts, with the same name, note, and look, and the relations between them, but not those to others. In another project they stay the same concepts, shared.
+- **As in the current Nesso:** a selected concept has a thin border with a soft halo, and a box is see-through with a dashed border.
 - **Cmd+B, Cmd+I, and Cmd+Shift+X** for the style of the selected concepts, as today, once plugins can declare shortcuts with Cmd.
 - **In the header,** a plugin has only the tab of its view, so it doesn't compete for room with the buttons there.
 - No lock for the map, which the current Nesso has.
@@ -178,6 +184,10 @@ The navbar stays as in the current Nesso. Neither it nor the Explorer is extensi
 
 - **View:** fills the central content. Still to build is a tab for each in the navbar, once there are two. A view's controls live in the view.
 - **Section:** a block in the right panel. Still to build is reordering and hiding them, once there are at least two.
+
+**Hiding the panels.** A button hides or shows the Explorer, and another the right panel. The window remembers it.
+
+The row of the graph in the Explorer shows how many concepts there are, as today.
 
 **Settings** is a dialog. It takes the light and dark switch from the bottom of the Explorer, and adds going back to following the system.
 
