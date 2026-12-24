@@ -5,6 +5,7 @@
 //! cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png --theme dark
 //! ```
 
+mod colors;
 mod explorer;
 mod messages;
 mod plane;
@@ -12,6 +13,7 @@ mod right_panel;
 
 use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::choice::ComboboxState;
+use nesso_ui::components::color_picker::MIXED;
 use nesso_ui::components::context_menu::{MenuItem, context_menu};
 use nesso_ui::components::icon_button::{icon_button, toggle_button};
 use nesso_ui::components::link::link;
@@ -43,6 +45,7 @@ struct Gallery {
     checked: bool,
     note: Note,
     plane: plane::Plane,
+    colors: colors::Colors,
 }
 
 impl Gallery {
@@ -60,6 +63,7 @@ impl Gallery {
             checked: false,
             note: Note::default(),
             plane: plane::Plane::new(),
+            colors: colors::Colors::default(),
         }
     }
 
@@ -112,6 +116,19 @@ const SCENES: &[(&str, Open)] = &[
     ("choice-new", |g| {
         g.show(choice);
         g.right.type_kind("exa");
+    }),
+    ("color-picker", |g| g.show(colors::buttons)),
+    ("color-picker-preset", |g| {
+        g.show(colors::buttons);
+        g.colors.open("sage");
+    }),
+    ("color-picker-code", |g| {
+        g.show(colors::buttons);
+        g.colors.open("#3b82c4");
+    }),
+    ("color-picker-mixed", |g| {
+        g.show(colors::buttons);
+        g.colors.open(MIXED);
     }),
     ("section", |g| {
         g.show(|g, theme, _| col().w(320.0).child(right_panel::projects(g, theme)));

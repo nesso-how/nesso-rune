@@ -2,6 +2,7 @@
 
 use crate::{
     center,
+    colors::{self, Picker},
     details::{self, Details},
     explorer::{self, Explorer},
     graph::{self, Graph},
@@ -42,6 +43,7 @@ pub struct Nesso {
     /// Of the map.
     pub camera: Rc<Camera>,
     pub question: Option<Question>,
+    pub picker: Picker,
     pub search: Search,
     pub import: Importing,
     pub problems: Problems,
@@ -132,6 +134,7 @@ impl Nesso {
             details: Details::new(),
             graph: Graph::new(),
             question: None,
+            picker: Picker::default(),
             search: Search::default(),
             import: Importing::default(),
             problems: Problems::default(),
@@ -230,6 +233,7 @@ impl Nesso {
 
     /// Closing the window comes here too. The answer is no until everything is on disk.
     pub fn quit(&mut self, reason: QuitReason, tx: &mut Tx) -> QuitResponse {
+        colors::close(self, tx);
         explorer::finish_rename(self);
         details::finish_edit(self);
         let effects = match step(&mut self.phase, Event::Close) {
@@ -359,13 +363,16 @@ fn now() -> i64 {
 /// Before each frame. Returns whether to draw the window again.
 pub fn poll(nesso: &mut Nesso, now: f64, tx: &mut Tx) -> bool {
     let toast = import::poll(nesso, now);
-    graph::poll(nesso, tx) || toast
+    let picker = colors::poll(nesso, tx);
+    graph::poll(nesso, tx) || toast || picker
 }
 
 pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, _: &mut Tx) -> bool {
     // A dialog keeps the keys for itself.
-    let dialog =
-        nesso.question.is_some() || nesso.search.list.is_open() || nesso.import.phase.is_open();
+    let dialog = nesso.question.is_some()
+        || nesso.picker.is_open()
+        || nesso.search.list.is_open()
+        || nesso.import.phase.is_open();
     if dialog || !matches!(nesso.phase, Phase::Open(_)) {
         return false;
     }
@@ -449,6 +456,7 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
         Phase::Open(_) | Phase::Closing => {
             search::view(nesso, theme, &mut overlays);
             import::view(nesso, theme, &mut overlays);
+            colors::view(nesso, theme, &mut overlays);
             let side = explorer::view(nesso, dark, system.leading, &mut overlays);
             let panel = details::view(nesso, theme, system.trailing, &mut overlays);
             let (actions, content) = if nesso.explorer.open.is_some() {

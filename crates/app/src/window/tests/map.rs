@@ -689,8 +689,9 @@ fn a_stored_color_that_is_not_valid_is_drawn_as_none() {
     let gold = Fields::from([("color".into(), Value::Text("gold".into()))]);
     let painted = window.document().list("maps.node", &gold).unwrap();
     assert_eq!(painted.len(), window.nodes());
+    window.click_on("label", "Memory");
+    assert!(window.shows("No color", BUTTONS));
     assert!(!window.shows("Try again", BUTTONS));
-    window.place("Memory");
 }
 
 #[test]

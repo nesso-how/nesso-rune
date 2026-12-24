@@ -34,9 +34,7 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 
 **Order**, for what is left:
 
-1. The rest of the map, a PR for each:
-   1. Choosing the color of concepts, in the section that has their style.
-   2. Boxes around nearby concepts, with their button.
+1. The rest of the map: boxes around nearby concepts, with their button.
 2. Copy, cut, and paste.
 3. Filters and outlines on the graph.
 4. Trying by hand what is listed below, then an installed app and the trial week.
@@ -50,6 +48,7 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 - On the map and on the graph, a click with Cmd, Ctrl, or Shift adds to the selection, and dragging with Shift draws a rectangle that follows the pointer. Ctrl+click must not open a menu instead.
 - Dragging one of several selected concepts moves them together, and Cmd+Z brings them all back.
 - In "Style on the map", the tooltips of the three buttons, and whether an edge is clear enough for a style that only some of the selected concepts have.
+- The color picker: dragging in it shows the color on the map without a delay, Esc during the drag brings back the old one, and a code can be pasted.
 - A click on the shared segment of an arrow, or on its type, selects all its relations, and dragging the dot at its end moves them together. Near the other concepts the arrow can split while it is dragged, and the dot then disappears; after the release it is there only if they still share one arrow.
 
 **Done when** the maintainer has used it for a week on real projects. If the old Nesso is still the one they go back to, we find out why before going on.
@@ -127,12 +126,6 @@ Each plugin's details are decided when that plugin is designed. The API can chan
 
 **API**
 
-`ui.color({ label, color, onChange })` is a swatch that opens a color picker, for the section of Maps:
-
-- `color` is a preset, `#rrggbb`, nothing, or `"mixed"`. `onChange({ phase, color })` has `move` while choosing, `end` with the choice, or `cancel`.
-- The app draws the picker over the window and keeps it open: the square, the hue, and the field for the code of Rune Kit, with a row of ours for "No color" and the eight presets, which are saved by name. While it is open it has the keyboard. Closing it with a valid code in the field is an `end`.
-- Maps shows the color of a `move` on the map without saving it, and runs `maps.style` only at the `end`, so a choice is one undo step.
-
 Agents and sync will write operations in the same shape as `apply`.
 
 - There is no `watch`.
@@ -209,13 +202,13 @@ The sections still to build, for example:
 
 | Selection | App sections | Plugin sections |
 |---|---|---|
-| Concept | | Maps: color, with the style. Review: next date. Reading: linked excerpts |
+| Concept | | Review: next date. Reading: linked excerpts |
 | Excerpt | | Reading: text, source, create concept |
 | Nothing | | Reading: project sources |
 
 Each "…" menu acts on what it sits next to. Still to build is the one in the navbar, for the open project, with plugin commands only, as today.
 
-The right panel can shrink to 200 px, as today, and every section has to fit. So Maps shows the color as one swatch that opens the presets and a custom color, not as a row of presets.
+The right panel can shrink to 200 px, as today, and every section has to fit.
 
 **Selection**
 
@@ -237,7 +230,7 @@ Selecting concepts and relations, also several, is in `ARCHITECTURE.md`; still t
 Still to build:
 
 - **The other components we use**, re-exported from Rune Kit, plus the few it lacks. They arrive when a screen needs them. We adapt them first through the theme, and with our own code only where that isn't enough.
-- **The same components for plugins**, besides `ui.button`, which has only an icon: `@rune/ui` has only boxes and text, so each plugin would otherwise draw its own button. Each arrives when a plugin needs it, but before others start writing plugins there are at least a button with text, a text field, a checkbox, and a menu: a plugin can draw other controls by itself, but not a text field, which has to keep its cursor and text.
+- **The same components for plugins**, besides `ui.color` and `ui.button`, which has only an icon: `@rune/ui` has only boxes and text, so each plugin would otherwise draw its own button. Each arrives when a plugin needs it, but before others start writing plugins there are at least a button with text, a text field, a checkbox, and a menu: a plugin can draw other controls by itself, but not a text field, which has to keep its cursor and text.
 - **A web gallery**, perhaps, as a catalog for plugin authors.
 
 | Rule | Checked by |
@@ -246,12 +239,6 @@ Still to build:
 | Plugins don't build their own controls | `nesso plugin check` only warns, since plugins need clicks and drags |
 | One component per purpose; differences are named variants, not free styling | review |
 | What appears in two places moves to `crates/ui` | review |
-
-Milestone 1 still needs these. "Rune Kit" means the component exists there, not that it already fits.
-
-| Where | Component | Starts from |
-|---|---|---|
-| Right panel | color picker, with the map | Rune Kit |
 
 ### Agents
 
