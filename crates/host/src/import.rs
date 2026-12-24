@@ -14,10 +14,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// The only versions read: of the backup, of the document in it, and of the document's graph.
+/// The only versions read: of the backup, of the document in it, of the document's graph, and of
+/// what plugins saved.
 const BACKUP: i64 = 2;
 const DOCUMENT: i64 = 13;
 const GRAPH: i64 = 4;
+const PLUGIN_STORAGE: i64 = 4;
 
 /// The names of the colors that follow the theme; any other is `#rrggbb`.
 const PRESETS: [&str; 8] = [
@@ -49,6 +51,8 @@ pub struct Import {
     pub projects: usize,
     pub concepts: usize,
     pub relations: usize,
+    /// How concepts were recalled in reviews.
+    pub ratings: usize,
     /// Left out because they connect a concept to itself.
     pub self_relations: usize,
     /// Left out because their types have the same name, so another one says the same.
@@ -56,9 +60,9 @@ pub struct Import {
     /// What creates everything but the relations and their types.
     commands: Vec<(&'static str, Json)>,
     types: Types,
-    /// The records of the Maps plugin: where the concepts are and how they look, and how the
-    /// relations are bent.
-    places: Vec<Operation>,
+    /// The records of the Maps plugin, where the concepts are and how they look, and how the
+    /// relations are bent; and those of the Review plugin, the ratings.
+    of_plugins: Vec<Operation>,
 }
 
 /// The name of each relation type and the ids of its relations, by source and target. The key is
@@ -123,21 +127,19 @@ pub fn read(file: &Path) -> Result<Import, Error> {
     check_version(&backup["version"], BACKUP)?;
     let document = &backup["records"]["document"];
     check_version(&document["version"], DOCUMENT)?;
-    let date = text(&backup, "createdAt")?;
-    let sql = "SELECT CAST(round(1000 * unixepoch(?1, 'subsec')) AS INTEGER)";
-    let date: Option<i64> =
-        Connection::open_in_memory()?.query_row(sql, [date], |row| row.get(0))?;
+    let dates = Connection::open_in_memory()?;
     let mut import = Import {
-        date: date.ok_or_else(|| invalid("its date isn't valid"))?,
+        date: date(&dates, text(&backup, "createdAt")?)?,
         groups: 0,
         projects: 0,
         concepts: 0,
         relations: 0,
+        ratings: 0,
         self_relations: 0,
         identical_relations: 0,
         commands: Vec::new(),
         types: Types::new(),
-        places: Vec::new(),
+        of_plugins: Vec::new(),
     };
     let (graph, workspace) = (&document["graph"], &document["workspace"]);
     // Saved before the first concept.
@@ -148,6 +150,7 @@ pub fn read(file: &Path) -> Result<Import, Error> {
     let language = &backup["records"]["preferences"]["preferences"]["locale"];
     let (concepts, types) = import.read_graph(list(graph, "@graph")?, language.as_str())?;
     import.read_maps(workspace, &concepts, &types)?;
+    import.read_ratings(&backup["records"]["plugin-storage"], &concepts, &dates)?;
     Ok(import)
 }
 
@@ -259,7 +262,7 @@ impl Import {
                         let given = member[style].as_bool();
                         fields.extend(given.map(|given| (style, Value::Bool(given))));
                     }
-                    self.places.push(on_map("maps.node", fields));
+                    self.of_plugins.push(on_map("maps.node", fields));
                 }
                 members.insert(old, membership);
             }
@@ -284,11 +287,49 @@ impl Import {
                 if let Some((relation, curve)) = read()
                     && bent.insert(relation)
                 {
-                    self.places.push(curve);
+                    self.of_plugins.push(curve);
                 }
             }
         }
         self.projects = projects.len();
+        Ok(())
+    }
+
+    /// The backup has the last 20 of each concept.
+    fn read_ratings(
+        &mut self,
+        storage: &Json,
+        concepts: &Ids,
+        dates: &Connection,
+    ) -> Result<(), Error> {
+        if storage.is_null() {
+            return Ok(());
+        }
+        check_version(&storage["version"], PLUGIN_STORAGE)?;
+        let plugins = list(storage, "plugins")?.iter();
+        // The other one with this name would be a copy that its developer tries.
+        let review = |it: &&Json| it["pluginId"] == "@nesso-how/review" && it["local"] == false;
+        for plugin in plugins.filter(review) {
+            for record in list(plugin, "records")? {
+                let concept = record["scope"]["id"].as_str();
+                let Some(concept) = concept.and_then(|id| concepts.get(id)) else {
+                    continue;
+                };
+                for rating in list(&record["value"], "logs")? {
+                    let given = rating["rating"].as_u64().filter(|it| (1..=4).contains(it));
+                    let given = given.ok_or_else(|| invalid("a rating isn't from 1 to 4"))?;
+                    let at = date(dates, text(rating, "reviewTime")?)?;
+                    let fields = [
+                        ("concept".into(), Value::Ref(concept.clone())),
+                        ("at".into(), Value::Date(at)),
+                        ("rating".into(), Value::Number(given as f64)),
+                    ];
+                    let rating = create("review.answer", new_id()?, fields.into());
+                    self.of_plugins.push(rating);
+                    self.ratings += 1;
+                }
+            }
+        }
         Ok(())
     }
 }
@@ -314,7 +355,7 @@ impl Storage {
                     operations.push(create("relation", id, fields.collect()));
                 }
             }
-            operations.extend(import.places);
+            operations.extend(import.of_plugins);
             commands.changes.apply(operations, permissions)?;
             Ok(())
         })
@@ -345,6 +386,13 @@ fn add<'a>(ids: &mut Ids<'a>, old: &'a str) -> Result<Id, Error> {
 fn find(ids: &Ids, old: &str) -> Result<Id, Error> {
     let id = ids.get(old).cloned();
     id.ok_or_else(|| invalid(format!("{old} is missing")))
+}
+
+/// In milliseconds since 1970 UTC.
+fn date(sqlite: &Connection, text: &str) -> Result<i64, Error> {
+    let sql = "SELECT CAST(round(1000 * unixepoch(?1, 'subsec')) AS INTEGER)";
+    let date: Option<i64> = sqlite.query_row(sql, [text], |row| row.get(0))?;
+    date.ok_or_else(|| invalid("a date isn't valid"))
 }
 
 fn text<'a>(json: &'a Json, name: &str) -> Result<&'a str, Error> {
