@@ -19,6 +19,7 @@ id = "dev.nesso.next"
 icon = "icon.icns"
 category = "public.app-category.education"
 formats = ["app"]
+resources = ["it.lproj"]
 sign-identity = "-"
 
 [dependencies]

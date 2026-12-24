@@ -8,21 +8,21 @@ use crate::{
     explorer::{self, Explorer},
     graph::{self, Graph},
     import::{self, Importing},
-    messages::{self, Question},
+    messages::{self, About, Question, explain},
     plugins::{self, Handled, Handlers},
     remembered,
     search::{self, Search},
 };
 use nesso_core::{Author, Document, Permissions};
 use nesso_host::{
-    Caller, Error, ErrorCode, Plugins,
+    Caller, Error, Plugins,
     storage::{Problems, Recovery, Storage, recovery, restore, start_from_empty},
 };
 use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::panel_header::{after_button, title, window_header};
 use nesso_ui::components::scene::Camera;
 use nesso_ui::components::split_view::{PaneState, pane, split_view};
-use nesso_ui::{Theme, root, theme, tooltips};
+use nesso_ui::{Theme, root, t, theme, tooltips};
 use rune::machine::Effects;
 use rune::{
     AppHandle, ColorScheme, Cx, El, Icon, Key, KeyEvent, Mods, QuitReason, QuitResponse, Tx,
@@ -234,7 +234,7 @@ impl Nesso {
                 self.work("close document", self.closing(storage), Self::handle);
             }
             Effect::WarnUnsaved(error) => {
-                self.question = Some(Question::Unsaved(error.message));
+                self.question = Some(Question::Unsaved(explain(&error, About::Document)));
             }
             Effect::Quit => tx.quit(),
         }
@@ -298,7 +298,7 @@ impl Nesso {
             explorer::finish_rename(self);
         }
         let Phase::Open(storage) = &mut self.phase else {
-            self.refused = Some("The document is closing".into());
+            self.refused = Some(t!("error.closing").into());
             return None;
         };
         let person = Caller {
@@ -315,13 +315,7 @@ impl Nesso {
                 Some(answer)
             }
             Err(error) => {
-                // The host's message is about ids.
-                let twin = nesso_core::ErrorCode::IdenticalRelations;
-                self.refused = Some(if error.code == ErrorCode::Core(twin) {
-                    "These concepts already have a relation like this; choose another type".into()
-                } else {
-                    error.message
-                });
+                self.refused = Some(explain(&error, About::Document));
                 None
             }
         }
@@ -332,7 +326,7 @@ impl Nesso {
         if let Phase::Open(storage) = &mut self.phase {
             let mut plugins = plugins::none(self.camera.clone(), self.handlers.clone());
             if let Err(error) = plugins.enable(plugins::bundled(), storage) {
-                self.refused = Some(error.message);
+                self.refused = Some(explain(&error, About::Document));
             }
             self.plugins = Rc::new(plugins);
         }
@@ -460,21 +454,19 @@ pub fn shortcut(letter: char) -> String {
 }
 
 /// Hides or shows a panel. It is in the header of the panel, or in that of the center at the same
-/// place while the panel is hidden.
+/// place while the panel is hidden. `label` is what pressing it does now.
 pub fn panel_button(
     theme: &'static Theme,
     icon: &'static Icon,
-    panel: &str,
-    is_open: bool,
+    label: &str,
     pane: fn(&mut Nesso) -> &mut PaneState,
 ) -> El {
-    let act = if is_open { "Hide" } else { "Show" };
     let toggle = move |nesso: &mut Nesso, tx: &mut Tx| {
         pane(nesso).toggle();
         // To the one that takes its place.
         tx.focus_when_shown(icon.name, tx.by_keys());
     };
-    let button = icon_button(icon, format!("{act} {panel}")).on_press(toggle);
+    let button = icon_button(icon, label).on_press(toggle);
     button.build(theme).key(icon.name)
 }
 
@@ -542,8 +534,8 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
             let center = main((start, end), title, actions, content);
             let mut split = split_view(center)
                 .sidebar(&nesso.sidebar, |nesso: &mut Nesso| &mut nesso.sidebar, side)
-                .region_labels("Explorer", "Details")
-                .grip_labels("Resize the Explorer", "Resize the details");
+                .region_labels(t!("explorer"), t!("details"))
+                .grip_labels(t!("explorer.resize"), t!("details.resize"));
             if let Some(panel) = panel {
                 let pane = &nesso.details.pane;
                 split = split.inspector(pane, |nesso: &mut Nesso| &mut nesso.details.pane, panel);

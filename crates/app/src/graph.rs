@@ -5,9 +5,7 @@ use crate::{
     details::{self, Details},
     explorer::name,
     filter::{Filter, Part, Place, Places},
-    import::count,
     layout::{Layout, Shape},
-    plugins::SHOW_ALL,
     search,
     window::{Nesso, show_all},
 };
@@ -19,7 +17,7 @@ use nesso_ui::components::list_row::ControlSize;
 use nesso_ui::components::scene::{
     Action, Camera, DragPhase, Layer, SceneEvent, Targets, scene, with_controls,
 };
-use nesso_ui::{OUTLINES, Theme, icons, outline_color};
+use nesso_ui::{OUTLINES, Theme, icons, outline_color, plural, t};
 use rune::{Color, El, TextStyle, Tx};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -258,8 +256,8 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
         ..
     } = &nesso.graph;
     if names.is_empty() {
-        let detail = "The concepts of all your projects appear here, with how they connect.";
-        return empty_state(theme, "No concepts yet", detail, None);
+        let (title, text) = (t!("graph.empty.title"), t!("graph.empty.text"));
+        return empty_state(theme, title, text, None);
     }
     let selected: BTreeSet<_> = nesso.details.selected.iter().collect();
     let hovered = nesso.graph.hovered.as_ref();
@@ -427,24 +425,26 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
     let scene = scene(theme, camera, layers, "", None, Some(on_hover), on_event);
     let buttons = (!filter.is_empty()).then(|| filter_button(filter, places).build(theme));
     let buttons = buttons.into_iter().collect();
-    with_controls(theme, camera, SHOW_ALL, show_all, buttons, scene)
+    with_controls(theme, camera, t!("show-all"), show_all, buttons, scene)
 }
 
 /// Says what the filter does, and clears it.
 fn filter_button(filter: &Filter, places: &Places) -> Button {
     let label = match filter.count(places) {
-        (0, 0) => "Filtered".into(),
-        (0, hidden) => format!("{} hidden", count(hidden, "project")),
-        (included, 0) => format!("{} included", count(included, "project")),
-        (included, hidden) => {
-            format!("{} included, {hidden} hidden", count(included, "project"))
-        }
+        (0, 0) => t!("filter.on").into(),
+        (0, hidden) => plural!("filter.hidden", hidden),
+        (included, 0) => plural!("filter.included", included),
+        (included, hidden) => [
+            plural!("filter.included", included),
+            plural!("filter.also-hidden", hidden),
+        ]
+        .join(", "),
     };
     Button::new(label)
         .variant(ButtonVariant::Ghost)
         .control_size(ControlSize::Regular)
         .icon(&icons::X)
-        .help("Clear the filter")
+        .help(t!("filter.clear"))
         .on_press(|nesso: &mut Nesso| nesso.graph.filter = Filter::default())
 }
 

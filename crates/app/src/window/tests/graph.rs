@@ -5,7 +5,7 @@ impl Window {
     /// From its row, which counts also the concepts in no project.
     pub fn open_graph(&mut self) {
         let concepts = self.names("concept").len();
-        let concepts = crate::import::count(concepts, "concept");
+        let concepts = nesso_ui::plural!("count.concepts", concepts);
         self.click_on("list-item", &format!("Graph, {concepts}"));
     }
 

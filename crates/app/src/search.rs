@@ -11,7 +11,7 @@ use crate::{
 use nesso_core::Record;
 use nesso_host::ordered;
 use nesso_ui::components::search::{self, ComboboxState, Fold, ResultGroup, SearchResult};
-use nesso_ui::{Theme, icons};
+use nesso_ui::{Theme, icons, t};
 use rune::{El, Icon, Tx};
 use serde_json::json;
 use std::{cmp::Reverse, collections::BTreeSet, sync::Arc};
@@ -69,13 +69,13 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
     let query = list.search().text.trim();
     let projects = |records| {
         let group = |project: &Record| group_name(document, project).into();
-        found("Projects", &icons::WORKFLOW, query, records, group)
+        found(t!("projects"), &icons::WORKFLOW, query, records, group)
     };
     let places = |concept: &Record| {
         let projects = linked(document, "concept", Some(&concept.id), "project");
         let names: Vec<_> = projects.iter().map(|project| name(project)).collect();
         if names.is_empty() {
-            "No project".into()
+            t!("no-project").into()
         } else {
             names.join(", ")
         }
@@ -86,21 +86,27 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
             let mut groups = vec![projects(every.collect())];
             if !query.is_empty() {
                 let concepts = ordered(document, "concept");
-                groups.push(found("Concepts", &icons::CIRCLE, query, concepts, places));
+                groups.push(found(
+                    t!("concepts"),
+                    &icons::CIRCLE,
+                    query,
+                    concepts,
+                    places,
+                ));
             }
-            if !query.is_empty() && score(import::NAME, query) > 0 {
+            if !query.is_empty() && score(t!("import.name"), query) > 0 {
                 let id = import::KEY.into();
-                let name = import::NAME.into();
-                groups.push(command("Commands", id, &icons::DOWNLOAD, name));
+                let name = t!("import.name").into();
+                groups.push(command(t!("search.commands"), id, &icons::DOWNLOAD, name));
             }
-            ("Search", KEY, groups)
+            (t!("search"), KEY, groups)
         }
         Purpose::AddToProject => {
             let mut others: Vec<_> = every.collect();
             for (project, _) in &nesso.details.projects {
                 others.retain(|other| other != project);
             }
-            ("Add to project", ADD, vec![projects(others)])
+            (t!("add-to-project"), ADD, vec![projects(others)])
         }
         Purpose::Connect => {
             let mut here = nesso.details.concepts.clone();
@@ -110,20 +116,32 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
             others.retain(|concept| !ids.contains(&concept.id));
             let nowhere = |_: &Record| String::new();
             let mut groups = vec![
-                found("In this project", &icons::CIRCLE, query, here, nowhere),
-                found("Not in this project", &icons::CIRCLE, query, others, places),
+                found(
+                    t!("search.in-this-project"),
+                    &icons::CIRCLE,
+                    query,
+                    here,
+                    nowhere,
+                ),
+                found(
+                    t!("not-in-this-project"),
+                    &icons::CIRCLE,
+                    query,
+                    others,
+                    places,
+                ),
             ];
             if !query.is_empty() {
-                let (id, name) = (format!("{NEW}{query}"), format!("Create “{query}”"));
-                groups.push(command("New concept", id, &icons::PLUS, name));
+                let (id, name) = (format!("{NEW}{query}"), t!("create-name", name = query));
+                groups.push(command(t!("new-concept"), id, &icons::PLUS, name));
             }
-            ("Connect to…", details::MENU, groups)
+            (t!("connect-to"), details::MENU, groups)
         }
     };
     let content = search::Search {
         key: "search",
         label,
-        empty: "No results",
+        empty: t!("search.no-results"),
         groups,
         focus_return,
     };

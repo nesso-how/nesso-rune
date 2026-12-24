@@ -317,13 +317,21 @@ A declaration is written as in a plugin's manifest, always in the shortest form:
 
 ## Components
 
-`crates/ui` holds everything that gives Nesso its look. It is not a port of `@nesso-how/ui`: Rune Kit already has most components, so the crate gives them our look and adds only what they lack. It knows neither the core nor the host: it receives values and reports events, and the text people read comes from the caller.
+`crates/ui` holds everything that gives Nesso its look. It is not a port of `@nesso-how/ui`: Rune Kit already has most components, so the crate gives them our look and adds only what they lack. It knows neither the core nor the host: it receives values and reports events.
 
 - **Theme.** `theme(dark)` is a Rune Kit theme with the current app's colors, sizes, and spacing. Only the values our components read are set; Rune derives the others.
 - **Colors a person can choose.** `chosen_color` has the current app's eight presets, light and dark, and reads `#rrggbb`. `text_on` gives the text to put on one: that of the light or of the dark theme, moved toward black or white where its contrast would be under 4.5.
 - **Font and icons.** Geist and the Lucide icons in use, each with its license in `assets/`. Geist is the whole font, 169 KB, because the subset in Rune has no `ł`, `ż`, or Cyrillic.
 - **Components.** Each has a file in `src/components`, which says how it differs from Rune Kit's, and scenes in the gallery.
 - **Scene.** A plane without edges, with layers of rectangles, curves, arcs, triangles, and texts, which Rune Kit lacks; the geometry of its zoom is Rune Kit's. The wheel and two fingers zoom, a drag on the empty space moves the plane, and a click or a drag on a rectangle or a curve with an id is reported to the caller. The curves of a layer are a single element, because one each costs much more. Zooming and moving don't draw it again, so they stay smooth however much it holds. A caller can also ask to know what is under the pointer, to hide texts too small to read, to keep those over other shapes readable with an edge around the letters, and to keep in view what it says while it moves, until the person moves the plane. `with_controls` puts over it a button that shows everything again, next to those of the caller, and the zoom as a percentage, which changes without drawing anything else again.
+
+**Languages.** The interface is in English and Italian. All its texts, those of the app too, are in `languages/nesso/en.json` and `it.json`, by key, and `rune-i18n` puts them in the program when it is built. The app speaks the first language of the system that it has, or English, chosen once at launch.
+
+- **To add a text,** give it a key in both files and write `t!("the-key")`. `t!("create-name", name = query)` fills `{{name}}`, and `plural!("count.concepts", n)` picks between `count.concepts.one` and `.other`. An unknown key doesn't compile, and a test fails if a language lacks a text or has other placeholders. A placeholder that the code doesn't fill is only seen on screen: it stays empty.
+- A text is a whole sentence, never pieces joined in the code, because their order and endings change with the language. `language::list` and `language::date` write lists and dates as the language does.
+- The names people give are data and are never translated; "Untitled", for what has none, is a text.
+- **To add a language,** list it in `languages/locales.json`, next to its file. On macOS it also needs a folder like `crates/app/it.lproj`, named in the `resources` of the bundle: without it the system shows its own dialogs, such as the one to choose a file, in English.
+- Rune's own labels, such as those of the system's menus, come from the same files.
 
 **Gallery.** `cargo run -p nesso-ui --example gallery` opens a window with a scene per component in its states, and the right panel on sample data. It is an example, so it is never part of the app. To save a scene as an image, `--settle` is needed: a tree draws its rows only after it knows its height.
 
@@ -333,12 +341,13 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 
 ## App
 
-`crates/app` is the program, `nesso`. Today it is only the window, with the Explorer, the map of the open project, and the details of its concepts; the CLI and MCP come later. `NESSO_DATA=/some/folder cargo run -p nesso-app` opens it on another document.
+`crates/app` is the program, `nesso`. Today it is only the window, with the Explorer, the map of the open project, and the details of its concepts; the CLI and MCP come later. `NESSO_DATA=/some/folder cargo run -p nesso-app` opens it on another document. Scenes and tests are in English whatever the system speaks, so they look the same on every computer; `NESSO_LANGUAGE=it` chooses the language, for scenes too.
 
 `rune bundle -p nesso-app` makes the app to install, `target/bundle/Nesso Next.app`. The name, the id, and the green icon, set in `crates/app/Cargo.toml`, keep it apart from the current Nesso, so both can be installed. It is signed only for the computer that makes it, not by Apple. It ignores `--scene` and opens the real document, so agents don't open it.
 
 - **The document** has four phases, `Opening`, `Open`, `NotOpen`, and `Closing`, with one transition function, `step`. Opening, also after replacing the document, and closing run off the UI thread. They need no `Attempt`: each happens once at a time, so no answer can be taken for another.
 - **Changes** all go through one function, which runs a command of the host or of a plugin, or several of the host as one undo step, as the person and then redraws the window from the document. If the command is refused, a notice says why until it is dismissed.
+- **Errors** come from the host in English, because it doesn't know the language of the window. `explain`, in `messages.rs`, gives those a person can meet in their language, chosen from the code of the error. The reason inside, such as "database or disk is full", stays in English, as do the other errors, which are for who writes plugins or shouldn't happen.
 - **When saving fails**, a notice stays until everything is saved, with the reason and "Retry". A failed backup has its own.
 - **Closing** first saves the text being written, then waits for the disk. If something can't be saved, the document stays open and the window asks whether to close anyway. While it is still opening there is nothing to lose, so it quits at once. When the system is logging out or shutting down the window blocks until it is saved, because asking to wait would cancel the logout.
 - **When the document doesn't open**, the window says why. If it is damaged or missing, "Restore" puts back the latest backup that can be read, whose date is shown on the person's clock. It is never automatic, because it loses what changed after that backup. "Start from empty" is for who has no backup, or doesn't want it; it asks first if there is a backup that can be read. If either fails, the document is opened again as it is now, so the window offers what can still be done. In the other cases, such as a document open elsewhere or from a newer Nesso, the person can only quit.

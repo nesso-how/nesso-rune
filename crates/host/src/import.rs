@@ -408,11 +408,12 @@ fn check_version(version: &Json, known: i64) -> Result<(), Error> {
 }
 
 fn invalid(reason: impl std::fmt::Display) -> Error {
-    let message = format!(
-        "This backup can't be read ({reason}); choose another, or make a new one in the previous \
-         Nesso"
-    );
-    Error::new(ErrorCode::Damaged, message)
+    Error::because(ErrorCode::Damaged, reason, |reason| {
+        format!(
+            "This backup can't be read ({reason}); choose another, or make a new one in the \
+             previous Nesso"
+        )
+    })
 }
 
 fn unknown_folder() -> Error {

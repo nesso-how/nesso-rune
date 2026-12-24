@@ -445,8 +445,10 @@ version = "0.1.0"
 dependencies = [
  "proptest",
  "rune",
+ "rune-i18n",
  "rune-kit",
  "rune-markdown",
+ "serde_json",
 ]
 
 [[package]]
@@ -1160,6 +1162,21 @@ dependencies = [
 name = "rune-hunspell"
 version = "0.1.0"
 source = "git+https://github.com/anomalyco/rune?rev=7ee62db4ecedbcb62578929f35c9ead219e7549e#7ee62db4ecedbcb62578929f35c9ead219e7549e"
+
+[[package]]
+name = "rune-i18n"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=7ee62db4ecedbcb62578929f35c9ead219e7549e#7ee62db4ecedbcb62578929f35c9ead219e7549e"
+dependencies = [
+ "js-sys",
+ "rune-core",
+ "rune-json",
+ "rune-objc",
+ "rune-time",
+ "rune-win32",
+ "wasm-bindgen",
+ "web-sys",
+]
 
 [[package]]
 name = "rune-image"

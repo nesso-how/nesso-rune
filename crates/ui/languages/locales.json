@@ -1,0 +1,7 @@
+{
+  "layers": ["nesso"],
+  "locales": [
+    { "id": "en", "tag": "en-GB", "label": "English" },
+    { "id": "it", "tag": "it", "label": "Italiano" }
+  ]
+}

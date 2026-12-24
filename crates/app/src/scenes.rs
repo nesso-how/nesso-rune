@@ -1,8 +1,8 @@
 //! The window in states worth a look, on made-up documents in temporary folders.
 
 use crate::filter::{Mark, Part};
-use crate::import::Phase as ImportPhase;
-use crate::messages::Question;
+use crate::import::{self, Phase as ImportPhase};
+use crate::messages::{About, Question, explain};
 use crate::search;
 use crate::window::{Nesso, Phase, Start, load};
 use crate::{clipboard, details};
@@ -167,7 +167,7 @@ pub const SCENES: &[(&str, Scene)] = &[
         let file = backup(&folder);
         fs::write(&file, "{}").expect("the backup can be replaced");
         let error = read(&file).expect_err("it isn't a backup any more");
-        n.import.phase = ImportPhase::Failed(error.message);
+        n.import.phase = ImportPhase::Failed(explain(&error, About::Backup));
     }),
     ("search-import", |n| {
         sample(n);
@@ -177,8 +177,7 @@ pub const SCENES: &[(&str, Scene)] = &[
     ("imported", |n| {
         sample(n);
         details::go(n, None, None);
-        let shown = "Imported 2 projects and 3 concepts".into();
-        n.import.toast = Some((shown, f64::INFINITY));
+        n.import.toast = Some((import::done(2, 3), f64::INFINITY));
     }),
     ("concept-alone", |n| {
         sample(n);
@@ -215,12 +214,21 @@ pub const SCENES: &[(&str, Scene)] = &[
     }),
     ("unsaved", |n| {
         sample(n);
-        n.question = Some(Question::Unsaved(full_disk().message));
+        let why = explain(&full_disk(), About::Document);
+        n.question = Some(Question::Unsaved(why));
     }),
     ("not-open", |n| {
         let message = "The document is already open; close it there, or use that Nesso".into();
         let code = ErrorCode::InUse;
-        n.phase = Phase::NotOpen((Error { code, message }, None));
+        let reason = None;
+        n.phase = Phase::NotOpen((
+            Error {
+                code,
+                message,
+                reason,
+            },
+            None,
+        ));
     }),
     // Its buttons work, on a real damaged document.
     ("damaged", |n| {
@@ -537,12 +545,7 @@ fn id(answer: &Json) -> String {
 }
 
 fn full_disk() -> Error {
-    let message = "The disk can't be read or written (database or disk is full); check its free \
-                   space and permissions, then try again";
-    Error {
-        code: ErrorCode::Disk,
-        message: message.into(),
-    }
+    std::io::Error::other("database or disk is full").into()
 }
 
 /// Leaves a document that can't be read, with a backup of the sample. Returns its folder.

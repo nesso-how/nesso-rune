@@ -79,11 +79,13 @@ pub fn note_editor<S: 'static>(
         })
     };
     let menu = |_: &mut S, _: &FieldMenuContext, menu: PopupMenu| {
-        let item = |(_, name, key)| PopupItem::new(name, name).key_equivalent(shortcut(key));
+        let item = |(format, key): (Format, _)| {
+            PopupItem::new(format.name(), format.name()).key_equivalent(shortcut(key))
+        };
         menu.separator().items(Format::ALL.map(item))
     };
     let pick = move |state: &mut S, id: &str, _: &FieldMenuContext, _: &mut Tx| {
-        let format = Format::ALL.iter().find(|(_, name, _)| *name == id);
+        let format = Format::ALL.iter().find(|(format, _)| format.name() == id);
         write(state, &|note| {
             format.is_some_and(|(format, ..)| format.toggle(&mut note.edit))
         });
@@ -128,7 +130,7 @@ fn press_key(edit: &mut TextEdit, key: &KeyEvent, tx: &Tx) -> bool {
                 true => c.is_ascii_digit() && tx.physical_key() == Some(shortcut(c).key),
                 false => key.key == Key::Command(c),
             };
-            let format = Format::ALL.iter().find(|(_, _, c)| pressed(*c));
+            let format = Format::ALL.iter().find(|(_, c)| pressed(*c));
             format.is_some_and(|(format, ..)| format.toggle(edit))
         }
         _ => false,

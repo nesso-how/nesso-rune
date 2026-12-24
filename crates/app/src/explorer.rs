@@ -3,7 +3,7 @@
 use crate::{
     details,
     filter::Filter,
-    import::{self, count},
+    import,
     messages::Question,
     search,
     window::{Nesso, panel_button, shortcut},
@@ -19,7 +19,7 @@ use nesso_ui::components::panel_header::{after_button, window_header};
 use nesso_ui::components::tree::{
     self, Drag, DropMark, RowExtras, Tree, TreeItem, TreeModel, TreeRow,
 };
-use nesso_ui::{Theme, icons, theme};
+use nesso_ui::{Theme, icons, plural, t, theme};
 use rune::{El, Icon, Key, KeyEvent, PointerPress, Tx, col, el, icon, row, text};
 use serde_json::json;
 use std::sync::Arc;
@@ -111,7 +111,8 @@ impl Explorer {
         });
         for record in projects.iter().filter(|record| pinned(record)) {
             if !self.rows.contains(PINNED) {
-                self.rows.insert_branch(None, PINNED, Row::text("Pinned"));
+                self.rows
+                    .insert_branch(None, PINNED, Row::text(t!("explorer.pinned")));
             }
             let row = Row {
                 detail: group_name(document, record).into(),
@@ -128,7 +129,7 @@ impl Explorer {
         if dragged.is_some_and(|record| *record.type_name == *"project")
             || projects.iter().any(|it| it.reference("group").is_none())
         {
-            let title = Row::text("Projects");
+            let title = Row::text(t!("projects"));
             self.rows.insert_branch(None, UNGROUPED, title);
         }
         for record in &projects {
@@ -140,7 +141,7 @@ impl Explorer {
             if !self.rows.has_children(&id) {
                 let line = format!("empty:{id}");
                 self.rows
-                    .insert(Some(&id), &*line, Row::text("No projects"));
+                    .insert(Some(&id), &*line, Row::text(t!("no-projects")));
                 self.rows.set_disabled(&line, true);
             }
         }
@@ -234,7 +235,7 @@ impl Explorer {
 /// The name to show.
 pub fn name(record: &Record) -> &str {
     match record.text("name") {
-        None | Some("") => "Untitled",
+        None | Some("") => t!("untitled"),
         Some(name) => name,
     }
 }
@@ -347,14 +348,12 @@ fn delete(nesso: &mut Nesso, row: &str) {
 
 /// Hides and shows it.
 pub fn toggle(nesso: &Nesso, theme: &'static Theme) -> El {
-    let is_open = nesso.sidebar.is_open();
-    panel_button(
-        theme,
-        &icons::PANEL_LEFT,
-        "the Explorer",
-        is_open,
-        |nesso| &mut nesso.sidebar,
-    )
+    let label = if nesso.sidebar.is_open() {
+        t!("explorer.hide")
+    } else {
+        t!("explorer.show")
+    };
+    panel_button(theme, &icons::PANEL_LEFT, label, |nesso| &mut nesso.sidebar)
 }
 
 /// `start` is what the system's buttons take of the first row.
@@ -368,22 +367,23 @@ pub fn view(nesso: &Nesso, dark: bool, start: f32, overlays: &mut Vec<El>) -> El
         create(nesso, "group", tx);
     };
     let actions = [
-        icon_button(&icons::FOLDER_PLUS, "New group").on_press(new_group),
-        icon_button(&icons::PLUS, "New project").on_press(new_project),
+        icon_button(&icons::FOLDER_PLUS, t!("new-group")).on_press(new_group),
+        icon_button(&icons::PLUS, t!("new-project")).on_press(new_project),
     ];
     let actions = actions.map(|button| button.build(theme));
     let muted = |detail: String| {
         let detail = text(detail).font(theme.ty.small_medium);
         detail.color(theme.c.text_muted)
     };
-    let search = ListRow::new("Search")
+    let search = ListRow::new(t!("search"))
         .key(search::KEY)
         .leading(icon(&icons::SEARCH, 16.0).color(theme.c.icon_muted))
         .trailing_accessory(muted(shortcut('K')))
         .on_press(search::open);
     let concepts = nesso.explorer.concepts;
-    let graph = ListRow::new(format!("Graph, {}", count(concepts, "concept")))
-        .title_with(|font, ink| text("Graph").font(font).color(ink))
+    let label = plural!("count.concepts", concepts);
+    let graph = ListRow::new(t!("explorer.graph", concepts = label))
+        .title_with(|font, ink| text(t!("graph")).font(font).color(ink))
         .trailing_accessory(muted(concepts.to_string()))
         .leading(icon(&icons::WAYPOINTS, 16.0).color(theme.c.icon_muted))
         .selected(nesso.explorer.open.is_none() && !nesso.explorer.empty)
@@ -391,9 +391,9 @@ pub fn view(nesso: &Nesso, dark: bool, start: f32, overlays: &mut Vec<El>) -> El
     let top = [search.build(theme), graph.build(theme)];
     let rows = col().w_full().grow(1.0).min_h(0.0).px(8.0).pt(12.0);
     let (sun_or_moon, label) = if dark {
-        (&icons::SUN, "Light theme")
+        (&icons::SUN, t!("explorer.light-theme"))
     } else {
-        (&icons::MOON, "Dark theme")
+        (&icons::MOON, t!("explorer.dark-theme"))
     };
     let switch = icon_button(sun_or_moon, label)
         .on_press(move |nesso: &mut Nesso, _: &mut Tx| nesso.set_dark(!dark));
@@ -424,7 +424,7 @@ fn rows(nesso: &Nesso, theme: &'static Theme) -> El {
         |nesso: &mut Nesso| &mut nesso.explorer.rows,
         |row| &row.label,
     )
-    .name("Projects")
+    .name(t!("projects"))
     .row(move |item, _| {
         let mut row = TreeItem::new(&item.label);
         if item.record("project").is_none() {
@@ -496,7 +496,7 @@ fn menu(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
     let mut menu = context_menu("project-menu", at, KEY).item(item(
         row,
         &icons::PENCIL,
-        "Rename",
+        t!("explorer.rename"),
         |nesso, row, tx| nesso.explorer.rename(row, tx),
     ));
     let project = explorer.rows.get(row).and_then(|row| row.record("project"));
@@ -504,23 +504,28 @@ fn menu(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
         let group = project.reference("group").map(|id| &**id);
         let (id, pin) = (project.id.to_string(), !pinned(project));
         let (icon, label) = if pin {
-            (&icons::PIN, "Pin")
+            (&icons::PIN, t!("explorer.pin"))
         } else {
-            (&icons::PIN_OFF, "Unpin")
+            (&icons::PIN_OFF, t!("explorer.unpin"))
         };
         menu = menu
             .item(item(row, icon, label, move |nesso, _, _| {
                 nesso.run("project.update", json!({ "id": id, "pinned": pin }));
             }))
-            .item(item(row, &icons::WAYPOINTS, "Show on graph", {
-                let id = project.id.clone();
-                move |nesso, _, _| {
-                    details::go(nesso, None, None);
-                    nesso.graph.show_only(Filter::only(id.clone()));
-                }
-            }))
+            .item(item(
+                row,
+                &icons::WAYPOINTS,
+                t!("explorer.show-on-graph"),
+                {
+                    let id = project.id.clone();
+                    move |nesso, _, _| {
+                        details::go(nesso, None, None);
+                        nesso.graph.show_only(Filter::only(id.clone()));
+                    }
+                },
+            ))
             .item(
-                MenuItem::new("Move to group")
+                MenuItem::new(t!("explorer.move-to-group"))
                     .icon(&icons::FOLDER_INPUT)
                     .submenu(groups(explorer, row, group), explorer.groups_open)
                     .on_submenu(|nesso: &mut Nesso, open| nesso.explorer.groups_open = open),
@@ -529,7 +534,12 @@ fn menu(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
             let leave = |nesso: &mut Nesso, row: &str, _: &mut Tx| {
                 move_to(nesso, row, None, None);
             };
-            menu = menu.item(item(row, &icons::FOLDER_MINUS, "Remove from group", leave));
+            menu = menu.item(item(
+                row,
+                &icons::FOLDER_MINUS,
+                t!("explorer.remove-from-group"),
+                leave,
+            ));
         }
     }
     let siblings = explorer.siblings(row);
@@ -543,15 +553,15 @@ fn menu(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
         };
         if index > 0 {
             let before = siblings.get(index - 1);
-            menu = menu.item(shift(&icons::ARROW_UP, "Move up", before));
+            menu = menu.item(shift(&icons::ARROW_UP, t!("explorer.move-up"), before));
         }
         if index + 1 < siblings.len() {
             let before = siblings.get(index + 2);
-            menu = menu.item(shift(&icons::ARROW_DOWN, "Move down", before));
+            menu = menu.item(shift(&icons::ARROW_DOWN, t!("explorer.move-down"), before));
         }
     }
     menu.separator()
-        .item(item(row, &icons::TRASH, "Delete", |nesso, row, _| {
+        .item(item(row, &icons::TRASH, t!("delete"), |nesso, row, _| {
             delete(nesso, row)
         }))
         .on_close(|nesso: &mut Nesso| nesso.explorer.menu = None)
@@ -559,22 +569,27 @@ fn menu(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
 }
 
 fn groups(explorer: &Explorer, row: &str, current: Option<&str>) -> Vec<MenuEntry> {
-    let new = item(row, &icons::FOLDER_PLUS, "New group", |nesso, row, tx| {
-        let Some(project) = nesso.explorer.record(row).cloned() else {
-            return;
-        };
-        let group = nesso.change(|storage, person| {
-            storage.transaction("project.move-to-new-group", person, |commands| {
-                let group = commands.run("group.create", json!({ "name": "" }))?;
-                let place = json!({ "id": &*project.id, "group": group["id"] });
-                commands.run("project.move", place)?;
-                Ok(group)
-            })
-        });
-        if let Some(id) = group.as_ref().and_then(|group| group["id"].as_str()) {
-            nesso.explorer.rename(id, tx);
-        }
-    });
+    let new = item(
+        row,
+        &icons::FOLDER_PLUS,
+        t!("new-group"),
+        |nesso, row, tx| {
+            let Some(project) = nesso.explorer.record(row).cloned() else {
+                return;
+            };
+            let group = nesso.change(|storage, person| {
+                storage.transaction("project.move-to-new-group", person, |commands| {
+                    let group = commands.run("group.create", json!({ "name": "" }))?;
+                    let place = json!({ "id": &*project.id, "group": group["id"] });
+                    commands.run("project.move", place)?;
+                    Ok(group)
+                })
+            });
+            if let Some(id) = group.as_ref().and_then(|group| group["id"].as_str()) {
+                nesso.explorer.rename(id, tx);
+            }
+        },
+    );
     let mut entries = vec![MenuEntry::item(new)];
     for id in explorer.rows.children(None) {
         let shown = explorer.rows.get(id);
@@ -602,25 +617,25 @@ pub fn title(nesso: &Nesso) -> &str {
     match open {
         Some(project) => &project.label,
         None if explorer.empty => "",
-        None => "Graph",
+        None => t!("graph"),
     }
 }
 
 /// What to do when there is nothing yet.
 pub fn first_launch(theme: &'static Theme) -> El {
-    let new = Button::new("New project")
+    let new = Button::new(t!("new-project"))
         .variant(ButtonVariant::Submit)
         .icon(&icons::PLUS)
         .on_press(new_project);
-    let import = Button::new(import::NAME)
+    let import = Button::new(t!("import.name"))
         .variant(ButtonVariant::Outline)
         .icon(&icons::DOWNLOAD)
         .on_press(import::open);
     let import = import.build(theme).key(import::KEY);
     empty_state(
         theme,
-        "What are you studying?",
-        "A project holds the concepts of one subject and how they connect.",
+        t!("first-launch.title"),
+        t!("first-launch.text"),
         Some(col().gap(8.0).child(new.build(theme)).child(import)),
     )
 }

@@ -4,13 +4,12 @@
 use crate::{
     details,
     filter::{Mark, Part, Place},
-    import::count,
     window::Nesso,
 };
 use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::list_row::{ControlSize, ListRow, State};
 use nesso_ui::components::panel_header::{title, window_header};
-use nesso_ui::{OUTLINES, ScrollBar, Theme, icons, outline_color};
+use nesso_ui::{OUTLINES, ScrollBar, Theme, icons, outline_color, plural, t};
 use rune::{Color, El, ScrollSpec, Tx, col, el, icon, row, text};
 
 /// How far the rows are from the left, past the buttons that open the groups.
@@ -36,7 +35,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32) -> El {
     let mut rows = Vec::new();
     let groups = places.groups.iter();
     let groups = groups.map(|(id, name)| (Some(id.clone()), &**name));
-    for (id, name) in groups.chain([(None, "Ungrouped")]) {
+    for (id, name) in groups.chain([(None, t!("filter.ungrouped"))]) {
         let ours = || places.projects.iter().filter(|place| place.group == id);
         let part = Part::Group(id.clone());
         let is_empty = ours().next().is_none();
@@ -69,7 +68,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32) -> El {
             continue;
         }
         if is_empty {
-            let line = text("No projects").font(theme.ty.small);
+            let line = text(t!("no-projects")).font(theme.ty.small);
             let line = line.color(theme.c.text_muted);
             rows.push(row().w_full().pl(INDENT + 8.0).py(6.0).child(line));
         }
@@ -91,7 +90,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32) -> El {
     if alone > 0 || graph.filter.mark(&part).is_some() {
         let none = Row {
             part,
-            name: "No project",
+            name: t!("no-project"),
             concepts: Some(alone),
             color: None,
             is_lit: hovered.is_some_and(|i| in_none[i]),
@@ -99,7 +98,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32) -> El {
         rows.push(none.view(nesso, theme, None));
     }
 
-    let heading = text("Projects").font(theme.ty.ui.lh(16.0));
+    let heading = text(t!("projects")).font(theme.ty.ui.lh(16.0));
     let heading = heading.color(theme.c.text_muted);
     let heading = row().h(24.0).center_y().child(heading);
     let content = col()
@@ -113,7 +112,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32) -> El {
         .child(
             col()
                 .role("list")
-                .label("Projects")
+                .label(t!("projects"))
                 .w_full()
                 .gap(2.0)
                 .children(rows),
@@ -125,7 +124,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32) -> El {
         .child(window_header(
             theme,
             (0.0, end),
-            title(theme, "Graph"),
+            title(theme, t!("graph")),
             [details::panel_toggle(nesso, theme)],
         ))
         .child(content)
@@ -142,10 +141,10 @@ impl Row<'_> {
         let is_hidden = mark == Some(Mark::Hidden);
 
         let state = mark.map(|mark| match mark {
-            Mark::Included => "included".into(),
-            Mark::Hidden => "hidden".into(),
+            Mark::Included => t!("filter.is-included").to_owned(),
+            Mark::Hidden => t!("filter.is-hidden").to_owned(),
         });
-        let concepts = self.concepts.map(|n| count(n, "concept"));
+        let concepts = self.concepts.map(|n| plural!("count.concepts", n));
         let label = [Some(name.to_owned()), state, concepts];
         let label: Vec<_> = label.into_iter().flatten().collect();
         let ink = match part {
@@ -164,11 +163,11 @@ impl Row<'_> {
             move |nesso: &mut Nesso| nesso.graph.filter.toggle(part.clone(), mark)
         };
         let (eye, act) = if is_hidden {
-            (&icons::EYE_OFF, "Show")
+            (&icons::EYE_OFF, t!("filter.show", name = name))
         } else {
-            (&icons::EYE, "Hide")
+            (&icons::EYE, t!("filter.hide", name = name))
         };
-        let eye = icon_button(eye, format!("{act} {name}"))
+        let eye = icon_button(eye, act)
             .side(INDENT)
             .on_press(toggle(Mark::Hidden));
         let rest = if is_hidden { 1.0 } else { 0.0 };

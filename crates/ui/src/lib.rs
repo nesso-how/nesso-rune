@@ -1,8 +1,10 @@
 //! What gives Nesso its look: the theme, the icons, and the components. It knows neither the core
-//! nor the host: it receives values and reports events, and all text comes from the caller.
+//! nor the host: it receives values and reports events. It also has the texts of the
+//! whole app, in every language.
 
 pub mod components;
 pub mod icons;
+pub mod language;
 mod options;
 mod theme;
 

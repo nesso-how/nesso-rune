@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 
+use crate::t;
 use rune::TextEdit;
 use rune_markdown::{Event, Options, Parser, Tag};
 
@@ -23,15 +24,26 @@ pub enum Format {
 }
 
 impl Format {
-    /// Each with its name, and the key that goes with the command key, and Shift if it is a digit.
-    pub const ALL: [(Self, &str, char); 6] = [
-        (Self::Bold, "Bold", 'b'),
-        (Self::Italic, "Italic", 'i'),
-        (Self::Code, "Code", 'e'),
-        (Self::Bullets, "Bulleted list", '8'),
-        (Self::Numbers, "Numbered list", '7'),
-        (Self::Tasks, "Task list", '9'),
+    /// Each with the key that goes with the command key, and Shift if it is a digit.
+    pub const ALL: [(Self, char); 6] = [
+        (Self::Bold, 'b'),
+        (Self::Italic, 'i'),
+        (Self::Code, 'e'),
+        (Self::Bullets, '8'),
+        (Self::Numbers, '7'),
+        (Self::Tasks, '9'),
     ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Bold => t!("format.bold"),
+            Self::Italic => t!("format.italic"),
+            Self::Code => t!("format.code"),
+            Self::Bullets => t!("format.bullets"),
+            Self::Numbers => t!("format.numbers"),
+            Self::Tasks => t!("format.tasks"),
+        }
+    }
 
     /// Gives this format to the selection, or takes it away if it has it. True, as the
     /// key is taken even if it changes nothing.
