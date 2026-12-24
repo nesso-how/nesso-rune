@@ -2,7 +2,7 @@
 //! choose which concepts stand out and which are hidden.
 
 use crate::{
-    details,
+    commands, details,
     filter::{Mark, Part, Place},
     window::Nesso,
 };
@@ -25,7 +25,7 @@ struct Row<'a> {
     is_lit: bool,
 }
 
-pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32) -> El {
+pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<El>) -> El {
     let graph = &nesso.graph;
     let places = &graph.places;
     let hovered = graph.hovered_concept();
@@ -98,6 +98,10 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32) -> El {
         rows.push(none.view(nesso, theme, None));
     }
 
+    let more = commands::menu(nesso, theme, overlays);
+    let actions = more
+        .into_iter()
+        .chain([details::panel_toggle(nesso, theme)]);
     let heading = text(t!("projects")).font(theme.ty.ui.lh(16.0));
     let heading = heading.color(theme.c.text_muted);
     let heading = row().h(24.0).center_y().child(heading);
@@ -125,7 +129,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32) -> El {
             theme,
             (0.0, end),
             title(theme, t!("graph")),
-            [details::panel_toggle(nesso, theme)],
+            actions,
         ))
         .child(content)
 }

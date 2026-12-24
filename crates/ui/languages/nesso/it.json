@@ -1,5 +1,6 @@
 {
   "cancel": "Annulla",
+  "continue": "Continua",
   "copy": "Copia",
   "cut": "Taglia",
   "delete": "Elimina",
@@ -137,6 +138,8 @@
   "notice.save": "Le ultime modifiche non sono salvate",
   "notice.backup": "Manca il backup di oggi",
   "notice.refused": "Non ha funzionato",
+  "notice.done": "{{what}}: fatto",
+  "notice.saved": "{{name}} salvato",
 
   "agent.title": "{{agent}} vuole usare il documento",
   "agent.text": "Lo vedrebbe tutto, e ciò che legge può arrivare al servizio su cui funziona. Le modifiche si possono annullare finché non chiudi Nesso.",
@@ -178,6 +181,8 @@
   "error.settings": "Le tue impostazioni non si leggono ({{reason}}); correggi settings.json, poi riapri Nesso",
   "error.no-theme": "Non c'è un tema di nome {{name}}, solo {{themes}}; correggi settings.json, poi riapri Nesso",
   "error.no-file-chooser": "Il sistema non riesce a mostrare i file ({{reason}}); riprova",
+  "error.file-not-read": "Impossibile leggere il file ({{reason}}); scegline un altro",
+  "error.file-not-written": "Impossibile salvare il file ({{reason}}); riprova, o scegli un'altra cartella",
   "error.clipboard": "Gli appunti sono vuoti o illeggibili; copia di nuovo i concetti",
   "error.paste-stopped": "{{name}} ha smesso di funzionare; riprova ad avviarlo, poi incolla",
 

@@ -19,10 +19,15 @@ pub fn read(folder: &Path) -> Json {
 
 /// Whoever has the document open writes it, so two windows never do it at once.
 pub fn write(folder: &Path, window: &Json) -> io::Result<()> {
-    // Under another name first, so stopping halfway leaves the last one whole.
-    let part = folder.join("window.json.part");
-    fs::write(&part, format!("{window:#}\n"))?;
-    fs::rename(part, folder.join(FILE))
+    write_whole(&folder.join(FILE), &format!("{window:#}\n"))
+}
+
+/// Under another name first, so stopping halfway leaves the last one whole.
+pub fn write_whole(file: &Path, text: &str) -> io::Result<()> {
+    let mut part = file.as_os_str().to_owned();
+    part.push(".part");
+    let written = fs::write(&part, text).and_then(|()| fs::rename(&part, file));
+    written.inspect_err(|_| drop(fs::remove_file(&part)))
 }
 
 pub fn collect(nesso: &Nesso) -> Json {

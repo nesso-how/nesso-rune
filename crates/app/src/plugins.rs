@@ -66,8 +66,26 @@ pub fn none(camera: Rc<Camera>, handlers: Handlers) -> Plugins {
 }
 
 /// The plugins that come with the program. Nothing else tells them from the others.
-pub fn bundled() -> [Sources; 2] {
-    [maps(), review()]
+pub fn bundled() -> [Sources; 4] {
+    [maps(), review(), export(), import()]
+}
+
+fn export() -> Sources {
+    Sources::new()
+        .with(
+            "package.json",
+            include_str!("../../../plugins/export/package.json"),
+        )
+        .with("init.ts", include_str!("../../../plugins/export/init.ts"))
+}
+
+fn import() -> Sources {
+    Sources::new()
+        .with(
+            "package.json",
+            include_str!("../../../plugins/import/package.json"),
+        )
+        .with("init.ts", include_str!("../../../plugins/import/init.ts"))
 }
 
 pub fn maps() -> Sources {

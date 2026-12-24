@@ -46,6 +46,8 @@ It is the `nesso` field of `package.json`, so it can be read without running cod
 - A section says the record type it is about in `for`. With `several` it is also there when more than one is selected, and with `view`, such as `"view": "review"`, only while that view of the same plugin is shown.
 - A label is a plain text, or one by language, such as `{ "en": "Review", "it": "Ripasso" }`, as in `nesso.text`.
 - `read` and `write` list record types of Nesso; `write` includes reading. A plugin can always read and write its own types, and can't reach those of others.
+- `"read": "all"` and `"write": "all"`, instead of a list, are every type in the document, those of other plugins too. They are about records only: declaring a type, undoing, and running the commands of other plugins stay as refused as without them.
+- A record type with `"personal": true` holds something about the person who studies and not about the content, such as the ratings of Review. It blocks nothing: it tells a plugin that gives data to others, such as Export, to leave it out unless the person wants it.
 
 ## Code
 
@@ -91,6 +93,7 @@ export const sections = {
 | `get(id, fields)` | gives a record as `{ id, type, fields }`, or `null` |
 | `list(type, filter, fields)` | gives those of a type, by id; the filter, optional, is the fields they must have |
 | `apply(operations)` | makes a batch of `{ create: type, id, fields }`, `{ update: id, fields }`, and `{ delete: id }` |
+| `types()` | gives the record types of the document that the plugin can read, by name, each as in a manifest and always with its `key` and `personal`. A type whose plugin isn't enabled is `personal`, because nobody says otherwise |
 | `run(command, params)` | runs a command of Nesso and gives its result; undo and redo are refused, because they can't be part of another change. In an event it is different, see "Events" |
 | `select(ids, options)` | in an event, selects these records and no others; `[]` goes back to the project, and `{ rename: true }` lets the person write the name, if it is only one concept: over its rectangle, if the scene of the view has a colored one with that id alone, otherwise in the panel |
 | `measure(text, style)` | gives the width of a line of text in points; the style, optional, has `size` and `bold`. Italic is as wide, because our font has none and Rune slants the upright one |
@@ -107,6 +110,39 @@ export const sections = {
 - A command is one undo step, and sees its own changes. **If one of its `apply` or `run` fails, the whole command fails and changes nothing, even if the code catches the error**: otherwise it could go on believing that something was done. `get` and `list` change nothing, so catching their errors is fine.
 - An error thrown by these functions, except `text`, has a `code` and a `message`. A command that throws an error of its own fails with `plugin-failed`. `run` fails with `name-too-long` if it gives a concept a name of more than 60 characters, a project one of more than 70, or a relation a type of more than 30.
 - **Agents can run a command too,** if the person lets them edit, as in `nesso review rate`, but not while Nesso is closed. Only the plugin's permissions count, whoever starts it. The author of the changes is the plugin for a person, and the agent for an agent. A parameter can't be called `as`, which in the terminal says who runs the command.
+
+### Files and questions
+
+A plugin never touches the disk nor opens a dialog. It declares in the parameters of a command what it needs, and Nesso gets it, so the same command works in the window and in a terminal. This one changes a text file:
+
+```json
+"shout": {
+  "label": "Shout",
+  "params": {
+    "file": { "type": "file", "extensions": ["txt", "md"] },
+    "twice": { "type": "boolean", "optional": true, "label": "Say it twice" }
+  },
+  "returns": "file"
+}
+```
+
+```tsx
+export const commands = {
+  shout: ({ file, twice }) => ({ name: "loud.txt", contents: file.toUpperCase().repeat(twice ? 2 : 1) }),
+};
+```
+
+| | In the window | In a terminal |
+|---|---|---|
+| A parameter of type `file` | the system's dialog, for a file with one of the extensions | the path of the file |
+| A parameter with a `label` | a box to tick, off at first, in a dialog before the command runs | an option like any other |
+| `"returns": "file"` | the system's dialog, to choose where to save it | prints the contents |
+
+- **The command gets the text of the file,** not its path nor its name. One that isn't UTF-8 text is refused. A command can take one file.
+- Only a `boolean` can have a label for now.
+- **A command that returns a file** gives `{ name, contents }`, both texts. The name is only a proposal, without folders.
+- **In the window** the commands are in the "…" menu of the right panel when nothing is selected, for the open project or for the graph. Only those are there whose required parameters Nesso can fill: a reference to a `project`, which is the open one, a file, and what has a label. Those that take a file are also on the page of an empty document.
+- An error that the command throws is shown to the person as it is, so write it for them, with `nesso.text`.
 
 ## Views and sections
 

@@ -7,7 +7,7 @@ mod theme;
 
 use crate::{
     Caller, Command, Error, ErrorCode, Transaction,
-    commands::{Action, commands, find},
+    commands::{Action, Dialogs, commands, find},
     storage::Storage,
 };
 use functions::{Lent, Look, Reads, register};
@@ -23,7 +23,10 @@ use std::{
     any::Any,
     cell::{Cell, RefCell},
     collections::{BTreeMap, BTreeSet},
+    fs,
     hash::{DefaultHasher, Hash, Hasher},
+    io::{self, Read},
+    path::Path,
     rc::Rc,
 };
 pub use theme::Theme;
@@ -40,6 +43,8 @@ pub struct Plugins {
     enabled: BTreeMap<Name, Plugin>,
     /// Why the others couldn't be.
     refused: BTreeMap<Name, Error>,
+    /// The record types of those enabled that aren't about the person.
+    impersonal: Rc<RefCell<BTreeSet<Name>>>,
     options: ScriptOptions,
     around: Around,
     language: &'static str,
@@ -131,6 +136,7 @@ impl Plugins {
         Self {
             enabled: BTreeMap::new(),
             refused: BTreeMap::new(),
+            impersonal: Rc::default(),
             options,
             around,
             language,
@@ -204,6 +210,9 @@ impl Plugins {
             storage.document().check_declaration(name, declared)?;
         }
         for (name, declared) in manifest.types {
+            if !manifest.personal.contains(&name) {
+                self.impersonal.borrow_mut().insert(name.clone());
+            }
             storage.declare(name, declared)?;
         }
         (plugin.commands, plugin.views, plugin.sections) = (commands, views, sections);
@@ -223,12 +232,13 @@ impl Plugins {
         let lent = Rc::<RefCell<Lent>>::default();
         let logged = Rc::<RefCell<Option<String>>>::default();
         let (functions, log) = (lent.clone(), logged.clone());
+        let impersonal = self.impersonal.clone();
         let (around, of) = (self.around, name.clone());
         let (language, clock) = (self.language, self.clock);
         let options = self.options.clone();
         let options = options
             .setup(move |host| {
-                let nesso = register(host, functions.clone(), language, clock);
+                let nesso = register(host, functions.clone(), impersonal.clone(), language, clock);
                 if let Some(program) = program.clone() {
                     let ctx = host.ctx();
                     let run =
@@ -278,6 +288,7 @@ impl Plugins {
             id: SCRIPT.into(),
             label: SCRIPT.into(),
             params: BTreeMap::new(),
+            dialogs: Dialogs::default(),
             action: Action::Plugin,
         });
         let commands = vec![(SCRIPT.into(), json!({}))];
@@ -306,8 +317,13 @@ impl Plugins {
 
     /// Nesso's commands and those of the plugins.
     pub fn commands(&self) -> Vec<Command> {
-        let own = self.enabled.values().flat_map(|plugin| &plugin.commands);
-        commands().into_iter().chain(own.cloned()).collect()
+        let own = self.own_commands().cloned();
+        commands().into_iter().chain(own).collect()
+    }
+
+    /// Those of the plugins alone.
+    pub fn own_commands(&self) -> impl Iterator<Item = &Command> {
+        self.enabled.values().flat_map(|plugin| &plugin.commands)
     }
 
     /// Runs one of [`commands`](Self::commands), in full, as one undo step, or not at all.
@@ -522,6 +538,7 @@ impl Plugin {
     ) -> (Transaction, Result<Json, Error>, bool) {
         let text = params.to_string();
         let found = find(command, self.commands.clone());
+        let saves = found.as_ref().is_ok_and(|found| found.dialogs.saves);
         if let Err(error) = found.and_then(|found| found.read(params, transaction.document())) {
             return (transaction, Err(error), false);
         }
@@ -546,7 +563,12 @@ impl Plugin {
                 ),
             )),
             (Ok(answer), None) => serde_json::from_str(answer.as_str().unwrap_or("null"))
-                .map_err(|error| (ErrorCode::PluginFailed, error.to_string())),
+                .map_err(|error| error.to_string())
+                .and_then(|answer| match saves && file(&answer).is_none() {
+                    true => Err("it must return a file, as { name, contents }".into()),
+                    false => Ok(answer),
+                })
+                .map_err(|problem| (ErrorCode::PluginFailed, problem)),
             (Err(error), None) => Err((
                 ErrorCode::PluginFailed,
                 match error.kind {
@@ -557,8 +579,12 @@ impl Plugin {
                 .into(),
             )),
         };
-        let result =
-            result.map_err(|(code, problem)| Error::new(code, format!("{command}: {problem}")));
+        let result = result.map_err(|(code, problem): (_, String)| {
+            // Without where it is in the code.
+            let reason = problem.lines().next().unwrap_or_default();
+            let reason = reason.strip_prefix("Error: ").unwrap_or(reason);
+            Error::because(code, reason, |_| format!("{command}: {problem}"))
+        });
         (transaction, result, stopped)
     }
 }
@@ -576,6 +602,30 @@ fn query<const N: usize>(
     let alive = alive.unwrap_or(Ok(())).map_err(ScriptError::from);
     let stopped = alive.is_err();
     (answer.and_then(|answer| alive.map(|()| answer)), stopped)
+}
+
+/// The text of a file for a command. No script has the memory for more than this.
+pub fn read_file(path: &Path) -> Result<String, Error> {
+    const MOST: u64 = 64 << 20;
+    let mut text = String::new();
+    let read = fs::File::open(path)
+        .and_then(|file| file.take(MOST).read_to_string(&mut text))
+        .and_then(|size| match size as u64 == MOST {
+            true => Err(io::ErrorKind::FileTooLarge.into()),
+            false => Ok(text),
+        });
+    read.map_err(|error| {
+        let write = |reason: &str| format!("Can't read {}: {reason}", path.display());
+        Error::because(ErrorCode::InvalidParameter, error, write)
+    })
+}
+
+/// The name and the contents of the file that a command returned.
+pub fn file(answer: &Json) -> Option<(&str, &str)> {
+    let [name, contents] = ["name", "contents"].map(|it| answer.get(it).and_then(Json::as_str));
+    // It goes in the folder that the person chooses.
+    let name = name.filter(|name| !name.is_empty() && !name.contains(['/', '\\']));
+    name.zip(contents)
 }
 
 /// The id of a command, a view, or a section without its plugin.

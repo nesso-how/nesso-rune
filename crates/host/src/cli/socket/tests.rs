@@ -1,4 +1,5 @@
 use super::*;
+use crate::Sources;
 use crate::cli::tests::{CODE, Terminal, plugin};
 use rune_psychoscript::ScriptOptions;
 use std::time::Instant;
@@ -81,6 +82,45 @@ fn a_change_is_made_in_the_window_and_answered_once_saved() {
         assert!(!window.run(waiting, access).unwrap());
     });
     assert_eq!(answer, Ok(Ok(r#"["Sleep"]"#.into())));
+}
+
+#[test]
+fn the_terminal_reads_and_prints_the_files_of_a_command() {
+    let nesso = json!({ "id": "copy", "api": "0.1", "commands": { "file": {
+        "label": "Copy",
+        "params": { "of": { "type": "file", "extensions": ["txt"] } },
+        "returns": "file"
+    } } });
+    let package = json!({ "name": "nesso-plugin-copy", "nesso": nesso }).to_string();
+    let code =
+        "exports.commands = { file: ({ of }) => ({ name: 'copy.txt', contents: of + '!' }) }";
+    let copy = Sources::single(code).with("package.json", package);
+    let terminal = Terminal::new();
+    let mut window = Window::new(&terminal);
+    let Window {
+        plugins, storage, ..
+    } = &mut window;
+    plugins.enable(copy.clone(), storage).unwrap();
+    let path = terminal.0.0.join("--it's.txt");
+    fs::write(&path, "\"One\"\n--as two").unwrap();
+    let path = path.to_str().unwrap();
+    for args in [&["--of", path][..], &[&format!("--of={path}")]] {
+        let args = [&["copy", "file", "--as", "claude"], args].concat();
+        let answer = thread::scope(|scope| {
+            let command = scope.spawn(|| terminal.answer(&args, "", copy.clone()));
+            let (waiting, access) = window.next();
+            assert!(!window.run(waiting, access).unwrap());
+            command.join().unwrap()
+        });
+        assert_eq!(answer, Ok(Ok("\"One\"\n--as two!".into())));
+    }
+    // It never gets to the window.
+    let missing = ["copy", "file", "--of", "/none.txt"];
+    let error = terminal.answer(&missing, "", copy).unwrap_err();
+    assert!(
+        error.message.starts_with("Can't read /none.txt: "),
+        "{error}"
+    );
 }
 
 #[test]

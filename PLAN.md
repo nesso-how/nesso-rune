@@ -21,7 +21,7 @@ Out of the plan for now: mobile, web, real-time collaboration, automatic layout,
 The basic app and review are done. The next ones, in this order for now, each defined when its turn comes:
 
 3. **Agents,** in this order:
-   1. The Export and Import plugins (see "Export and import"). They are small, and try the permissions and the commands of plugins before agents use them.
+   1. Exporting an image (see "Export").
    2. Settings: appearance, active plugins, backups, and the agents connected, with their permissions.
    3. Commands for writing plugins.
    4. MCP.
@@ -107,7 +107,7 @@ Agents and sync will write operations in the same shape as `apply`.
 - There is no `watch`.
 - View state, such as the current card of a review, stays in the plugin. For an animation the plugin uses a timer, which also causes a redraw.
 - There is no list that draws only the rows on screen. The first plugin with a long list adds it, with the `virtualList` of `rune-psychoscript`, and its `around_read` so that the rows can read the document.
-- Images, notifications, and network are capabilities to declare, added when a plugin really uses them. For files, see "Export and import".
+- Images, notifications, and network are capabilities to declare, added when a plugin really uses them. For files, see "Files" in `docs/plugins.md`.
 - No API for device state, such as zoom, until a plugin needs to keep it. To revisit if it annoys, in use, that a map always opens showing everything.
 
 **Dependencies**
@@ -154,24 +154,11 @@ The first components are there (see "Components" in [docs/plugins.md](docs/plugi
 
 Choosing the language by hand comes with the settings, and Chinese, which the current Nesso has, later. Changing it enables the plugins again, because they read their texts when they start.
 
-**Export and import**
+**Export**
 
-Two plugins with only commands, as in the current Nesso, in the "…" menu of the right panel:
+[Export](plugins/export/README.md) still has to save a project or the graph as a PNG image too, which needs a way to draw a view. Rune can draw a part of the window at any scale (`Tx::capture_subtree_with`). To try when it is built: a map larger than the window.
 
-- **Export** saves the open project, with its map, or the whole graph, as JSON or as a PNG image. JSON comes first, then the image, which needs a way to draw a view.
-- **Import** reads an exported JSON file and adds what it holds, always as a copy with new ids. If the file has records of a plugin that isn't there, it adds nothing and says which one is missing. It isn't the import from the current Nesso, which is part of the app and is deleted after the move.
-
-What they need from the plugin API, for every plugin:
-
-- **`"read": "all"` and `"write": "all"`** in the manifest, instead of a list of record types: every type, those of other plugins too. Export reads all, Import writes all. Once plugins by others can be installed, the person sees it before accepting.
-- **A plugin never touches the disk nor opens a dialog.** A command declares that it gives a file, with `"returns": "file"`, and returns its name and contents; or that it takes one, with a parameter of type `file` and its extensions. In the window Nesso opens the system's dialog, in the terminal it prints the file or reads the one at the path given. So one command works for people and agents, and a plugin gets only the file that was chosen.
-- **A parameter with a label is asked to the person,** in a dialog that Nesso draws before running the command. In the terminal it is an option like any other.
-- **`"personal": true` on a record type** says that its records are about the person who studies and not about the content, such as the ratings of Review. It blocks nothing. Export leaves them out unless the person ticks its one box, `include-personal`, off at first: otherwise whoever receives a project would also get the review schedule of who made it.
-- **`nesso.types()`** gives the record types of the document, with their declarations.
-
-**The JSON file** holds the same records as the document, those of plugins too, written in the same way and with the declarations of their types. A `@context` makes it JSON-LD, so other programs can read it. Nothing is lost, and there is no second format to convert and keep up to date.
-
-**The image:** Rune can draw a part of the window at any scale (`Tx::capture_subtree_with`). To try when it is built: a map larger than the window.
+Once plugins by others can be installed, the person sees that one has `"read": "all"` or `"write": "all"` before accepting.
 
 **Review**
 
@@ -223,7 +210,7 @@ The sections still to build, for example:
 | Excerpt | | Reading: text, source, create concept |
 | Nothing | | Reading: project sources |
 
-Each "…" menu acts on what it sits next to. Still to build is the one of the right panel when nothing is selected, for the open project or for the graph, with plugin commands only. The current Nesso has it in the navbar; here it is next to the name of what it acts on, where the menu of a concept already is, and the navbar stays lighter. With the panel hidden or a concept selected it takes one more step, which is fine for something done rarely; if it annoys, those commands also go in the search, under "Commands".
+If it annoys that the commands of plugins, in the "…" menu of the right panel, take one more step with the panel hidden or a concept selected, they also go in the search, under "Commands".
 
 The right panel can shrink to 200 px, as today, and every section has to fit.
 
@@ -347,7 +334,7 @@ Storage, plugins, and sync start as modules of the host and become crates only i
 
 An image can't show a lost record, and a test can't say whether a view looks right: hence the rules in `AGENTS.md`. Still to come:
 
-- **Property tests**, as the core and the storage have: export and import give back the same data; two devices that receive the same changes end up equal.
+- **Property tests**, as the core, the storage, and Export with Import have: two devices that receive the same changes end up equal.
 
 To be reviewed during development if it proves unsustainable.
 

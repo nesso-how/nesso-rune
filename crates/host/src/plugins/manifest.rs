@@ -3,10 +3,10 @@
 use super::theme::Theme;
 use crate::{
     Command, Error, ErrorCode, Section, Sources, View,
-    commands::{Action, commands},
+    commands::{Action, Dialogs, commands},
     storage::json::read_field,
 };
-use nesso_core::{Field, FieldKind, Name, Permissions, RecordType, nesso_types};
+use nesso_core::{Field, FieldKind, Name, Permissions, RecordType, Types, nesso_types};
 use serde_json::{Map, Value as Json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,6 +17,8 @@ pub struct Manifest {
     pub id: Name,
     /// By full name, like everything below.
     pub types: BTreeMap<Name, RecordType>,
+    /// Those of them about the person who studies, and not about the content.
+    pub personal: BTreeSet<Name>,
     pub permissions: Permissions,
     pub commands: Vec<Command>,
     pub views: Vec<View>,
@@ -64,11 +66,14 @@ impl Manifest {
         let declared = object("nesso.types", nesso.get("types"))?;
         let own: BTreeSet<Name> = declared.keys().map(|name| full(name).into()).collect();
         let known: BTreeSet<_> = nesso_types().into_keys().chain(own.clone()).collect();
-        let mut types = BTreeMap::new();
+        let (mut types, mut personal) = (BTreeMap::new(), BTreeSet::new());
         for (name, json) in &declared {
             let at = format!("nesso.types.{name}");
             let json = object(&at, Some(json))?;
-            only(&at, &json, &["fields", "key", "version"])?;
+            only(&at, &json, &["fields", "key", "personal", "version"])?;
+            if flag(&at, &json, "personal")? {
+                personal.insert(full(name).into());
+            }
             let version = json.get("version").and_then(Json::as_u64);
             let version = version.and_then(|version| version.try_into().ok());
             let declared = RecordType {
@@ -79,31 +84,42 @@ impl Manifest {
             types.insert(full(name).into(), declared);
         }
 
-        let types_in = |list: &str| {
+        let types_in = |list: &str, own| {
+            if nesso.get(list) == Some(&"all".into()) {
+                return Ok(Types::All);
+            }
             let at = format!("nesso.{list}");
-            let names = names(&at, nesso.get(list))?;
+            let names =
+                names(&at, nesso.get(list)).map_err(|problem| format!("{problem}, or \"all\""))?;
             names
                 .iter()
                 .try_for_each(|name| exists(&at, name, &known))?;
-            Ok::<BTreeSet<Name>, String>(names.into_iter().collect())
+            Ok::<_, String>(Types::These(names.into_iter().chain(own).collect()))
         };
-        let (read, mut write) = (types_in("read")?, types_in("write")?);
-        write.extend(own);
+        let (read, write) = (types_in("read", BTreeSet::new())?, types_in("write", own)?);
 
         let commands = each(
             "commands",
             &nesso,
-            &["label", "params"],
+            &["label", "params", "returns"],
             |at, name, json| {
                 let params = json.get("params");
                 if params.is_some_and(|params| params.get("as").is_some()) {
                     // In a terminal it says who runs the command.
                     return Err(format!("{at}.params can't have \"as\", which is Nesso's"));
                 }
+                let mut params = object(&format!("{at}.params"), params)?;
+                let mut dialogs = dialogs(at, &mut params, language)?;
+                dialogs.saves = match json.get("returns") {
+                    None => false,
+                    Some(returns) if returns == "file" => true,
+                    Some(_) => return Err(format!("{at}.returns can only be \"file\"")),
+                };
                 Ok(Command {
                     id: full(name),
                     label: label(at, json, language)?,
-                    params: fields(&format!("{at}.params"), params, &known)?,
+                    params: fields(&format!("{at}.params"), Some(&params.into()), &known)?,
+                    dialogs,
                     action: Action::Plugin,
                 })
             },
@@ -125,18 +141,18 @@ impl Manifest {
                 });
                 found.map(|view| view.id.clone())
             });
-            let several = json.get("several").map_or(Some(false), Json::as_bool);
             Ok(Section {
                 id: full(&format!("sections.{name}")),
                 label: label(at, json, language)?,
                 record_type: record_type.into(),
                 view: view.transpose()?,
-                several: several.ok_or_else(|| format!("{at}.several must be true or false"))?,
+                several: flag(at, json, "several")?,
             })
         })?;
         Ok(Self {
             id: id.into(),
             types,
+            personal,
             permissions: Permissions::Only { read, write },
             commands,
             views,
@@ -186,6 +202,44 @@ pub fn only(at: &str, object: &Map<String, Json>, known: &[&str]) -> Result<(), 
         )),
         None => Ok(()),
     }
+}
+
+/// False if it isn't there.
+fn flag(at: &str, json: &Map<String, Json>, name: &str) -> Result<bool, String> {
+    let flag = json.get(name).map_or(Some(false), Json::as_bool);
+    flag.ok_or_else(|| format!("{at}.{name} must be true or false"))
+}
+
+/// Takes from the parameters of a command what a field can't have: their labels, and which one is a
+/// file, which becomes a text.
+fn dialogs(at: &str, params: &mut Map<String, Json>, language: &str) -> Result<Dialogs, String> {
+    let mut dialogs = Dialogs::default();
+    for (name, json) in params {
+        let at = format!("{at}.params.{name}");
+        let Json::Object(param) = json else { continue };
+        if param.contains_key("label") {
+            let label = label(&at, param, language)?;
+            if param.get("type") != Some(&"boolean".into()) {
+                return Err(format!("{at}: for now only a boolean can have a label"));
+            }
+            dialogs.labels.insert(name.as_str().into(), label);
+            param.remove("label");
+        }
+        if param.get("type") == Some(&"file".into()) {
+            let at = format!("{at}.extensions");
+            let extensions = names(&at, param.remove("extensions").as_ref())?;
+            let valid = |it: &Name| !it.is_empty() && it.bytes().all(|c| c.is_ascii_alphanumeric());
+            if extensions.is_empty() || !extensions.iter().all(valid) {
+                return Err(format!(r#"{at} must be a list like ["json"]"#));
+            }
+            let file = (name.as_str().into(), extensions);
+            if dialogs.opens.replace(file).is_some() {
+                return Err(format!("{at}: a command can take only one file"));
+            }
+            param.insert("type".into(), "text".into());
+        }
+    }
+    Ok(dialogs)
 }
 
 /// Plain, or by language.

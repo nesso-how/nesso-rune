@@ -4,7 +4,7 @@
 use super::{Asked, MINUTE, Select, manifest::owner};
 use crate::{
     Caller, Error, ErrorCode, Transaction,
-    storage::json::{read_value, write_fields},
+    storage::json::{read_value, write_declaration, write_fields},
 };
 use nesso_core::{
     Author, Document, ErrorCode as Core, Fields, Id, Name, Operation, Part, Record, RecordType,
@@ -81,6 +81,7 @@ impl Reads {
 pub fn register(
     host: &mut Host,
     lent: Rc<RefCell<Lent>>,
+    impersonal: Rc<RefCell<BTreeSet<Name>>>,
     language: &str,
     clock: fn() -> i64,
 ) -> Val {
@@ -100,6 +101,7 @@ pub fn register(
             &args,
             &problem,
             running,
+            &impersonal.borrow(),
             &time,
         )
         .map(|answer| ctx.new_str(&answer))
@@ -143,6 +145,7 @@ fn call(
     args: &str,
     problem: &str,
     running: bool,
+    impersonal: &BTreeSet<Name>,
     time: &dyn Fn(&str, Json) -> Result<String, Error>,
 ) -> Result<String, Error> {
     let late = "The functions of nesso work only while a command runs or a view is drawn or used, \
@@ -163,6 +166,12 @@ fn call(
             let [at, ..] = args()?;
             time(name, at)
         }
+        (Lent::Change(transaction), "types") => Ok(types(
+            transaction.document(),
+            &transaction.caller,
+            impersonal,
+        )),
+        (Lent::Look(look), "types") => Ok(types(&look.document, &look.caller, impersonal)),
         (Lent::Change(transaction), "get" | "list") => {
             let (document, caller) = (transaction.document(), &transaction.caller);
             read(document, caller, name, args()?, &mut Reads::default())
@@ -286,6 +295,22 @@ fn read(
     reads.add(&text.into(), filter.keys().chain(&wanted));
     let records = records.iter().map(|record| write(record, &wanted));
     Ok(format!("[{}]", records.collect::<Vec<_>>().join(",")))
+}
+
+/// The declarations this caller can read. If the plugin of one isn't enabled, nobody can say that it
+/// isn't personal.
+fn types(document: &Document, caller: &Caller, impersonal: &BTreeSet<Name>) -> String {
+    let types = document.types();
+    let types = types.filter(|(name, _)| caller.permissions.check_read(name).is_ok());
+    let types = types.map(|(name, declared)| {
+        let (fields, key) = write_declaration(declared);
+        let personal = name.contains('.') && !impersonal.contains(name);
+        let (name, version) = (json!(**name), declared.version);
+        format!(
+            r#"{name}:{{"version":{version},"fields":{fields},"key":{key},"personal":{personal}}}"#
+        )
+    });
+    format!("{{{}}}", types.collect::<Vec<_>>().join(","))
 }
 
 /// The fields to give of a record: those asked for, or all.

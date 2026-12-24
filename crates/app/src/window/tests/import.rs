@@ -41,7 +41,7 @@ fn the_latest_backup_is_imported_and_undone_whole() {
     assert_eq!(window.ui.state.explorer.open, None);
     window.click("Undo");
     assert!(is_empty(&window));
-    assert_eq!(window.ui.state.import.toast, None);
+    assert!(window.ui.state.done.is_none());
 }
 
 #[test]
@@ -69,14 +69,14 @@ fn the_toast_goes_away_with_time_or_with_another_change() {
         window.click("Import from Nesso");
         wait_ready(&mut window);
         window.click("Import");
-        assert!(window.ui.state.import.toast.is_some());
+        assert!(window.ui.state.done.is_some());
         if change {
             window.click("New group");
         } else {
             window.ui.frame(11.0);
             window.frame();
         }
-        assert_eq!(window.ui.state.import.toast, None);
+        assert!(window.ui.state.done.is_none());
         assert_eq!(window.names("project").len(), 2);
     }
 }
@@ -111,7 +111,7 @@ fn a_refused_import_adds_nothing_and_says_why() {
     window.click("Import");
     window.ui.state.phase = open;
     assert!(window.ui.state.refused.is_some());
-    assert_eq!(window.ui.state.import.toast, None);
+    assert!(window.ui.state.done.is_none());
     assert!(is_empty(&window));
 }
 

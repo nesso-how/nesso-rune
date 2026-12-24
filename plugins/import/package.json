@@ -1,0 +1,16 @@
+{
+  "name": "nesso-plugin-import",
+  "version": "0.1.0",
+  "private": true,
+  "nesso": {
+    "api": "0.1",
+    "id": "import",
+    "write": "all",
+    "commands": {
+      "json": {
+        "label": { "en": "Import JSON", "it": "Importa JSON" },
+        "params": { "file": { "type": "file", "extensions": ["json"] } }
+      }
+    }
+  }
+}

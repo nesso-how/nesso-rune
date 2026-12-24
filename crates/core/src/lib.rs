@@ -14,5 +14,5 @@ mod record;
 
 pub use document::{Author, Document, Operation, Part, Step, Transaction, Visit, nesso_types};
 pub use error::{Error, ErrorCode};
-pub use permissions::Permissions;
+pub use permissions::{Permissions, Types};
 pub use record::{Field, FieldKind, Fields, Id, Name, Record, RecordType, Value};

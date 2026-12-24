@@ -13,6 +13,7 @@ mod agents;
 mod boxes;
 mod clipboard;
 mod colors;
+mod commands;
 mod components;
 mod connections;
 mod graph;

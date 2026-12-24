@@ -1,7 +1,7 @@
 //! What is selected, and the panel on the right with its details.
 
 use crate::{
-    center, clipboard,
+    center, clipboard, commands,
     connections::{self, Connections},
     explorer::{self, name},
     filter_panel,
@@ -492,17 +492,17 @@ fn visit(nesso: &mut Nesso, entered: bool, _: &mut Tx) {
     }
 }
 
-/// Nothing if there is nothing to be about, and empty while it is hidden.
+/// Nothing if the document is empty, and empty while it is hidden.
 pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<El>) -> Option<El> {
     let details = &nesso.details;
-    if details.subjects.is_empty() && details.concepts.is_empty() {
+    if nesso.explorer.empty {
         return None;
     }
     if !details.pane.is_open() {
         return Some(el());
     }
     if details.subjects.is_empty() {
-        return Some(filter_panel::view(nesso, theme, end));
+        return Some(filter_panel::view(nesso, theme, end, overlays));
     }
     let has_relations = details.selected_relations().next().is_some();
     let several = details.subject().is_none();
@@ -517,7 +517,8 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<E
         };
         (heading, Some(more))
     } else {
-        (title(theme, t!("project")), None)
+        let more = commands::menu(nesso, theme, overlays);
+        (title(theme, t!("project")), more)
     };
     let actions = more.into_iter().chain([panel_toggle(nesso, theme)]);
     let mut sections = Vec::new();

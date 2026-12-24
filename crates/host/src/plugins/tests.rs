@@ -6,6 +6,7 @@ use rune::{Tx, el};
 use rune_psychoscript::HostNode;
 use std::sync::Arc;
 
+mod files;
 mod scripts;
 mod views;
 
@@ -224,6 +225,17 @@ fn a_plugin_gets_only_the_fields_it_asks_for() {
 }
 
 #[test]
+fn a_plugin_sees_the_types_it_can_read() {
+    let mut nesso = Nesso::with("return nesso.types()");
+    let types = nesso.run("tally.test", json!({})).unwrap();
+    let names: Vec<_> = types.as_object().unwrap().keys().collect();
+    assert_eq!(names, ["concept", "project", "tally.count"]);
+    let mut expected = manifest()["types"]["count"].clone();
+    expected["personal"] = false.into();
+    assert_eq!(types["tally.count"], expected);
+}
+
+#[test]
 fn everything_a_command_does_is_one_step() {
     let mut nesso = Nesso::with(
         r#"const { id } = nesso.run("project.create", { name: "Biology" });
@@ -431,6 +443,21 @@ fn a_plugin_has_only_its_permissions() {
     let answer = Nesso::with(read).run("tally.test", json!({}));
     assert_eq!(answer, Ok("permission-denied".into()));
 
+    // All the records aren't all that a person can do.
+    let mut all = manifest();
+    (all["read"], all["write"]) = ("all".into(), "all".into());
+    all["commands"] = json!({ "undo": { "label": "Undo" }, "write": { "label": "Write" } });
+    let code = r#"const nesso = require("nesso");
+        const undo = () => nesso.run("history.undo");
+        const id = crypto.randomUUID();
+        const write = () => nesso.apply([{ create: "relation-type", id, fields: { name: "" } }]);
+        module.exports = { commands: { undo, write } };"#;
+    let mut nesso = Nesso::new();
+    nesso.add(&all, code).unwrap();
+    nesso.run("tally.write", json!({})).unwrap();
+    let error = nesso.run("tally.undo", json!({})).unwrap_err();
+    assert_eq!(error.code, ErrorCode::UnknownCommand);
+
     // Otherwise an agent could do what only the plugin may.
     let mut nesso = Nesso::with("return 1");
     let agent = agent("helper", &["concept"], &["project"]);
@@ -496,6 +523,11 @@ fn a_wrong_manifest_says_what_to_fix() {
         manifest["views"] = json!({ "map": { "label": "Map" } });
         manifest
     };
+    let command = |name: &str, value: Json| {
+        let mut command = json!({ "label": "Do" });
+        command[name] = value;
+        changed("/commands", json!({ "do": command }))
+    };
     for (manifest, problem) in [
         (json!([]), "nesso must be an object"),
         (changed("/api", json!("2.0")), "nesso.api must be \"0.1\""),
@@ -527,6 +559,10 @@ fn a_wrong_manifest_says_what_to_fix() {
             "nesso.read must be a list of names",
         ),
         (
+            changed("/write", json!("any")),
+            "nesso.write must be a list of names, or \"all\"",
+        ),
+        (
             changed("/write", json!(["count"])),
             "nesso.write: there is no record type \"count\"",
         ),
@@ -553,6 +589,32 @@ fn a_wrong_manifest_says_what_to_fix() {
         (
             changed("/commands", json!({ "do": {} })),
             "nesso.commands.do.label must be",
+        ),
+        (
+            changed(&format!("{count}/personal"), json!(1)),
+            "nesso.types.count.personal must be true or false",
+        ),
+        (
+            command("returns", json!("text")),
+            "nesso.commands.do.returns can only be \"file\"",
+        ),
+        (
+            command("params", json!({ "of": { "type": "file" } })),
+            "nesso.commands.do.params.of.extensions must be a list like",
+        ),
+        (
+            command(
+                "params",
+                json!({ "of": { "type": "file", "extensions": [".js"] } }),
+            ),
+            "nesso.commands.do.params.of.extensions must be a list like",
+        ),
+        (
+            command(
+                "params",
+                json!({ "by": { "type": "number", "label": "By" } }),
+            ),
+            "nesso.commands.do.params.by: for now only a boolean can have a label",
         ),
         (
             changed("/views", json!({ "map": { "label": 1 } })),

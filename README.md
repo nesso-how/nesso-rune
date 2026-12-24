@@ -22,7 +22,7 @@ Nesso today is built around concepts and maps. The redesign covers the whole pat
 
 1. **Basic app** (done): projects in groups, concepts with notes in Markdown, maps, a graph across projects, search, undo, and daily backups. It can import a backup of the current Nesso, which stays as it is.
 2. **Review** (done): questions about each concept, when you are about to forget it.
-3. **Agents** (now): agents and scripts already work from the terminal, and read or edit only if you let them. Next come export and import, settings, commands for writing plugins, and MCP.
+3. **Agents** (now): agents and scripts already work from the terminal, and read or edit only if you let them. Next come settings, commands for writing plugins, and MCP.
 4. **Folder sync:** the same document on all your computers, through a folder they already share.
 5. **Release:** plugins made by others, Windows and Linux, and updates. From here on it can replace the current Nesso.
 6. **Reading:** PDFs and other sources, with excerpts to keep.

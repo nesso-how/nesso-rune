@@ -118,7 +118,7 @@ pub fn run(nesso: &mut Nesso, command: Waiting, access: Option<Access>, tx: &mut
         Ok(false) => {}
         Ok(true) => {
             // Its "Undo" would now undo this change.
-            nesso.import.toast = None;
+            nesso.done = None;
             details::show_changes(nesso);
         }
         Err(command) => {
