@@ -180,11 +180,18 @@ The first components are there (see "Components" in [docs/plugins.md](docs/plugi
 - By then a wrong kind of value is always an error, as it is in the components: in the elements Maps uses, an `onChange` that isn't a function counts as missing.
 - **Types** for an editor or `tsc` come with the single definition of the API (see "Agents"), so that nobody keeps a second copy by hand. TSX is the form of the examples and of new plugins because of them: they tell an agent what each function and component takes, and find mistakes before the code runs.
 
+Review needs these, built before it:
+
+- **`nesso.now()`** gives the time, and the view that calls it is drawn again every minute: a concept can become due while the overview is open.
+- **`shortcut` in `Button`** is a key that presses it while it is on screen, when no field, dialog, or menu has the keys: Space, 1 to 4, and Escape in a round.
+- **`detail` in `Button`** is a second line, for when a concept comes back.
+- **`Item`** is a row that can be pressed, with a color, a name, and a detail at its end. **`Group`** is a list with a title that opens and closes. **`Note`** shows a note with its formatting, as in the right panel. **`Progress`** is a bar.
+
 **Languages**
 
 Choosing the language by hand comes with the settings, and Chinese, which the current Nesso has, later. Changing it enables the plugins again, because they read their texts when they start.
 
-How plugins write dates and durations, such as "in 3 days", is decided with Review, the first that shows them.
+Nesso writes durations, such as "in 3 days", through one function of the plugin API. So all plugins show them alike, and none has to handle plurals.
 
 **Export and import**
 
