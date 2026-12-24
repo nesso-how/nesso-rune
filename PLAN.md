@@ -51,6 +51,7 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 - A click on the shared segment of an arrow, or on its type, selects all its relations, and dragging the dot at its end moves them together. Near the other concepts the arrow can split while it is dragged, and the dot then disappears; after the release it is there only if they still share one arrow.
 - Dragging a concept near others related to the same one draws a box around them, and dragging it away removes it, without a flicker. Dragging the empty part of a box moves its concepts, also over others, where the box goes away and the drag goes on.
 - G and the button at the bottom left hide and show the boxes, and the button's tooltip has the G.
+- A click on the empty part of a box with the map zoomed far out: the lines over the box are taken first, from 9 points away, so at 8% nothing of it is left to click. If that gets in the way, lines over a rectangle need a shorter reach.
 
 **Done when** the maintainer has used it for a week on real projects. If the old Nesso is still the one they go back to, we find out why before going on.
 
