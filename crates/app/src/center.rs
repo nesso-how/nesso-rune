@@ -3,8 +3,8 @@
 use crate::{details, plugins, window::Nesso};
 use nesso_host::View;
 use nesso_ui::components::icon_button::icon_button;
-use nesso_ui::{Theme, icons, t};
-use rune::{El, Tx};
+use nesso_ui::{ScrollBar, Theme, icons, t};
+use rune::{El, ScrollSpec, Tx, col};
 use serde_json::json;
 
 /// Creates it without a name, with the cursor where the name goes.
@@ -56,5 +56,10 @@ pub fn shown(nesso: &Nesso) -> Option<&View> {
 /// The open project as a plugin shows it, or why it can't.
 pub fn view(nesso: &Nesso, theme: &'static Theme) -> Option<El> {
     let view = shown(nesso)?;
-    plugins::draw(nesso, theme, &view.id, &view.label, &nesso.details.selected)
+    let drawn = plugins::draw(nesso, theme, &view.id, &view.label, &nesso.details.selected)?;
+    // As tall as the center, so that only what is taller scrolls. Another project starts from the top.
+    let content = col().key(nesso.explorer.open.as_ref()?).w_full();
+    let content = content.scroll(ScrollSpec::default());
+    let content = content.child(drawn.grow(1.0));
+    Some(content.scroll_bar(theme))
 }

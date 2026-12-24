@@ -188,8 +188,10 @@ impl Plugins {
         if self.enabled.contains_key(&id) {
             return Err(refuse("another one with this id is already enabled".into()));
         }
-        if files.get("init.js").is_none() {
-            return Err(refuse("add init.js, the file it starts from".into()));
+        let init = files.entry_path().to_owned();
+        if files.get(&init).is_none() {
+            let problem = "add init.tsx or init.js, the file it starts from";
+            return Err(refuse(problem.into()));
         }
 
         let lent = Rc::<RefCell<Lent>>::default();
@@ -210,7 +212,7 @@ impl Plugins {
         let (exported, _) = query(&script, "exported", []);
         let exported = exported.map_err(|error| refuse(script.error().unwrap_or(error).message))?;
         let Data::List(exported) = exported else {
-            return Err(refuse("init.js must not replace Object.keys".into()));
+            return Err(refuse(format!("{init} must not replace Object.keys")));
         };
         let exported: BTreeSet<_> = exported.iter().filter_map(Data::as_str).collect();
         let (commands, views, sections) = (manifest.commands, manifest.views, manifest.sections);
@@ -224,7 +226,7 @@ impl Plugins {
         let declared = declared.collect();
         if let Some(name) = exported.symmetric_difference(&declared).next() {
             return Err(refuse(format!(
-                "{name} must be both in package.json and a function that init.js exports"
+                "{name} must be both in package.json and a function that {init} exports"
             )));
         }
 

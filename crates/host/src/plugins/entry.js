@@ -1,6 +1,6 @@
-// The module the host starts, around the plugin's `init.js`. It completes `require("nesso")`, where
-// the host has put only `call`, which takes JSON to the host and brings the answer back, and the
-// `language` of the interface.
+// The module the host starts, around the first file of the plugin. It completes `require("nesso")`,
+// where the host has put only `call`, which takes JSON to the host and brings the answer back, and
+// the `language` of the interface.
 const nesso = require("nesso");
 const { call, language } = nesso;
 delete nesso.call;
@@ -53,6 +53,28 @@ ui.scene = ({ layers = [], whole, ...props }, children) => {
   return scene({ ...props, layers: packed, whole: [] }, children);
 };
 
+// The components, with what each can be given. The app draws them, as nodes of `@rune/ui`. Refused
+// here is what Rune would accept by itself: other values it knows, such as a background, and texts
+// without a `Text`.
+const COMPONENTS = {
+  Column: ["gap", "padding", "align"],
+  Row: ["gap", "padding", "align", "wrap"],
+  Text: ["size", "color"],
+  Button: ["variant", "disabled", "onPress"],
+};
+for (const [name, known] of Object.entries(COMPONENTS)) {
+  nesso[name] = ({ children, key, ...props }) => {
+    const wrong = Object.keys(props).find((prop) => !known.includes(prop));
+    if (wrong) throw new TypeError(`${name} has no ${wrong}; it has ${known.join(", ")}`);
+    if (name === "Column" || name === "Row") {
+      const loose = [children].flat(Infinity).find((it) => ["string", "number"].includes(typeof it));
+      if (loose !== undefined) throw new TypeError(`${name}: put ${JSON.stringify(loose)} in a Text`);
+    }
+    return ui.h(name, { ...props, key }, children);
+  };
+}
+
+// Also `init.ts`, `init.tsx`, and `init.jsx`.
 const plugin = require("../init.js");
 
 module.exports = {

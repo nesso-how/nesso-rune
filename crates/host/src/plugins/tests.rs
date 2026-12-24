@@ -647,7 +647,7 @@ fn code_that_does_not_match_the_manifest_is_refused() {
     }
     let no_code = Sources::new().with("package.json", package(&manifest));
     for (files, problem) in [
-        (no_code, "add init.js"),
+        (no_code, "add init.tsx or init.js"),
         (Sources::single(""), "no package.json"),
     ] {
         let error = nesso.plugins.enable(files, &mut nesso.storage).unwrap_err();

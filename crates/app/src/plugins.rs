@@ -1,7 +1,9 @@
 //! What connects plugins to Nesso: those that come with the program, what their views and sections
 //! are made of and where they go, and what their events do.
 
-use crate::{center, clipboard, colors, details, window::Nesso, window::Phase, window::show_all};
+use crate::{
+    center, clipboard, colors, components, details, window::Nesso, window::Phase, window::show_all,
+};
 use nesso_host::{Caller, Plugins, Sources, storage::Storage};
 use nesso_ui::components::button::Button;
 use nesso_ui::components::color_picker::{ColorState, MIXED, color_button};
@@ -61,7 +63,9 @@ fn handles(handlers: &Handlers, of: Handled, press: &Rc<Press>, el: El) -> El {
 
 /// None enabled yet. All their scenes share one camera, because only one is shown at a time.
 pub fn none(camera: Rc<Camera>, handlers: Handlers) -> Plugins {
-    let options = ScriptOptions::new()
+    let options = components::all()
+        .into_iter()
+        .fold(ScriptOptions::new(), ScriptOptions::node)
         .palette(Rc::new(color))
         .node(scene_node(camera, handlers.clone()))
         .node(button_node(handlers))
