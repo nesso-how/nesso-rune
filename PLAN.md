@@ -90,7 +90,7 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 
 Always write "record type" in full: **relation types**, such as "causes", are content chosen by the person studying. How to merge two identical relations created on separate devices is decided with sync.
 
-**Ready-made types** are a list inside the app, which grows over time, and not plugins as in the current Nesso: nobody needed more than one vocabulary. It starts from the ten the import already knows. The list of types suggests their names, and one enters the document only when a relation uses it, as when typing a new name. One already there in another language isn't suggested again.
+**Ready-made types** are a list inside the app, which grows over time, and not plugins as in the current Nesso: one vocabulary has been enough. It starts from the nine names the import already knows. The list of types suggests their names, and one enters the document only when a relation uses it, as when typing a new name. One already there in another language isn't suggested again.
 
 A new arrow has no label until it gets a name. The current Nesso does this with a hidden default type.
 
