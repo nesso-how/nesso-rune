@@ -27,7 +27,7 @@ use nesso_ui::{Theme, root, t, theme, tooltips};
 use rune::machine::Effects;
 use rune::{
     AppHandle, ColorScheme, Cx, El, Icon, Key, KeyEvent, Mods, QuitReason, QuitResponse, Tx,
-    WindowPlacement, col, el,
+    WindowPlacement, col, el, row,
 };
 use serde_json::{Value as Json, json};
 use std::{
@@ -554,7 +554,8 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
                 let graph = graph::view(nesso, theme);
                 (center::actions(nesso, theme), Some(graph))
             };
-            let mut title = center::tabs(nesso, theme).unwrap_or_else(el);
+            // In a row, the tabs stay as wide as their names. Without room, they are cut.
+            let mut title = row().clip_x().children(center::tabs(nesso, theme));
             // Next to a hidden panel the header reaches the edge of the window.
             let (mut start, mut end) = (0.0, system.trailing);
             if !nesso.sidebar.is_open() {
