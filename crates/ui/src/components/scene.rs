@@ -5,8 +5,8 @@
 use super::{icon_button::icon_button, text_field::TextInput};
 use crate::{Theme, icons, text_on, theme_on};
 use rune::{
-    Align, Color, Drag, El, LineCap, Live, LiveText, Path, Phase, Pixels, Shape, TextStyle, Tx,
-    canvas, el, row, text,
+    Align, Color, Drag, El, LineCap, Live, LiveText, Path, Phase, Pixels, Shape, TextStyle,
+    Transition, Tx, canvas, el, row, text,
 };
 use rune_kit::headless::{
     TextField,
@@ -669,6 +669,8 @@ pub fn field_over(camera: &Rc<Camera>, id: &str, shown: &str, field: TextInput) 
         .child(field);
     let closed = camera.clone();
     let over = zooms(el(), camera).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+    // The text under it is the same: with both half seen, it would flicker.
+    let over = over.transition(Transition::none()).mount_whole();
     let over = over.clip_rounded(0.0).child(plane);
     Some(over.on_unmount_any(move |_| closed.field.set(None)))
 }
