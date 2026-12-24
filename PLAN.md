@@ -190,7 +190,7 @@ export const views = {
 - **No build step, no React:** `rune-psychoscript` reads `.tsx` files as they are, and its errors give the line in them. It removes the types without checking them, and refuses the TypeScript that needs a compiler, such as `enum`. Checking types takes an editor or `tsc`, with the types that Nesso provides.
 - **The components are ours,** also for layout and text, and never those of `@rune/ui`: Rune is at 0.0.1, and a change there would break plugins with our API unchanged. Their look comes from the theme.
 - We offer those that Maps and Review use, and add one when a plugin needs it, because each has to be kept for a long time.
-- Plain JavaScript keeps working.
+- **TSX is the form of the examples, the guide, and new plugins,** rather than JSX: types tell an agent what each function and component takes, and `tsc`, where there is one, finds mistakes before the code runs. Plain JavaScript keeps working.
 
 **Languages**
 
@@ -305,6 +305,8 @@ Still to build:
 - What the agent tries by itself, such as clicks and tests, never runs on the real document.
 - While a plugin is being written, the format of its data often changes, and Nesso refuses it if there are records of the old one. It offers to delete those of that plugin, after asking.
 
+**Scenes.** A plugin comes with a small sample document and some scenes, each a situation to show, such as "no concepts" or "ten to review", as the app has for its own checks. Images, clicks, and tests run on them, without a window and without touching the person's data.
+
 **Proposal:**
 
 - Types, manifest schema, and documentation are generated from a single API definition, so they can't drift apart.
@@ -315,8 +317,8 @@ Still to build:
 | `nesso plugin spec` | prints the current API, for people and agents |
 | `nesso plugin new` | creates a plugin that works and passes its tests |
 | `nesso plugin dev` | loads it in the app and reloads it on every save |
-| `nesso plugin test` | runs it without a window on sample data |
-| `nesso plugin snap` | image and structure of its view |
+| `nesso plugin test` | runs its tests on its scenes, without a window |
+| `nesso plugin snap` | image and structure of a scene |
 | `nesso plugin check` | checks the package before publishing |
 
 ### Sync through a folder
