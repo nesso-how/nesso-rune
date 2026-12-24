@@ -307,7 +307,7 @@ function create(project, x, y, source) {
 
 // Adds these concepts to the project as they are on the map of `from`, together: where they are
 // there, or under the others if one would be on another. Those already in the project stay as they
-// are.
+// are, unless they were copied here: then new ones like them go next to them.
 function paste(project, { concepts, from, cut }) {
   const last = placed;
   const pasted = new Set(concepts);
@@ -316,35 +316,48 @@ function paste(project, { concepts, from, cut }) {
   const there = read(project).nodes;
   placed = last;
   const here = new Set(there.map((n) => n.id));
-  const isNew = ({ id }) => !here.has(id);
+  const copied = from === project && !cut ? concepts.filter((id) => here.has(id)) : [];
+  const copies = new Map(copied.map((id) => [id, crypto.randomUUID()]));
+  const isNew = ({ id }) => copies.has(id) || !here.has(id);
   const nodes = source.nodes.filter(isPasted);
   const added = nodes.filter(isNew);
-  if (added.some((n) => there.some((o) => overlap(n, o)))) {
+  const isOver = () => added.some((n) => there.some((o) => overlap(n, o)));
+  const shift = (right, down) => {
+    for (const n of added) [n.x, n.y] = [n.x + right, n.y + down];
+  };
+  if (copies.size) {
+    while (isOver()) shift(40, 40);
+  } else if (isOver()) {
     const bottom = Math.max(...there.map((n) => n.y));
-    const down = bottom + 2 * HEIGHT - Math.min(...added.map((n) => n.y));
-    for (const n of added) n.y += down;
+    shift(0, bottom + 2 * HEIGHT - Math.min(...added.map((n) => n.y)));
   }
   const byId = new Map(nodes.map((n) => [n.id, n]));
   for (const concept of concepts) {
     const n = byId.get(concept);
-    const leaves = cut && n ? from : undefined;
-    if (here.has(concept) && !leaves) continue;
+    const copy = copies.get(concept);
+    const leaves = cut && n && from !== project ? from : undefined;
+    if (here.has(concept) && !copy && !leaves) continue;
     const look = n && { x: n.x, y: n.y, color: n.color, ...n.style };
-    nesso.run("maps.paste-concept", { project, concept, from: leaves, ...look });
+    nesso.run("maps.paste-concept", { project, concept, copy, from: leaves, ...look });
   }
-  for (const { id, a, b, bend } of source.relations) {
-    if (bend && isPasted(a) && isPasted(b) && (isNew(a) || isNew(b))) {
-      nesso.run("maps.bend", { project, relation: id, bend });
+  for (const { id, a, b, label, bend } of source.relations) {
+    if (!isPasted(a) || !isPasted(b)) continue;
+    let relation = id;
+    if (copies.size) {
+      relation = crypto.randomUUID();
+      const [source, target] = [copies.get(a.id), copies.get(b.id)];
+      nesso.run("maps.connect", { id: relation, source, target, type: label?.text });
     }
+    if (bend && (isNew(a) || isNew(b))) nesso.run("maps.bend", { project, relation, bend });
   }
   if (added.length) {
     // Those without a record would go elsewhere, now that others have one.
     const loose = there.find((n) => !n.node);
     if (loose) nesso.run("maps.move", { membership: loose.membership, x: loose.x, y: loose.y });
     const { x, y, w, h } = bounds(added);
-    placed = { project, id: added[0].id, rect: [x, y, w, h] };
+    placed = { project, id: copies.get(added[0].id) ?? added[0].id, rect: [x, y, w, h] };
   }
-  nesso.select(concepts);
+  nesso.select(concepts.map((id) => copies.get(id) ?? id));
 }
 
 const views = {
@@ -541,11 +554,17 @@ const commands = {
     checkColor(look.color);
     save(membership, look);
   },
-  // Without a place it gets one, and one already in the project stays as it is.
-  "paste-concept"({ project, concept, from, ...look }) {
+  // Without a place it gets one, and one already in the project stays as it is. With `copy` it adds
+  // a new one with this id instead, with the same name and note.
+  "paste-concept"({ project, concept, copy, from, ...look }) {
     checkColor(look.color);
-    if (!membershipOf(project, concept)) {
-      const { id } = nesso.run("project.add-concept", { project, concept });
+    if (copy) {
+      const { name, note } = nesso.get(concept, ["name", "note"]).fields;
+      nesso.run("concept.create", { id: copy, name, note });
+    }
+    const added = copy ?? concept;
+    if (!membershipOf(project, added)) {
+      const { id } = nesso.run("project.add-concept", { project, concept: added });
       const fields = { membership: ref(id), ...look };
       if (Object.keys(look).length) nesso.apply([{ create: "maps.node", fields }]);
     }

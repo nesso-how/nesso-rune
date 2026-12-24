@@ -1,18 +1,24 @@
-//! Copying or cutting concepts, and pasting them in another project: the same ones, because they
-//! are shared.
+//! Copying or cutting concepts, and pasting them: in another project the same ones, because they
+//! are shared, and new ones like them in the project they were copied from.
 
 use crate::{
     center,
-    details::{ends, linked, run_each, select},
+    details::{ends, linked, select},
     explorer::name,
     plugins::{self, Handled},
     window::Nesso,
 };
+use nesso_core::Record;
+use nesso_host::records;
 use rune::Tx;
 use rune::machine::{Attempt, Effects, Seq};
 use rune_psychoscript::Data;
-use serde_json::json;
-use std::{collections::BTreeSet, mem};
+use serde_json::{Value as Json, json};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    mem,
+    sync::Arc,
+};
 
 #[derive(Default)]
 pub struct Clipboard {
@@ -220,8 +226,9 @@ impl Clipboard {
     }
 }
 
-/// Adds those that still exist to the open project, and selects them with those already there. The
-/// view does it, if it wants to. False if it was refused.
+/// Adds those that still exist to the open project, and selects them with those already there. If
+/// they were copied there, it adds new ones instead. The view does it, if it wants to. False if it
+/// was refused.
 fn add(nesso: &mut Nesso, copied: Copied, tx: &mut Tx) -> bool {
     let Copied {
         mut concepts,
@@ -234,8 +241,7 @@ fn add(nesso: &mut Nesso, copied: Copied, tx: &mut Tx) -> bool {
     };
     concepts.retain(|id| document.get(id).is_some());
     let from = from.filter(|id| document.get(id).is_some());
-    let project = &nesso.explorer.open;
-    let cut = cut && from != *project;
+    let project = nesso.explorer.open.clone();
     if concepts.is_empty() {
         return true;
     }
@@ -257,27 +263,52 @@ fn add(nesso: &mut Nesso, copied: Copied, tx: &mut Tx) -> bool {
         on_paste.run(nesso, tx, fields);
         return nesso.refused.is_none();
     }
-    let run = |command, project, id: &str| {
-        let params = json!({ "project": project, "concept": id });
-        (command, params)
+    let ids = |concepts: &[Arc<Record>]| -> BTreeSet<_> {
+        concepts.iter().map(|it| it.id.to_string()).collect()
     };
-    let here: BTreeSet<_> = nesso.details.concepts.iter().map(|it| &*it.id).collect();
-    let others = concepts.iter().filter(|id| !here.contains(id.as_str()));
-    let join = others.map(|id| run("project.add-concept", project, id));
-    let there = linked(
-        document,
-        "project",
-        from.as_deref().filter(|_| cut),
-        "concept",
-    );
-    let there = there
-        .iter()
-        .filter(|it| concepts.contains(&it.id.to_string()));
-    let leave = there.map(|it| run("project.remove-concept", &from, &it.id));
-    let commands = join.chain(leave).collect();
-    let done = run_each(nesso, commands);
-    if done {
-        select(nesso, concepts);
+    let here = ids(&nesso.details.concepts);
+    let is_home = from == project;
+    let leaves = from.as_deref().filter(|_| cut && !is_home);
+    let there = ids(&linked(document, "project", leaves, "concept"));
+    let mut pasted = Vec::new();
+    let done = nesso.change(|storage, person| {
+        storage.transaction("project.add-concept", person, |all| {
+            let mut copies = BTreeMap::new();
+            for id in concepts {
+                if is_home && !cut && here.contains(&id) {
+                    let text = |field| all.document().get(&id)?.text(field);
+                    let (name, note) = (text("name"), text("note"));
+                    let copy = json!({ "name": name, "note": note, "project": project });
+                    let copy = all.run("concept.create", copy)?["id"].take();
+                    pasted.extend(copy.as_str().map(str::to_owned));
+                    copies.insert(id, copy);
+                    continue;
+                }
+                if !here.contains(&id) {
+                    let joins = json!({ "project": project, "concept": id });
+                    all.run("project.add-concept", joins)?;
+                }
+                if there.contains(&id) {
+                    let leaves = json!({ "project": from, "concept": id });
+                    all.run("project.remove-concept", leaves)?;
+                }
+                pasted.push(id);
+            }
+            for relation in records(all.document(), "relation", None) {
+                let copy = |end| copies.get(&**relation.reference(end)?);
+                let (Some(source), Some(target)) = (copy("source"), copy("target")) else {
+                    continue;
+                };
+                let kind = relation.reference("type");
+                let kind = kind.and_then(|id| all.document().get(id)?.text("name"));
+                let copy = json!({ "source": source, "target": target, "type": kind });
+                all.run("relation.create", copy)?;
+            }
+            Ok(Json::Null)
+        })
+    });
+    if done.is_some() {
+        select(nesso, pasted);
     }
-    done
+    done.is_some()
 }

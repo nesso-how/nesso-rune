@@ -19,7 +19,7 @@ fn measure() {
     fs::create_dir_all(&folder.0).unwrap();
     let file = folder.0.join("backup.json");
     fs::write(&file, backup().to_string()).unwrap();
-    let mut times = [const { Vec::new() }; 19];
+    let mut times = [const { Vec::new() }; 20];
 
     for i in 0..10 {
         let document = folder.0.join(i.to_string());
@@ -101,12 +101,16 @@ fn measure() {
         window.shortcut('a');
         let text = window.cut();
         window.open_new_project();
-        let request = window.ask_to_paste().unwrap();
-        times[18].push(window.time(|ui| {
-            ui.complete_clipboard_read(request, ClipboardContent::new(&text));
-        }));
-        assert_eq!(window.ui.state.refused, None);
-        assert_eq!(window.counted(), "200 concepts");
+        // The second time they are there, so it makes copies.
+        for (time, here) in [(18, 200), (19, 400)] {
+            let request = window.ask_to_paste().unwrap();
+            times[time].push(window.time(|ui| {
+                ui.complete_clipboard_read(request, ClipboardContent::new(&text));
+            }));
+            assert_eq!(window.ui.state.refused, None);
+            assert_eq!((window.here(), &*window.counted()), (here, "200 concepts"));
+        }
+        undo(&mut window);
         window.update(open_without_places);
         times[13].push(window.make_bold());
         window.update(make_boxes);
@@ -162,6 +166,7 @@ fn measure() {
         "Drag one, on a map with boxes",
         "Drag all of them there",
         "Paste 200 concepts that are cut",
+        "Paste copies of them",
     ];
     println!("{:32}{:>10}{:>10}", "milliseconds", "median", "slowest");
     for (name, mut times) in names.into_iter().zip(times) {

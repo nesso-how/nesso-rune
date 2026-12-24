@@ -63,6 +63,7 @@
         "params": {
           "project": { "ref": "project" },
           "concept": { "ref": "concept" },
+          "copy": { "type": "text", "optional": true },
           "from": { "ref": "project", "optional": true },
           "x": { "type": "number", "optional": true },
           "y": { "type": "number", "optional": true },
@@ -77,7 +78,8 @@
         "params": {
           "id": { "type": "text", "optional": true },
           "source": { "ref": "concept" },
-          "target": { "ref": "concept" }
+          "target": { "ref": "concept" },
+          "type": { "type": "text", "optional": true }
         }
       },
       "move-end": {
