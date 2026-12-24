@@ -40,13 +40,8 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 **To try by hand.** What needs gestures or a real window is merged after its tests and listed here. Remove each once tried.
 
 - After "Connect to…", the cursor goes in the type of the relation, with the list of types open.
-- The dot at the end of a relation passes under the concepts while it is dragged.
 - The zoom at the bottom right follows two fingers on the map and on the graph, without a delay.
 - The window can't be made narrower than 780 points, or lower than 480.
-- A click on the shared segment of an arrow, or on its type, selects all its relations, and dragging the dot at its end moves them together. Near the other concepts the arrow can split while it is dragged, and the dot then disappears; after the release it is there only if they still share one arrow.
-- Dragging a concept near others related to the same one draws a box around them, and dragging it away removes it, without a flicker. Dragging the empty part of a box moves its concepts, also over others, where the box goes away and the drag goes on.
-- G and the button at the bottom left hide and show the boxes, and the button's tooltip has the G.
-- A click on the empty part of a box with the map zoomed far out: the lines over the box are taken first, from 9 points away, so at 8% nothing of it is left to click. If that gets in the way, lines over a rectangle need a shorter reach.
 - Cmd+C, Cmd+X, and Cmd+V on concepts with no field focused, also from the Edit menu, and pasting their names in another program.
 - Whether it is clear that the faded concepts on the map are the cut ones, and that Esc gives up the cut.
 
