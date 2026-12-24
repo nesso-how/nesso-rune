@@ -120,7 +120,7 @@ Errors are like the core's, with more codes, all in the host's `ErrorCode`. They
 - **What the person is writing stays** when an agent changes something: `show_changes` leaves a text not saved yet in its field, and it wins over the agent's.
 - **A plugin's command keeps the plugin's permissions,** which could be wider than those of who runs it, so it takes an agent that can edit everything. The author is then the agent, which can so undo it.
 - **One API for plugins and agents.** A script has the same `nesso` as plugins, runs in the same sandbox with the same limits, and is one undo step. So there is one API to learn and keep stable, an agent doesn't need many calls, and a script that works can become the command of a plugin. On 2,000 concepts, reading all and changing 500 takes about 7 ms of the 250.
-- **Reading is only through scripts,** which give back only what is needed, where a full list would make an agent read hundreds of concepts.
+- **Two commands read:** `project.list` and `project.show`, with names and ids only, to find one's way. Anything else is read by scripts, which give back only what is needed, where a full list would make an agent read hundreds of notes.
 - **The words of a command are read by whoever has the document open,** because only it knows the parameters of the plugins. For the same reason no plugin can be called like a command of the CLI, nor have a parameter called `as`.
 - **Importing from the previous Nesso** stays in the window: a person does it, once.
 

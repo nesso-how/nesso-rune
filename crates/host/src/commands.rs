@@ -27,6 +27,9 @@ pub(crate) enum Action {
     Move(&'static str),
     AddConcept,
     RemoveConcept,
+    /// These two only read.
+    ListProjects,
+    ShowProject,
     Undo,
     Redo,
     /// See [`Plugins::run`](crate::Plugins::run).
@@ -127,6 +130,13 @@ pub fn commands() -> Vec<Command> {
             "Remove concept from project",
             &[project, concept, delete_orphans()],
             Action::RemoveConcept,
+        ),
+        command("project.list", "List projects", &[], Action::ListProjects),
+        command(
+            "project.show",
+            "Show project",
+            &[param("id", reference("project"), true)],
+            Action::ShowProject,
         ),
         command("history.undo", "Undo", &[], Action::Undo),
         command("history.redo", "Redo", &[], Action::Redo),
@@ -347,6 +357,22 @@ impl Transaction {
                 );
                 return Err(Error::new(ErrorCode::UnknownCommand, message));
             }
+            Action::ListProjects => {
+                caller.permissions.check_read("project")?;
+                return Ok(named(records(document, "project", None)));
+            }
+            Action::ShowProject => {
+                for name in [
+                    "project",
+                    "membership",
+                    "concept",
+                    "relation",
+                    "relation-type",
+                ] {
+                    caller.permissions.check_read(name)?;
+                }
+                return Ok(overview(document, &id.unwrap_or_default()));
+            }
             Action::Create(type_name) => {
                 let id = id.map_or_else(new_id, Ok)?;
                 if ["group", "project"].contains(&type_name) {
@@ -414,6 +440,36 @@ impl Transaction {
         self.changes.apply(operations, &caller.permissions)?;
         Ok(created.map_or_else(|| json!({}), |id| json!({ "id": *id })))
     }
+}
+
+/// The id and the name of each record, by name.
+fn named(mut records: Vec<Arc<Record>>) -> Json {
+    records.sort_by_cached_key(|record| record.text("name").map(str::to_lowercase));
+    let named = |it: &Arc<Record>| json!({ "id": *it.id, "name": it.text("name") });
+    records.iter().map(named).collect()
+}
+
+/// The concepts of a project, and the relations between them as a person would read them.
+fn overview(document: &Document, project: &str) -> Json {
+    let name = |id: &Id| document.get(id).and_then(|it| it.text("name"));
+    let inside = |id: &Id| document.get(&membership(project, id)).is_some();
+    let concepts = records(document, "membership", Some(("project", project)));
+    let concepts = concepts.iter().filter_map(|it| it.reference("concept"));
+    let concepts: Vec<_> = concepts
+        .filter_map(|id| document.get(id).cloned())
+        .collect();
+    let relations = concepts
+        .iter()
+        .flat_map(|source| records(document, "relation", Some(("source", &source.id))))
+        .filter_map(|relation| {
+            let target = relation.reference("target").filter(|id| inside(id))?;
+            let kind = relation.reference("type").and_then(name).unwrap_or("→");
+            let source = name(relation.reference("source")?)?;
+            let text = format!("{source} {kind} {}", name(target)?);
+            Some(json!({ "id": *relation.id, "text": text }))
+        });
+    let relations = relations.collect::<Json>();
+    json!({ "name": name(&project.into()), "concepts": named(concepts), "relations": relations })
 }
 
 pub(crate) fn find(id: &str, mut commands: Vec<Command>) -> Result<Command, Error> {

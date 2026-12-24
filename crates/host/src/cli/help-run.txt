@@ -2,9 +2,10 @@
   nesso run -e CODE    runs this code
   nesso run < FILE     runs what it gets as input
 
-A script is JavaScript or TypeScript, and is the way to read. Its answer is what it returns, or the
-value of its last expression: nesso run -e 'nesso.list("concept").length'. It has at most 250 ms, can't
-be async, and is one undo step: if one of its changes fails, none is made.
+To look around, nesso project list and nesso project show --id ID are enough. A script reads anything
+else, such as notes, and makes many changes at once. It is JavaScript or TypeScript, and its answer is
+what it returns, or the value of its last expression: nesso run -e 'nesso.list("concept").length'. It
+has at most 250 ms, can't be async, and is one undo step: if one of its changes fails, none is made.
 
   nesso.list(type, filter, fields)   the records of a type, as { id, type, fields }; the filter is the
                                      fields they must have, and fields the names of those to give

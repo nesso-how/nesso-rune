@@ -136,6 +136,8 @@ group.move (Move group) before?:@group id:@group
 project.move (Move project) before?:@project group?:@group id:@project
 project.add-concept (Add concept to project) concept:@concept project:@project
 project.remove-concept (Remove concept from project) concept:@concept delete-orphans?:boolean project:@project
+project.list (List projects)
+project.show (Show project) id:@project
 history.undo (Undo)
 history.redo (Redo)
 "

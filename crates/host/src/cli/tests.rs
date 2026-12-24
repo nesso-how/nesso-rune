@@ -90,6 +90,50 @@ fn with_the_window_closed_an_agent_only_reads() {
 }
 
 #[test]
+fn a_reader_finds_the_projects_and_what_is_in_them() {
+    let terminal = Terminal::new();
+    let mut storage = terminal.0.open().unwrap();
+    let mut create = |command: &str, params: Json| {
+        let made = storage.run(command, params, &person()).unwrap();
+        made["id"].clone()
+    };
+    let learning = create("project.create", json!({ "name": "Learning" }));
+    let art = create("project.create", json!({ "name": "art" }));
+    let mut concept = |name, project| {
+        create(
+            "concept.create",
+            json!({ "name": name, "project": project }),
+        )
+    };
+    let sleep = concept("Sleep", &learning);
+    let memory = concept("Memory", &learning);
+    let elsewhere = concept("Elsewhere", &art);
+    let mut relate = |params| create("relation.create", params);
+    let helps = relate(json!({ "source": sleep, "target": memory, "type": "helps" }));
+    let unnamed = relate(json!({ "source": memory, "target": sleep }));
+    relate(json!({ "source": sleep, "target": elsewhere }));
+    storage.close().map_err(|(_, error)| error).unwrap();
+
+    let show = |id: &str| terminal.run(&["project", "show", "--id", id, "--as", "reader"]);
+    let projects = json!([{ "id": art, "name": "art" }, { "id": learning, "name": "Learning" }]);
+    let list = ["project", "list", "--as", "reader"];
+    assert_eq!(terminal.run(&list), Ok(projects));
+    let mut shown = show(learning.as_str().unwrap()).unwrap();
+    let relations = shown["relations"].as_array_mut().unwrap();
+    relations.sort_by_key(|relation| relation["text"].to_string());
+    let expected = json!({
+        "name": "Learning",
+        "concepts": [{ "id": memory, "name": "Memory" }, { "id": sleep, "name": "Sleep" }],
+        "relations": [
+            { "id": unnamed, "text": "Memory → Sleep" },
+            { "id": helps, "text": "Sleep helps Memory" },
+        ],
+    });
+    assert_eq!(shown, expected);
+    assert!(show(sleep.as_str().unwrap()).is_err(), "it isn't a project");
+}
+
+#[test]
 fn who_has_no_permission_or_a_plugin_s_name_is_refused() {
     let terminal = Terminal::new();
     let error = terminal.run(&["run", "-e", "1"]).unwrap_err();
