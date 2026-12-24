@@ -52,10 +52,11 @@ In this order for now, each defined when its turn comes:
 2. **Review,** the second plugin. It comes before agents, so that they find an API that two very different plugins already use, and before Reading, because it is smaller and needs nothing uncertain such as PDF. It starts with translating the app (see "Languages"), while there are few texts and before a second plugin adds its own, and with the way views are written (see "Writing a view"), so that Review doesn't have to be rewritten.
 3. **Agents,** in this order:
    1. CLI and permissions.
-   2. Settings: appearance, active plugins, backups, and the agents connected, with their permissions.
-   3. Themes as plugins, and the ready-made relation types.
-   4. Commands for writing plugins.
-   5. MCP.
+   2. The Export and Import plugins (see "Export and import"). They are small, and try the permissions and the commands of plugins before agents use them.
+   3. Settings: appearance, active plugins, backups, and the agents connected, with their permissions.
+   4. Themes as plugins, and the ready-made relation types.
+   5. Commands for writing plugins.
+   6. MCP.
 4. **Reading:** PDF, sources, excerpts.
 5. **Sync through a folder.** It comes before the release because the current Nesso has it, and whoever moves to this app would lose it.
 6. **Release:** installing external plugins, publishing, Windows and Linux, updates.
@@ -204,6 +205,15 @@ Each plugin brings its own translations. A text is written in the same way in th
 
 Dates and durations, such as "in 3 days", are decided with Review, the first that shows them.
 
+**Export and import**
+
+Two plugins with only commands, as in the current Nesso, in the "…" menu of the right panel:
+
+- **Export** saves the open project, with its map, or the whole graph, as JSON or as a PNG image. It needs two new capabilities: saving a file the person chooses, and making an image of a view.
+- **Import** reads an exported JSON file and adds what it holds, always as a copy with new ids. It isn't the import from the current Nesso, which is part of the app and is deleted after the move.
+
+To decide when they are designed: the JSON-LD format, which is a contract (see "Compatibility"), and whether Rune can make a sharp image of a view from the open app.
+
 **Themes**
 
 A theme is only data, without code, as in the current Nesso: it declares its light and dark colors. The one in use is chosen in the settings.
@@ -245,7 +255,7 @@ A normal `npm publish` from the author's account, with no registry or package ma
 
 ### Interface
 
-The navbar stays as in the current Nesso. Neither it nor the Explorer is extensible, apart from view tabs and menu commands. A plugin extends the window in two places:
+The navbar stays as in the current Nesso. Neither it nor the Explorer is extensible, apart from view tabs. A plugin extends the window in two places:
 
 - **View:** fills the central content. Still to build is a tab for each in the navbar, once there are two. A view's controls live in the view.
 - **Section:** a block in the right panel. Still to build is reordering and hiding them, once there are at least two.
@@ -266,7 +276,7 @@ The sections still to build, for example:
 | Excerpt | | Reading: text, source, create concept |
 | Nothing | | Reading: project sources |
 
-Each "…" menu acts on what it sits next to. Still to build is the one in the navbar, for the open project, with plugin commands only, as today.
+Each "…" menu acts on what it sits next to. Still to build is the one of the right panel when nothing is selected, for the open project or for the graph, with plugin commands only. The current Nesso has it in the navbar; here it is next to the name of what it acts on, where the menu of a concept already is, and the navbar stays lighter.
 
 The right panel can shrink to 200 px, as today, and every section has to fit.
 
