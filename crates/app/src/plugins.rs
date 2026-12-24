@@ -377,7 +377,7 @@ fn layer(args: &NodeArgs, layer: &Data) -> Option<Layer> {
 
 /// An id as a plugin gives it, a text or a list of texts, for the scene, which knows only texts: it
 /// becomes JSON, so that [`given_id`] can tell them apart.
-fn scene_id(id: &Data) -> Option<String> {
+pub fn scene_id(id: &Data) -> Option<String> {
     let id = match id {
         Data::List(ids) if !ids.is_empty() => json!(list(id, text)?),
         id => json!(text(id)?),
@@ -445,6 +445,6 @@ fn on_event(
     let Some(select) = asked.select else { return };
     details::select(nesso, select.ids);
     if let Some(tx) = tx.filter(|_| select.rename) {
-        details::write_in(nesso, details::NAME, tx);
+        details::rename(nesso, tx);
     }
 }

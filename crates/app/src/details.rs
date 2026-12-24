@@ -1,7 +1,7 @@
 //! What is selected, and the panel on the right with its details.
 
 use crate::{
-    clipboard,
+    center, clipboard,
     connections::{self, Connections},
     explorer::{self, name},
     filter_panel,
@@ -22,10 +22,12 @@ use rune::{El, Key, PointerPress, ScrollSpec, TextEdit, Tx, col, el, icon, text}
 use serde_json::{Map, Value as Json, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
+    mem,
     sync::Arc,
 };
 
-pub const NAME: &str = "details-name";
+const NAME: &str = "details-name";
+pub const NAME_ON_VIEW: &str = "view-name";
 pub const MENU: &str = "details-more";
 
 pub struct Details {
@@ -37,6 +39,8 @@ pub struct Details {
     /// What the panel shows: the records selected, or the project.
     subjects: Vec<Arc<Record>>,
     name: TextEdit,
+    /// Whether the name is being written in the view, over the concept, instead of in the panel.
+    on_view: bool,
     note: Note,
     /// All that is written in a field from entering it to leaving it is one undo step.
     visit: Visit,
@@ -58,6 +62,7 @@ impl Details {
             menu: None,
             subjects: Vec::new(),
             name: TextEdit::default(),
+            on_view: false,
             note: Note::default(),
             visit: Visit::default(),
             concepts: Vec::new(),
@@ -107,6 +112,7 @@ impl Details {
             before.eq(now)
         };
         self.subjects = subjects;
+        self.on_view &= same;
         self.connections
             .show(document, &self.subjects, &here, !same);
         let subject = self.subject().cloned();
@@ -361,10 +367,11 @@ pub fn ask_to_delete(nesso: &mut Nesso) {
 }
 
 /// A key that no control took.
-pub fn on_key(nesso: &mut Nesso, key: &Key) -> bool {
+pub fn on_key(nesso: &mut Nesso, key: &Key, tx: &mut Tx) -> bool {
     match key {
         _ if nesso.details.selected.is_empty() => return false,
         Key::Escape => select(nesso, None),
+        Key::Enter if nesso.details.concept().is_some() => rename(nesso, tx),
         // On the graph the key would delete concepts of any project.
         Key::Delete | Key::Backspace if nesso.explorer.open.is_some() => remove(nesso, true),
         _ => return false,
@@ -388,6 +395,71 @@ pub fn panel_toggle(nesso: &Nesso, theme: &'static Theme) -> El {
 pub fn write_in(nesso: &mut Nesso, field: &str, tx: &mut Tx) {
     nesso.details.pane.set_open(true);
     tx.focus_when_shown(field, false);
+}
+
+/// Puts the cursor in the name of the selected concept, if there is nothing else: where the view
+/// shows it, or in the panel.
+pub fn rename(nesso: &mut Nesso, tx: &mut Tx) {
+    if nesso.details.concept().is_none() {
+        return;
+    }
+    let name = &mut nesso.details.name;
+    name.set_selection(0, name.text.len());
+    if center::shown(nesso).is_none() {
+        return write_in(nesso, NAME, tx);
+    }
+    nesso.details.on_view = true;
+    tx.focus_when_shown(NAME_ON_VIEW, false);
+}
+
+pub fn rename_in_panel(nesso: &mut Nesso, tx: &mut Tx) {
+    if mem::take(&mut nesso.details.on_view) {
+        write_in(nesso, NAME, tx);
+    }
+}
+
+/// While it is being written there: the concept, its name as it is now, and the field.
+pub fn name_on_view(nesso: &Nesso) -> Option<(&Id, &str, TextInput)> {
+    let details = &nesso.details;
+    let concept = details.concept().filter(|_| details.on_view)?;
+    let name = match &*details.name.text {
+        "" => t!("untitled"),
+        name => name,
+    };
+    let field = name_input(&details.name).label(t!("name"));
+    Some((&concept.id, name, field))
+}
+
+fn name_input(edit: &TextEdit) -> TextInput {
+    TextInput::new(edit)
+        .placeholder(t!("untitled"))
+        .on_edit(|nesso: &mut Nesso| &mut nesso.details.name)
+        .on_key(|nesso: &mut Nesso, key, _| {
+            if key.key == Key::Escape {
+                // Leaving the field then finds the name as it was.
+                nesso.details.name.text.clear();
+            }
+            false
+        })
+        .on_submit(|_: &mut Nesso, tx| tx.blur())
+        // Also for another window.
+        .on_blur(|nesso: &mut Nesso, _| {
+            finish_edit(nesso);
+        })
+        .on_focus_change(visit)
+}
+
+/// Not called for another window, which isn't leaving the field.
+fn visit(nesso: &mut Nesso, entered: bool, _: &mut Tx) {
+    if nesso.details.on_view && !entered {
+        // One that can't be saved stays in its field.
+        nesso.details.on_view = !finish_edit(nesso);
+    }
+    nesso.details.visit = Visit::default();
+    if entered {
+        // Its field doesn't notice if it is scrolled out of view.
+        explorer::finish_rename(nesso);
+    }
 }
 
 /// Nothing if there is nothing to be about, and empty while it is hidden.
@@ -454,29 +526,9 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<E
 
 /// The fields of a concept or a project.
 fn texts(details: &Details, theme: &'static Theme) -> Vec<El> {
-    // Not called for another window, which isn't leaving the field.
-    let visit = |nesso: &mut Nesso, entered, _: &mut Tx| {
-        nesso.details.visit = Visit::default();
-        if entered {
-            // Its field doesn't notice if it is scrolled out of view.
-            explorer::finish_rename(nesso);
-        }
-    };
-    let name = TextInput::new(&details.name)
-        .placeholder(t!("untitled"))
-        .on_edit(|nesso: &mut Nesso| &mut nesso.details.name)
-        .on_key(|nesso: &mut Nesso, key, _| {
-            if key.key == Key::Escape {
-                // Leaving the field then finds the name as it was.
-                nesso.details.name.text.clear();
-            }
-            false
-        })
-        .on_submit(|_: &mut Nesso, tx| tx.blur())
-        .on_blur(|nesso: &mut Nesso, _| {
-            finish_edit(nesso);
-        })
-        .on_focus_change(visit);
+    // Two fields of one text would both have its cursor.
+    let copy = details.on_view.then(|| TextEdit::new(&*details.name.text));
+    let name = name_input(copy.as_ref().unwrap_or(&details.name));
     let note = TextArea::new(&details.note.edit)
         .placeholder(match details.concept() {
             Some(_) => t!("details.concept-note"),

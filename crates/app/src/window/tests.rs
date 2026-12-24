@@ -22,6 +22,7 @@ mod note;
 mod panels;
 mod recovery;
 mod remembered;
+mod rename;
 mod search;
 mod sections;
 mod selection;
@@ -544,11 +545,11 @@ fn undo(window: &mut Window) {
 }
 
 #[test]
-fn a_new_concept_is_named_and_described_in_the_panel() {
+fn a_new_concept_is_described_in_the_panel() {
     let mut window = Window::scene("project-empty");
     window.click("New concept");
     window.write("Cell");
-    window.press(Key::Tab);
+    window.click_on("multiline-text-input", "Note");
     window.write("The unit");
     window.press(Key::Enter);
     window.write("of life");

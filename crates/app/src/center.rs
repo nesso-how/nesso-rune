@@ -3,8 +3,10 @@
 use crate::{details, plugins, window::Nesso};
 use nesso_host::View;
 use nesso_ui::components::icon_button::icon_button;
+use nesso_ui::components::scene::field_over;
 use nesso_ui::{ScrollBar, Theme, icons, t};
-use rune::{El, ScrollSpec, Tx, col};
+use rune::{El, ScrollSpec, Tx, col, el};
+use rune_psychoscript::Data;
 use serde_json::json;
 
 /// Creates it without a name, with the cursor where the name goes.
@@ -15,7 +17,7 @@ fn new_concept(nesso: &mut Nesso, tx: &mut Tx) {
         return;
     };
     details::go(nesso, project, answer["id"].as_str().map(str::to_owned));
-    details::write_in(nesso, details::NAME, tx);
+    details::rename(nesso, tx);
 }
 
 /// What the header has at its end.
@@ -60,6 +62,16 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> Option<El> {
     // As tall as the center, so that only what is taller scrolls. Another project starts from the top.
     let content = col().key(nesso.explorer.open.as_ref()?).w_full();
     let content = content.scroll(ScrollSpec::default());
-    let content = content.child(drawn.grow(1.0));
-    Some(content.scroll_bar(theme))
+    let content = content.child(drawn.grow(1.0)).scroll_bar(theme);
+    let field = details::name_on_view(nesso).and_then(|(id, name, field)| {
+        let id = plugins::scene_id(&Data::String(id.to_string()))?;
+        let field = field_over(&nesso.camera, &id, name, field);
+        if field.is_none() {
+            // The view doesn't show that concept.
+            nesso.handle.update(details::rename_in_panel);
+        }
+        Some(field?.key(details::NAME_ON_VIEW))
+    });
+    // Always inside another, or the scene would start again whenever the field opens.
+    Some(el().w_full().h_full().child(content).children(field))
 }

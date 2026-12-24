@@ -34,10 +34,9 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 
 **Order**, for what is left:
 
-1. What the maintainer missed while trying: renaming on the map.
-2. Moving Maps to the components of `nesso` and to TSX (see "Writing a view"), so that both plugins use the same API.
-3. A limit to the length of names, as in the current Nesso: 60 characters for a concept, 30 for a relation, and 70 for a project. The commands check it, so it holds for the CLI and agents too, and a field stops there and says how many are left when they are few. A longer name that is already there, or that is imported, stays as it is until someone changes it.
-4. Trying by hand what is listed below, then an installed app and the trial. It doesn't wait for 2, which changes nothing a person sees.
+1. Moving Maps to the components of `nesso` and to TSX (see "Writing a view"), so that both plugins use the same API.
+2. A limit to the length of names, as in the current Nesso: 60 characters for a concept, 30 for a relation, and 70 for a project. The commands check it, so it holds for the CLI and agents too, and a field stops there and says how many are left when they are few. A longer name that is already there, or that is imported, stays as it is until someone changes it.
+3. Trying by hand what is listed below, then an installed app and the trial. It doesn't wait for 1, which changes nothing a person sees.
 
 **To try by hand.** What needs gestures or a real window is merged after its tests and listed here. Remove each once tried.
 
@@ -46,6 +45,7 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 - Hiding the panels on macOS: with the Explorer hidden, its button and the title of the center start after the system's buttons, also on leaving full screen, and the header still moves the window.
 - On a system in Italian, the installed app opens in Italian, with the menu bar and the dialog to choose a file.
 - The dot of a box, and that of a concept dropped on a box: whether it is clear what will be connected.
+- Writing a name on the map with accents and other input methods, such as Japanese: where the system's window of suggestions opens, also zoomed in and out.
 
 **Done when** the maintainer has tried it for some hours on real projects. If the old Nesso is still the one they go back to, we find out why before going on.
 
@@ -168,7 +168,6 @@ How they work is in `ARCHITECTURE.md`; still to build:
 
 **Controls of the map**
 
-- **Renaming on the map:** a double click on a concept, or Enter with one selected, opens a field in its place, which follows the map as it moves and zooms. Without it, a concept can't be renamed while the right panel is hidden. The field belongs to the app, and `ui.scene` gives plugins a way to open it: they can't draw one, because it has to keep its cursor and text.
 - **Cmd+B, Cmd+I, and Cmd+Shift+X** for the style of the selected concepts, as today, once plugins can declare shortcuts with Cmd.
 - **In the header,** a plugin has only the tab of its view, so it doesn't compete for room with the buttons there.
 - No lock for the map, which the current Nesso has.
@@ -179,6 +178,7 @@ The first components are there (see "Components" in [docs/plugins.md](docs/plugi
 
 - **The components are ours,** also for layout and text, and never those of `@rune/ui`: Rune is at 0.0.1, and a change there would break plugins with our API unchanged. Maps still uses those of Rune: once it is moved, plugins can't reach `@rune/ui` any more.
 - We offer those that Maps and Review use, and add one when a plugin needs it, because each has to be kept for a long time. Before others start writing plugins there are at least a text field, a checkbox, and a menu: a plugin can draw other controls by itself, but not a text field, which has to keep its cursor and text.
+- The field that writes a name over a concept expects the scene to be as large as the view. Before the scene can be next to other components, its place has to count too.
 - By then a wrong kind of value is always an error, as it is in the components: in the elements Maps uses, an `onChange` that isn't a function counts as missing.
 - **Types** for an editor or `tsc` come with the single definition of the API (see "Agents"), so that nobody keeps a second copy by hand. TSX is the form of the examples and of new plugins because of them: they tell an agent what each function and component takes, and find mistakes before the code runs.
 

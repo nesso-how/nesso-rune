@@ -432,7 +432,7 @@ pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
     }
-    key.key == Key::Escape && clipboard::give_up(nesso, tx) || details::on_key(nesso, &key.key)
+    key.key == Key::Escape && clipboard::give_up(nesso, tx) || details::on_key(nesso, &key.key, tx)
 }
 
 /// On the map or on the graph.
