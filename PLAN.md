@@ -213,6 +213,10 @@ A theme is only data, without code, as in the current Nesso: it declares its lig
 As in the current Nesso: recall a concept from its name and the types of its relations, reveal its note and connections, and rate it from 1 to 4. The dates are calculated in the same way. At first it reviews only concepts, those of the open project; a concept in several projects has one date. Relations and excerpts, and a review across all projects, can come later.
 
 - **A round** has at most 20 concepts, first those that are due, from the oldest, then new ones, at most 10. Another round can start right after. Today a round holds everything, with the new ones first, so a first one can be of 80. The two numbers are fixed, with no setting.
+- **The question** shows the name and the types of the relations, with a "?" for each concept to recall. The answer puts the names in their place and adds the note. Under each rating is when the concept comes back.
+- **"Again" brings the concept back at the end of the round,** until it is recalled. Today it only comes back in a later one.
+- **Undo takes back a rating** and shows its concept again, as with any other change, so there is no separate "Undo rating". What is left of a round follows from the ratings in the document.
+- **The right panel doesn't give the answer away:** starting a round, or moving to the next concept, clears the selection. After the answer, a click on the name selects the concept, to correct its note right away.
 - **Only concepts with a note or a relation in the project:** the others have nothing to compare the answer with.
 - **The import** will bring the review data of the current Nesso, as it does with that of Maps: a backup already holds it. It has to come in the same import as the concepts, because they get new ids.
 
