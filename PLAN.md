@@ -46,14 +46,14 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 
 In this order for now, each defined when its turn comes:
 
-2. **Agents,** in this order:
+2. **Review,** the second plugin. It comes before agents, so that they find an API that two very different plugins already use, and before Reading, because it is smaller and needs nothing uncertain such as PDF.
+3. **Agents,** in this order:
    1. CLI and permissions.
    2. Settings: appearance, active plugins, and the agents connected, with their permissions.
-   3. Themes as plugins, before the commands for writing plugins, so that those aren't shaped around Maps alone. Also the ready-made relation types.
+   3. Themes as plugins, and the ready-made relation types.
    4. Commands for writing plugins.
    5. MCP.
-3. **Reading:** PDF, sources, excerpts.
-4. **Review.**
+4. **Reading:** PDF, sources, excerpts.
 5. **Release:** installing external plugins, publishing, Windows and Linux, updates.
 6. **Backend:** sign-in and encrypted sync.
 
@@ -61,8 +61,8 @@ In this order for now, each defined when its turn comes:
 
 Each one opens the milestone that needs its answer. If it fails, we stop and revisit the decision behind it.
 
-- **CLI** (2). Plugin commands run without a window, and an agent creates, tests, and fixes a plugin without help.
-- **PDF** (3). Try `reader-rune-view` from `anomalyco/darkline` (MIT or Apache 2.0): a viewer that embeds in Rune, with text selection. It uses a different Rune revision from ours. Succeeds if a saved passage is found again after reopening.
+- **CLI** (3). Plugin commands run without a window, and an agent creates, tests, and fixes a plugin without help.
+- **PDF** (4). Try `reader-rune-view` from `anomalyco/darkline` (MIT or Apache 2.0): a viewer that embeds in Rune, with text selection. It uses a different Rune revision from ours. Succeeds if a saved passage is found again after reopening.
 - **Windows and Linux** (5). On Windows, a program with a window doesn't normally write to the terminal: check whether `nesso` needs a small second executable there. The storage locks the data folder, and waits until it is on disk, by opening it as a file: Windows normally refuses, so the document probably won't open there until that is changed. New ids also rest on weaker random sources there: check whether they are enough. On Linux, check that commands run on a machine without a display. There other users may also be able to read the data folder, which on macOS they can't: create it readable only by its owner. On Linux Rune has no native menus, so right-clicking in a note opens nothing until we show its menu with ours, through `Menu::from_popup_menu`.
 
 ## 3. Design
@@ -112,7 +112,7 @@ Still to build:
 
 - **A command that needs the window**, such as selecting a concept or opening a note, declares it and returns a clear error without one. All others work without a window.
 
-The interface shows "Rename" and "Pin", though both run `project.update`. Which permissions agents get is decided in milestone 2, and with them whether an agent can run the commands of plugins: until then only a person can.
+The interface shows "Rename" and "Pin", though both run `project.update`. Which permissions agents get is decided in milestone 3, and with them whether an agent can run the commands of plugins: until then only a person can.
 
 ### Plugins
 
@@ -330,7 +330,7 @@ Prefer configuration of existing tools over scripts of our own.
 |---|---|
 | `nesso plugin check` on bundled plugins | with the CLI |
 | A release workflow for macOS, started by a `v*` tag: `rune bundle` signs the app and has Apple approve it. Updates wait for milestone 5 | after the trial week, if we go on |
-| A skill for writing plugins, for our agents and external ones. Other topics become skills, loaded only when needed, instead of making `AGENTS.md` longer | milestone 2 |
+| A skill for writing plugins, for our agents and external ones. Other topics become skills, loaded only when needed, instead of making `AGENTS.md` longer | milestone 3 |
 | `retro`, a skill that looks at past sessions for repeated corrections | when there are enough sessions to learn from |
 | `SECURITY.md` | before giving the app to anyone |
 | `CHANGELOG.md`, the release process, and a `release` skill | with the release workflow |
@@ -343,7 +343,7 @@ Prefer configuration of existing tools over scripts of our own.
 - **A row of formatting buttons above the note**, and **pasting from the web with its formatting**. At first the note editor has only Markdown and shortcuts, and pastes plain text.
 - **Images, tables, formulas, and code blocks in notes.** They show as they are written, as in the current Nesso.
 - **Heavy views:** a view is always drawn in full, as at every frame of a drag (times in `ARCHITECTURE.md`). If a real one is slow, use Rune's `view.Memo`, similar to React's `useMemo`. To check during the trial week, on real maps and on a slower computer.
-- **Review plugin:** what gets reviewed, only concepts or also relations and excerpts. Also whether to bring over the review data of the current Nesso, which the import leaves out for now: imported concepts get new ids, so nothing links them to it.
+- **Review plugin:** at first it reviews only concepts, with the same dates as in the current Nesso. Relations and excerpts can come later. The import will bring the review data of the current Nesso, as it does with that of Maps: a backup already holds it. It has to come in the same import as the concepts, because they get new ids.
 - **Replacing the current Nesso:** how its users move to this one, such as whether its own update installs this app, is decided with milestone 5. The import and its dialog are deleted a few months after that; whoever comes later can import with an earlier version and then update.
 - **Reading plugin:** highlighting creates an excerpt, which becomes a concept when you rewrite it in your own words. Agreed direction, to pick up when the plugin is designed. Sources and excerpts open inside the project and don't appear in the Explorer.
 - **Fixed content in the right panel**, such as a timer or a chat: only if a real plugin needs it.
