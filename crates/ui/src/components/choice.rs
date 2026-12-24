@@ -4,7 +4,7 @@ use rune_kit::{ComboboxEvent, PopupItem, TextInput};
 
 pub use rune_kit::ComboboxState;
 
-use super::text_field::{characters_left, text_field};
+use super::text_field::{characters_left_beside, text_field};
 use crate::{Theme, icons, options};
 
 /// A name to choose from a list, or a new one to create.
@@ -141,13 +141,13 @@ pub fn choice<S: 'static>(
     // name. This one, up to the clear button, selects the name as Tab does.
     let press = (!shown.focused && !shown.text.is_empty()).then(|| {
         let field = key.to_owned();
-        el().pin(Some(0.0), Some(22.0), Some(32.0), None)
+        el().pin(Some(0.0), None, Some(32.0), Some(0.0))
             .h(36.0)
             .cursor(Cursor::Text)
             .a11y_hidden()
             .on_press(move |_: &mut S, tx: &mut Tx| tx.focus(&field, false))
     });
-    let left = characters_left(theme, &shown.text, limit);
+    let left = characters_left_beside(theme, &shown, limit);
     let field = text_field(theme, label, input).key(key);
     field.children(press).children(left)
 }

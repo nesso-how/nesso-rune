@@ -29,7 +29,7 @@
   "key.space": "Space",
   "limit.left.one": "{{count}} character left",
   "limit.left.other": "{{count}} characters left",
-  "limit.reached": "Limit reached ({{limit}} characters)",
+  "limit.reached": "{{limit}} characters at most",
   "count.concepts.one": "{{count}} concept",
   "count.concepts.other": "{{count}} concepts",
   "count.maps.one": "{{count}} map",

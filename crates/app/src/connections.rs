@@ -18,7 +18,7 @@ use serde_json::{Value as Json, json};
 use std::{collections::BTreeSet, sync::Arc};
 
 /// The field with the type of the selected relation.
-const TYPE: &str = "relation-type";
+pub const TYPE: &str = "relation-type";
 
 #[derive(Default)]
 pub struct Connections {

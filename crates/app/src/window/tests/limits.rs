@@ -56,10 +56,11 @@ fn a_field_stops_at_the_limit_and_says_how_many_are_left() {
         window.write(&"🌱".repeat(9));
         assert!(window.says("1 character left"), "{scene}");
         window.write("bcd");
-        assert!(window.says(&format!("Limit reached ({limit} characters)")));
+        assert!(window.says(&format!("{limit} characters at most")));
         window.press(Key::Enter);
         let name = "a".repeat(limit - 11) + "è" + &"🌱".repeat(9) + "b";
         assert!(window.names(type_name).contains(&name), "{type_name}");
+        assert!(!window.says("at most"), "{scene}");
 
         open(&mut window);
         window.paste_here("xy".repeat(limit));
@@ -154,7 +155,7 @@ fn a_longer_type_stays_in_its_relation() {
         TYPE(&mut window);
         window.press(Key::End);
         window.write("b");
-        assert!(window.says("Limit reached (30 characters)"));
+        assert!(window.says("30 characters at most"));
         window.press(leave.clone());
         window.press(Key::Tab);
         assert_eq!(window.ui.state.refused, None);
@@ -202,7 +203,7 @@ fn a_new_concept_to_connect_to_has_the_same_limit() {
     let mut window = Window::scene("concept");
     window.shortcut('l');
     window.paste_here("xy".repeat(60));
-    assert!(window.says("Limit reached (60 characters)"));
+    assert!(window.says("60 characters at most"));
     window.press(Key::Enter);
     assert!(window.names("concept").contains(&"xy".repeat(30)));
 }
