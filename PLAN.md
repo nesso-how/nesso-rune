@@ -8,7 +8,7 @@ How to read it: what is written here is decided, unless it is marked **Proposal*
 
 A modern, fast, customizable, and extensible learning app that covers the whole path: **source → excerpt → note → map → review**.
 
-- It works locally and offline. The next step after that is a backend with basic authentication.
+- It works locally and offline. After that come sync through a shared folder and a backend with basic authentication.
 - The design is modular and made to last: a minimal core, with everything else in versioned plugins that have a manifest.
 - It ships with a set of study plugins, and anyone can write their own.
 - External agents connect to the local Nesso, use it as a person would, and write, test, and publish plugins with ease.
@@ -49,13 +49,14 @@ In this order for now, each defined when its turn comes:
 2. **Review,** the second plugin. It comes before agents, so that they find an API that two very different plugins already use, and before Reading, because it is smaller and needs nothing uncertain such as PDF. Its first step is translating the app (see "Languages"), while there are few texts and before a second plugin adds its own.
 3. **Agents,** in this order:
    1. CLI and permissions.
-   2. Settings: appearance, active plugins, and the agents connected, with their permissions.
+   2. Settings: appearance, active plugins, backups, and the agents connected, with their permissions.
    3. Themes as plugins, and the ready-made relation types.
    4. Commands for writing plugins.
    5. MCP.
 4. **Reading:** PDF, sources, excerpts.
-5. **Release:** installing external plugins, publishing, Windows and Linux, updates.
-6. **Backend:** sign-in and encrypted sync.
+5. **Sync through a folder.** It comes before the release because the current Nesso has it, and whoever moves to this app would lose it.
+6. **Release:** installing external plugins, publishing, Windows and Linux, updates.
+7. **Backend:** sign-in and encrypted sync.
 
 ### Technical trials
 
@@ -63,7 +64,7 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 
 - **CLI** (3). Plugin commands run without a window, and an agent creates, tests, and fixes a plugin without help.
 - **PDF** (4). Try `reader-rune-view` from `anomalyco/darkline` (MIT or Apache 2.0): a viewer that embeds in Rune, with text selection. It uses a different Rune revision from ours. Succeeds if a saved passage is found again after reopening.
-- **Windows and Linux** (5). On Windows, a program with a window doesn't normally write to the terminal: check whether `nesso` needs a small second executable there. The storage locks the data folder, and waits until it is on disk, by opening it as a file: Windows normally refuses, so the document probably won't open there until that is changed. New ids also rest on weaker random sources there: check whether they are enough. On Linux, check that commands run on a machine without a display. There other users may also be able to read the data folder, which on macOS they can't: create it readable only by its owner. On Linux Rune has no native menus, so right-clicking in a note opens nothing until we show its menu with ours, through `Menu::from_popup_menu`.
+- **Windows and Linux** (6). On Windows, a program with a window doesn't normally write to the terminal: check whether `nesso` needs a small second executable there. The storage locks the data folder, and waits until it is on disk, by opening it as a file: Windows normally refuses, so the document probably won't open there until that is changed. New ids also rest on weaker random sources there: check whether they are enough. On Linux, check that commands run on a machine without a display. There other users may also be able to read the data folder, which on macOS they can't: create it readable only by its owner. On Linux Rune has no native menus, so right-clicking in a note opens nothing until we show its menu with ours, through `Menu::from_popup_menu`.
 
 ## 3. Design
 
@@ -198,7 +199,11 @@ A theme is only data, without code, as in the current Nesso: it declares its lig
 
 **Publishing**
 
-A normal `npm publish` from the author's account, with no registry or package manager of our own. **Proposal:** Nesso finds plugins on npm through the `nesso-plugin` keyword, as today.
+A normal `npm publish` from the author's account, with no registry or package manager of our own. Nesso finds plugins through the `nesso-plugin` keyword, as today, and downloads them itself, so whoever uses it doesn't need npm.
+
+- **Only npm, not GitHub too:** a published version never changes there, and two sources would double installing, updating, and checking.
+- **No list of approved plugins** at first: every plugin would wait for us, and the sandbox already limits what one can do. We add it if harmful plugins appear.
+- **Without publishing,** a plugin is loaded from a folder, by a person or by an agent, once a person confirms. This comes with the commands for writing plugins.
 
 ### Interface
 
@@ -214,6 +219,8 @@ The row of the graph in the Explorer shows how many concepts there are, as today
 **Settings** is a dialog. It takes the light and dark switch from the bottom of the Explorer, and adds going back to following the system.
 
 What the person chooses there, such as the theme, shortcuts, active plugins, and language, goes in `settings.json`, which stays on this computer and is included in the backup. `window.json` keeps only how the window was left. They are apart because losing the width of a panel doesn't matter, while losing one's shortcuts does: if `settings.json` can't be read, Nesso says so and never overwrites it. It is a file and not part of the database so that it can be read before the document opens, even a damaged one, and corrected by hand. It arrives with the dialog, and takes the theme from `window.json`.
+
+**Backups in the settings:** restoring any of the backups, also when the document opens, after saving the current one; saving a copy anywhere; and choosing the folder they go in, for example on another disk.
 
 The right panel shows the details of what is selected, whichever view is open. No plugin takes over the whole panel.
 
@@ -281,6 +288,13 @@ Still to build:
 | `nesso plugin snap` | image and structure of its view |
 | `nesso plugin check` | checks the package before publishing |
 
+### Sync through a folder
+
+Computers exchange operations through a folder that a service such as iCloud Drive or Dropbox shares, as in the current Nesso. Each writes only its own files there, so the service never has to choose between two versions of one.
+
+- **Not encrypted by us:** protecting the folder is left to the service, and Nesso says so when it is set up.
+- Merging the changes of two devices is the hard part, and the backend uses the same.
+
 ### Backend
 
 The server receives **encrypted** data and can't read it. The declarations of plugin record types are synced with their records. Search and plugins always run on the device. Losing every device requires a **recovery key**.
@@ -340,7 +354,7 @@ Prefer configuration of existing tools over scripts of our own.
 | What | When |
 |---|---|
 | `nesso plugin check` on bundled plugins | with the CLI |
-| A release workflow for macOS, started by a `v*` tag: `rune bundle` signs the app and has Apple approve it. Updates wait for milestone 5 | after the trial week, if we go on |
+| A release workflow for macOS, started by a `v*` tag: `rune bundle` signs the app and has Apple approve it. Updates wait for milestone 6 | after the trial week, if we go on |
 | A skill for writing plugins, for our agents and external ones. Other topics become skills, loaded only when needed, instead of making `AGENTS.md` longer | milestone 3 |
 | `retro`, a skill that looks at past sessions for repeated corrections | when there are enough sessions to learn from |
 | `SECURITY.md` | before giving the app to anyone |
@@ -355,7 +369,7 @@ Prefer configuration of existing tools over scripts of our own.
 - **Images, tables, formulas, and code blocks in notes.** They show as they are written, as in the current Nesso.
 - **Heavy views:** a view is always drawn in full, as at every frame of a drag (times in `ARCHITECTURE.md`). If a real one is slow, use Rune's `view.Memo`, similar to React's `useMemo`. To check during the trial week, on real maps and on a slower computer.
 - **Review plugin:** at first it reviews only concepts, with the same dates as in the current Nesso. Relations and excerpts can come later. The import will bring the review data of the current Nesso, as it does with that of Maps: a backup already holds it. It has to come in the same import as the concepts, because they get new ids.
-- **Replacing the current Nesso:** how its users move to this one, such as whether its own update installs this app, is decided with milestone 5. The import and its dialog are deleted a few months after that; whoever comes later can import with an earlier version and then update.
+- **Replacing the current Nesso:** how its users move to this one, such as whether its own update installs this app, is decided with milestone 6. The import and its dialog are deleted a few months after that; whoever comes later can import with an earlier version and then update.
 - **Reading plugin:** highlighting creates an excerpt, which becomes a concept when you rewrite it in your own words. Agreed direction, to pick up when the plugin is designed. Sources and excerpts open inside the project and don't appear in the Explorer.
 - **Fixed content in the right panel**, such as a timer or a chat: only if a real plugin needs it.
 - **Functions shared between plugins:** when a real case needs them. OpenCode Rune already has a similar model (`Contracts`).
