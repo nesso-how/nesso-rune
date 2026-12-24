@@ -1,11 +1,11 @@
-//! Copying or cutting concepts, and pasting them in another project.
+//! Copying or cutting concepts, and pasting them.
 
 use super::map::{ELSEWHERE, with_view};
 use super::*;
 use crate::clipboard;
 use nesso_core::Value;
 use rune::ClipboardContent;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 /// Another project of the scene "map-concepts", with two of its concepts.
 const OTHER: &str = "Better sleep and memory";
@@ -42,6 +42,12 @@ impl Window {
     /// How many concepts the open project has.
     pub fn here(&self) -> usize {
         self.ui.state.details.concepts.len()
+    }
+
+    /// The ids of those of the open project.
+    fn concepts(&self) -> Vec<String> {
+        let concepts = self.ui.state.details.concepts.iter();
+        concepts.map(|it| it.id.to_string()).collect()
     }
 
     pub fn open_new_project(&mut self) {
@@ -305,6 +311,135 @@ fn cut_concepts_move_as_they_are_on_the_map_in_one_step() {
     assert_eq!(window.on_map(&from), before);
 }
 
+impl Window {
+    /// The relations between these concepts: the names of their ends and type, and their bend.
+    fn relations_between(&self, concepts: &[String]) -> Vec<(String, Option<Value>)> {
+        let relations = self.records("relation", None);
+        let relations = relations.iter().filter(|it| {
+            let mut ends = details::ends(it);
+            ends.all(|id| concepts.contains(&id.to_string()))
+        });
+        let relations = relations.map(|it| {
+            let curve = self.records("maps.curve", Some(("relation", &it.id))).pop();
+            let bend = curve.map(|it| it.fields["bend"].clone());
+            (connections::ends(self.document(), it).join(" > "), bend)
+        });
+        let mut relations: Vec<_> = relations.collect();
+        relations.sort_by(|a, b| a.0.cmp(&b.0));
+        relations
+    }
+
+    /// The name, the note, and the look on the map of each of these concepts, and its place.
+    fn looks(&self, concepts: &[String]) -> (Vec<[Fields; 2]>, Vec<[f64; 2]>) {
+        let looks = concepts.iter().map(|id| {
+            let concept = self.document().get(id).unwrap();
+            let membership = self.records("membership", Some(("concept", id)));
+            let open = Some(self.opened());
+            let is_here =
+                |it: &&Arc<Record>| it.reference("project").map(|id| id.to_string()) == open;
+            let membership = &membership.iter().find(is_here).unwrap().id;
+            let node = self.records("maps.node", Some(("membership", membership)));
+            let mut look = node[0].fields.clone();
+            look.remove("membership");
+            let place = ["x", "y"].map(|field| match look.remove(field) {
+                Some(Value::Number(at)) => at,
+                _ => panic!("it has a place"),
+            });
+            ([concept.fields.clone(), look], place)
+        });
+        looks.unzip()
+    }
+}
+
+#[test]
+fn concepts_pasted_where_they_were_copied_are_new_ones_like_them() {
+    let mut window = Window::scene("map-concepts");
+    let [memory, sleep] = ["Memory", "Sleep"].map(|name| window.concept(name));
+    let note = json!({ "id": memory, "note": "What **stays**." });
+    window.run("concept.update", note);
+    // The other relation between these two has a type, and is bent.
+    let relation = json!({ "source": sleep, "target": memory });
+    window.run("relation.create", relation);
+    window.scroll_down();
+    window.click("Bold");
+    let membership = format!("membership:{}:{sleep}", window.opened());
+    let color = json!({ "membership": membership, "color": "sky" });
+    window.run("maps.style", color);
+
+    let originals = window.ui.state.details.selected.clone();
+    let (looks, places) = window.looks(&originals);
+    let between = window.relations_between(&originals);
+    assert_eq!(between.iter().filter(|(_, bend)| bend.is_some()).count(), 1);
+    let (concepts, relations) = (window.count("concept"), window.count("relation"));
+    let mut taken = window.looks(&window.concepts()).1;
+    let text = window.copy();
+    for i in 1..=5 {
+        window.paste(&text);
+        assert_eq!(window.ui.state.refused, None);
+        assert_eq!(window.counted(), "4 concepts");
+        assert_eq!(window.count("concept"), concepts + 4 * i);
+        assert_eq!(window.count("relation"), relations + between.len() * i);
+        let mut copies = window.ui.state.details.selected.clone();
+        // In the order of the originals, whose names all differ.
+        let name = |id: &String| window.document().get(id).unwrap().text("name").unwrap();
+        let order = |id: &String| originals.iter().position(|it| name(it) == name(id));
+        copies.sort_by_key(order);
+        assert_eq!(window.relations_between(&copies), between);
+        let (copied, at) = window.looks(&copies);
+        assert_eq!(copied, looks);
+        let by = [0, 1].map(|axis| at[0][axis] - places[0][axis]);
+        for (at, place) in at.iter().zip(&places) {
+            assert_eq!([place[0] + by[0], place[1] + by[1]], *at);
+            // No name here is narrower.
+            let is_on = |other: &[f64; 2]| {
+                (at[0] - other[0]).abs() < 100.0 && (at[1] - other[1]).abs() < 44.0
+            };
+            assert!(!taken.iter().any(is_on), "{at:?} is taken");
+        }
+        taken.extend(at);
+        // It is in view.
+        let id = copies[0].clone();
+        window.run("concept.update", json!({ "id": id, "name": "Last" }));
+        let (x, y) = window.place("Last");
+        assert!(x > 260.0 && x < 600.0 && y > 0.0 && y < 640.0, "{x}, {y}");
+        undo(&mut window);
+    }
+    undo(&mut window);
+    assert_eq!(window.count("concept"), concepts + 16);
+    assert_eq!(window.count("relation"), relations + 4 * between.len());
+}
+
+#[test]
+fn a_concept_that_left_joins_again_beside_the_copies_of_the_others() {
+    let mut window = Window::scene("map-concepts");
+    let text = window.copy();
+    let sleep = window.concept("Sleep");
+    let gone = json!({ "project": window.opened(), "concept": sleep });
+    window.run("project.remove-concept", gone);
+    let before = window.here();
+    window.paste(&text);
+    assert_eq!(window.ui.state.refused, None);
+    assert_eq!(
+        (window.here(), &*window.counted()),
+        (before + 4, "4 concepts")
+    );
+    assert!(window.ui.state.details.selected.contains(&sleep));
+    let names = window.names("concept");
+    assert_eq!(names.iter().filter(|name| *name == "Sleep").count(), 1);
+}
+
+#[test]
+fn what_was_cut_is_copied_only_where_it_already_moved() {
+    let mut window = Window::scene("map-concepts");
+    let concepts = window.count("concept");
+    let text = window.cut();
+    window.open_new_project();
+    window.paste(&text);
+    assert_eq!((window.here(), window.count("concept")), (4, concepts));
+    window.paste(&text);
+    assert_eq!((window.here(), window.count("concept")), (8, concepts + 4));
+}
+
 #[test]
 fn a_group_without_space_goes_under_the_others_and_these_stay() {
     let mut window = Window::scene("map");
@@ -445,6 +580,47 @@ fn a_view_without_on_paste_leaves_it_to_nesso() {
     assert_eq!((window.here(), window.on_map(&from).0.len()), (3, 0));
     undo(&mut window);
     assert_eq!((window.here(), window.on_map(&from).0.len()), (0, 3));
+}
+
+#[test]
+fn without_on_paste_nesso_makes_the_copies() {
+    let mut window = with_view("return ui.scene({ layers: [] });");
+    let project = window.opened();
+    let [curve, spaced, working] = ["Forgetting curve", "Spaced repetition", "Working memory"]
+        .map(|name| window.concept(name));
+    for (source, target, kind) in [
+        (&curve, &spaced, "needs"),
+        (&curve, &spaced, ""),
+        (&working, &curve, "limits"),
+    ] {
+        let relation = json!({ "source": source, "target": target, "type": kind });
+        window.run("relation.create", relation);
+    }
+    let pair = [curve, spaced];
+    let selected = pair.clone();
+    window.update(|nesso| details::select(nesso, selected));
+    let text = window.copy();
+    window.paste(&text);
+    assert_eq!((window.here(), &*window.counted()), (5, "2 concepts"));
+    let copies = window.ui.state.details.selected.clone();
+    let copy = window.document().get(&copies[0]).unwrap();
+    assert!(copy.text("note").unwrap().starts_with("Without review"));
+    let between = window.relations_between(&copies);
+    assert_eq!(between.len(), 2);
+    assert_eq!(between, window.relations_between(&pair));
+    assert_eq!(window.count("relation"), 5);
+
+    undo(&mut window);
+    assert_eq!((window.here(), window.count("relation")), (3, 3));
+    // One that has left comes back, and a cut ends without copies.
+    let gone = json!({ "project": project, "concept": window.concept("Spaced repetition") });
+    window.run("project.remove-concept", gone);
+    window.paste(&text);
+    assert_eq!((window.here(), window.count("concept")), (4, 4));
+    window.shortcut('a');
+    let text = window.cut();
+    window.paste(&text);
+    assert_eq!((window.here(), window.cut_here()), (4, 0));
 }
 
 #[test]
