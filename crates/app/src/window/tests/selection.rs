@@ -169,6 +169,41 @@ fn delete_takes_away_all_the_selected_in_one_step() {
 }
 
 #[test]
+fn deleting_all_the_concepts_of_a_project_can_delete_it_too() {
+    // Alone in its project, it would be deleted without asking if it weren't the last.
+    let mut window = Window::scene("project-empty");
+    window.click("New concept");
+    window.write("Cell");
+    window.press(Key::Enter);
+    let projects = window.names("project").len();
+    window.click("More");
+    window.click_in_menu("Delete concept");
+    window.click("Also delete the project that is left empty");
+    window.click("Delete");
+    assert!(!window.names("concept").contains(&"Cell".into()));
+    assert_eq!(window.names("project").len(), projects - 1);
+
+    for (also, left, says) in [
+        (false, 2, "No concepts yet"),
+        (true, 0, "What are you studying?"),
+    ] {
+        let mut window = Window::scene("delete-all");
+        if also {
+            window.click("Also delete the 2 projects that are left empty");
+        }
+        window.click("Delete");
+        assert_eq!(window.names("concept").len(), 0);
+        assert_eq!(window.names("project").len(), left);
+        window.update(|nesso| details::go(nesso, None, None));
+        window.frame();
+        assert!(window.shows(says, &["label"]), "{says}");
+        undo(&mut window);
+        assert_eq!(window.names("concept").len(), 8);
+        assert_eq!(window.names("project").len(), 2);
+    }
+}
+
+#[test]
 fn the_menu_removes_or_deletes_several_and_asks_only_for_those_shared() {
     let mut window = Window::scene("map-concepts");
     window.click("More");

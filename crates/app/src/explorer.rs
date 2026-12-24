@@ -36,7 +36,7 @@ pub struct Explorer {
     pub groups_open: bool,
     /// The row being dragged, and where it would go.
     drag: Option<(String, Option<Place>)>,
-    /// No concepts, as at the first launch.
+    /// No projects and no concepts, as at the first launch.
     pub empty: bool,
 }
 
@@ -148,7 +148,8 @@ impl Explorer {
             self.rows.select(&cursor);
         }
         self.open.take_if(|id| document.get(id).is_none());
-        self.empty = ordered(document, "concept").is_empty();
+        let is_empty = |type_name| ordered(document, type_name).is_empty();
+        self.empty = is_empty("project") && is_empty("concept");
     }
 
     pub fn rename(&mut self, row: &str, tx: &mut Tx) {

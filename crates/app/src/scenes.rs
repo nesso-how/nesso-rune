@@ -87,7 +87,16 @@ pub const SCENES: &[(&str, Scene)] = &[
     }),
     ("delete-several", |n| {
         several(n, true, false);
-        n.question = Some(Question::DeleteSelected(2));
+        details::ask_to_delete(n);
+    }),
+    ("delete-all", |n| {
+        several(n, true, false);
+        details::select_all(n);
+        details::ask_to_delete(n);
+    }),
+    ("graph-empty", |n| {
+        empty(n);
+        create(n, "project", json!({ "name": "Memory" }));
     }),
     ("graph", |n| graph(n, 60)),
     ("graph-few", |n| graph(n, 4)),
@@ -109,7 +118,7 @@ pub const SCENES: &[(&str, Scene)] = &[
     }),
     ("delete-concept", |n| {
         concept(n);
-        n.question = Some(Question::DeleteSelected(1));
+        details::ask_to_delete(n);
     }),
     ("search", |n| {
         sample(n);
