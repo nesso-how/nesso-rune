@@ -83,6 +83,10 @@ fn open(folder: &Folder) -> Storage {
         )
         .with("init.js", include_str!("../../../../plugins/maps/init.js"))
         .with(
+            "boxes.js",
+            include_str!("../../../../plugins/maps/boxes.js"),
+        )
+        .with(
             "curves.js",
             include_str!("../../../../plugins/maps/curves.js"),
         );

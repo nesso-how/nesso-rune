@@ -34,10 +34,9 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 
 **Order**, for what is left:
 
-1. The rest of the map: boxes around nearby concepts, with their button.
-2. Copy, cut, and paste.
-3. Filters and outlines on the graph.
-4. Trying by hand what is listed below, then an installed app and the trial week.
+1. Copy, cut, and paste.
+2. Filters and outlines on the graph.
+3. Trying by hand what is listed below, then an installed app and the trial week.
 
 **To try by hand on a Mac.** The maintainer isn't always at a computer, so what needs gestures or a real window is merged after its tests and listed here. Remove each once tried.
 
@@ -50,6 +49,8 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 - In "Style on the map", the tooltips of the three buttons, and whether an edge is clear enough for a style that only some of the selected concepts have.
 - The color picker: dragging in it shows the color on the map without a delay, Esc during the drag brings back the old one, and a code can be pasted.
 - A click on the shared segment of an arrow, or on its type, selects all its relations, and dragging the dot at its end moves them together. Near the other concepts the arrow can split while it is dragged, and the dot then disappears; after the release it is there only if they still share one arrow.
+- Dragging a concept near others related to the same one draws a box around them, and dragging it away removes it, without a flicker. Dragging the empty part of a box moves its concepts, also over others, where the box goes away and the drag goes on.
+- G and the button at the bottom left hide and show the boxes, and the button's tooltip has the G.
 
 **Done when** the maintainer has used it for a week on real projects. If the old Nesso is still the one they go back to, we find out why before going on.
 
@@ -158,15 +159,13 @@ Still to add to the one in `ARCHITECTURE.md`; until they work, declaring them is
 
 **Relations on the map**
 
-Drawing, selecting, connecting, and bending them is in `ARCHITECTURE.md`; still to build:
+How they work is in `ARCHITECTURE.md`; still to build:
 
-- **Boxes around nearby concepts,** as today: concepts at most 28 points apart, related to the same one by the same type in the same direction, get a box around them, with one arrow for all. There is none if it would cover another concept, and a bent relation stays out. A click on the box selects its concepts. It is worked out from positions and relations, so nothing is saved.
 - Dragging stays under 16.7 ms a frame in a release build with 200 concepts and their relations.
 
 **Controls of the map**
 
-- **On the map,** next to the button that shows everything: one that shows or hides the boxes, also with G.
-- **Cmd+B, Cmd+I, and Cmd+Shift+X** for the style of the selected concepts, as today, once plugins can declare shortcuts.
+- **Cmd+B, Cmd+I, and Cmd+Shift+X** for the style of the selected concepts, as today, once plugins can declare shortcuts with Cmd.
 - **In the header,** a plugin has only the tab of its view, so it doesn't compete for room with the buttons there.
 - **Copy, cut, and paste.** Pasting in another project adds the same concepts there, without a copy of them, because concepts are shared; cutting takes them out of the project they were in. They keep their places relative to each other.
 - No lock for the map, which the current Nesso has.

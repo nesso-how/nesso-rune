@@ -6,7 +6,7 @@ use super::icon_button::icon_button;
 use crate::{Theme, icons};
 use rune::{
     Align, Color, Drag, El, LineCap, Live, LiveText, Path, Phase, Pixels, Shape, TextStyle, Tx,
-    canvas, el, text,
+    canvas, el, row, text,
 };
 use rune_kit::headless::{
     node_graph::distance_to_path,
@@ -139,6 +139,7 @@ enum Gesture {
 struct Target {
     id: String,
     drag: bool,
+    layer: usize,
 }
 
 const MARGIN: f32 = 40.0;
@@ -374,7 +375,7 @@ pub fn scene<S: 'static>(
     let mut plane = Vec::new();
     // The scene is drawn whole at every change, and its rectangles jump: so must its texts, and the
     // colors, which would fade on whatever takes the place of a shape in the order.
-    for layer in layers {
+    for (at, layer) in layers.into_iter().enumerate() {
         match layer {
             Layer::Rects {
                 rects,
@@ -390,7 +391,7 @@ pub fn scene<S: 'static>(
                         ([color, edge], rect.fill(color).border(width, edge))
                     }));
                 }
-                boxes.extend(rects.into_iter().zip(targets.each()));
+                boxes.extend(rects.into_iter().zip(targets.each(at)));
             }
             Layer::Curves {
                 curves,
@@ -406,7 +407,7 @@ pub fn scene<S: 'static>(
                 plane.extend(
                     together(curves.as_flattened(), drawn).map(|shape| ([color; 2], shape)),
                 );
-                lines.extend(curves.into_iter().zip(targets.each()));
+                lines.extend(curves.into_iter().zip(targets.each(at)));
             }
             Layer::Triangles { triangles, color } => {
                 let drawn = |shape: Shape, [left, top]: [f32; 2]| {
@@ -476,16 +477,18 @@ pub fn scene<S: 'static>(
         let inside = |[left, top, w, h]: [f32; 4]| {
             (left..left + w).contains(&x) && (top..top + h).contains(&y)
         };
-        if let Some((_, target)) = boxes.iter().rfind(|(rect, _)| inside(*rect)) {
-            return Some(target.clone());
-        }
-        let near = lines.iter().map(|(points, target)| {
+        let inside = boxes.iter().rfind(|(rect, _)| inside(*rect));
+        let inside = inside.map(|(_, target)| target);
+        // Only the lines over it, which are hard to click otherwise.
+        let over = |target: &Target| inside.is_none_or(|inside| target.layer > inside.layer);
+        let over = lines.iter().filter(|(_, target)| over(target));
+        let near = over.map(|(points, target)| {
             let away = distance_to_path([x, y], &curve(*points, [0.0; 2]));
             (away, target)
         });
         let near = near.filter(|(away, _)| *away <= reach);
         let nearest = near.min_by(|(a, _), (b, _)| a.total_cmp(b));
-        nearest.map(|(_, target)| target.clone())
+        nearest.map(|(_, target)| target).or(inside).cloned()
     });
     let [sized, left, wheeled, pinched, dragged] = [(); 5].map(|()| camera.clone());
     let scene = match on_hover {
@@ -552,12 +555,13 @@ pub fn scene<S: 'static>(
         )
 }
 
-/// A scene with a button over it, called `show_all`, that shows every rectangle again, and the zoom.
-/// The caller also gives the button's shortcut, F, to [`Camera::show_all`].
+/// A scene with the zoom and some buttons over it: first one, called `show_all`, that shows every
+/// rectangle again. The caller also gives its shortcut, F, to [`Camera::show_all`].
 pub fn with_controls<S: 'static>(
     theme: &Theme,
     camera: &Rc<Camera>,
     show_all: &str,
+    buttons: Vec<El>,
     scene: El,
 ) -> El {
     let shown = camera.clone();
@@ -566,11 +570,11 @@ pub fn with_controls<S: 'static>(
         shown.show_all();
         tx.live_only();
     });
-    let button = el()
-        .pin(Some(12.0), None, None, Some(12.0))
-        .radius(theme.radius.md)
-        .fill(theme.c.bg_base)
-        .child(button.build(theme));
+    let buttons = [button.build(theme)].into_iter().chain(buttons);
+    let buttons = buttons.map(|button| {
+        let under = el().radius(theme.radius.md).fill(theme.c.bg_base);
+        under.child(button)
+    });
     let zoom = text(&*camera.zoom.get())
         .font(theme.ty.small)
         .color(theme.c.text_muted)
@@ -581,7 +585,12 @@ pub fn with_controls<S: 'static>(
     el().w_full()
         .h_full()
         .child(scene)
-        .child(button)
+        .child(
+            row()
+                .gap(4.0)
+                .pin(Some(12.0), None, None, Some(12.0))
+                .children(buttons),
+        )
         .child(zoom)
 }
 
@@ -617,9 +626,11 @@ fn hovers<S: 'static>(
 }
 
 impl Targets {
-    fn each(self) -> impl Iterator<Item = Target> {
+    fn each(self, layer: usize) -> impl Iterator<Item = Target> {
         let drag = self.drag;
-        self.ids.into_iter().map(move |id| Target { id, drag })
+        self.ids
+            .into_iter()
+            .map(move |id| Target { id, drag, layer })
     }
 }
 

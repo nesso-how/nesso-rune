@@ -18,7 +18,7 @@ fn measure() {
     fs::create_dir_all(&folder.0).unwrap();
     let file = folder.0.join("backup.json");
     fs::write(&file, backup().to_string()).unwrap();
-    let mut times = [const { Vec::new() }; 16];
+    let mut times = [const { Vec::new() }; 18];
 
     for i in 0..10 {
         let document = folder.0.join(i.to_string());
@@ -99,6 +99,31 @@ fn measure() {
         }
         window.update(open_without_places);
         times[13].push(window.make_bold());
+        window.update(make_boxes);
+        let details = &window.ui.state.details;
+        let pair = details.concepts.iter();
+        let pair = pair.filter(|it| details.selected.contains(&it.id.to_string()));
+        let pair: Vec<_> = pair.map(|it| it.text("name").unwrap().to_owned()).collect();
+        // Near enough to click between them.
+        let (x, y) = window.place(&pair[0]);
+        window
+            .ui
+            .wheel_event(rune::WheelEvent::new(0.0, 1800.0).at(x, y));
+        window.frame();
+        let ((x, top), (_, bottom)) = (window.place(&pair[0]), window.place(&pair[1]));
+        window.press(Key::Escape);
+        window.click_at((x - 40.0, (top + bottom) / 2.0));
+        assert_eq!(window.counted(), "2 concepts");
+        window.press(Key::Escape);
+        window.click("Show everything");
+        for time in [16, 17] {
+            let (x, y) = window.hold(&pair[0], (10.0, 10.0));
+            for i in 1..=20 {
+                times[time].push(window.time(|ui| ui.pointer_move(x + i as f32, y)));
+            }
+            window.release((x + 20.0, y));
+            window.shortcut('a');
+        }
         window.click_on("list-item", "Graph");
         for _ in 0..20 {
             times[6].push(window.time(|_| {}));
@@ -124,6 +149,8 @@ fn measure() {
         "The same without saved places",
         "Try a color on them",
         "Give it to them",
+        "Drag one, on a map with boxes",
+        "Drag all of them there",
     ];
     println!("{:32}{:>10}{:>10}", "milliseconds", "median", "slowest");
     for (name, mut times) in names.into_iter().zip(times) {
@@ -178,6 +205,41 @@ fn open_without_places(nesso: &mut Nesso) {
     }
     details::go(nesso, Some(project.into()), None);
     details::select(nesso, concepts);
+}
+
+/// Moves its concepts so that 44 pairs, each related to another concept, have a box. Selects the
+/// first pair.
+fn make_boxes(nesso: &mut Nesso) {
+    let size = CONCEPTS / PROJECTS;
+    let mut pairs = Vec::new();
+    for i in (0..size).step_by(2) {
+        let pair = [i + 1, (i * 13 + 5) % size];
+        if pair[0] != pair[1] && !pair.iter().any(|i| pairs.contains(i)) {
+            pairs.extend(pair);
+        }
+    }
+    let project = Value::Ref(nesso.explorer.open.clone().unwrap().into());
+    let project = Fields::from([("project".into(), project)]);
+    let memberships = nesso.document().unwrap().list("membership", &project);
+    let mut first = Vec::new();
+    for membership in memberships.unwrap() {
+        let concept = membership.reference("concept").unwrap();
+        let name = nesso.document().unwrap().get(concept).unwrap();
+        let number = name.text("name").unwrap().rsplit(' ').next().unwrap();
+        let number = number.parse::<usize>().unwrap() % size;
+        let place = pairs.iter().position(|it| *it == number);
+        let (x, y) = match place {
+            Some(at) => (at / 2 % 10 * 200, at / 20 * 160 + at % 2 * 60),
+            None => (number % 15 * 200, 1000 + number / 15 * 88),
+        };
+        if place.is_some_and(|at| at < 2) {
+            first.push(concept.to_string());
+        }
+        let params = json!({ "membership": membership.id.to_string(), "x": x, "y": y });
+        nesso.run("maps.move", params);
+    }
+    details::select(nesso, first);
+    nesso.camera.refit();
 }
 
 fn letter(text: &str) -> KeyEvent {

@@ -2,6 +2,7 @@
 // relations between them, bent as their `maps.curve` says.
 const ui = require("@rune/ui");
 const nesso = require("nesso");
+const { enclose } = require("./boxes.js");
 const { arrowhead, bendAt, route } = require("./curves.js");
 
 const HEIGHT = 44;
@@ -32,6 +33,8 @@ let drag;
 let styled;
 // The color being tried in the picker, and the memberships of its concepts.
 let tried;
+// Whether the boxes around concepts are shown.
+let boxed = true;
 
 const ref = (id) => ({ "@id": id });
 const widths = new Map();
@@ -46,9 +49,12 @@ function width(name, bold = false) {
 // A file edited by hand can hold any text, which would stop the scene.
 const isColor = (color) => PRESETS.includes(color) || /^#[0-9a-f]{6}$/i.test(color);
 
-// What a drag of this concept moves: also the others, if it is one of those selected.
+// What a drag of this concept, or of the box around these, moves: also the others, if they are all
+// selected.
 function dragged(nodes, selected, id) {
-  return nodes.filter((n) => (selected.has(id) ? selected.has(n.id) : n.id === id));
+  const ids = [id].flat();
+  const moved = ids.every((id) => selected.has(id)) ? selected : new Set(ids);
+  return nodes.filter((n) => moved.has(n.id));
 }
 
 function read(project, selection = []) {
@@ -175,36 +181,52 @@ function draw({ id, name, x, y, w, color, style }, selected) {
   ];
 }
 
-function drawLines(lines, selected, only) {
-  const color = selected ? "primary" : "line";
-  const targets = (lines) => ({ ids: lines.map((line) => line.ids), drag: false });
+// Behind everything else.
+function drawBox({ x, y, w, h, members }, selected) {
+  return {
+    type: "rects",
+    points: [x, y, w, h],
+    radius: 12,
+    color: "surface",
+    border: { width: 1, color: selected ? "primary" : "border" },
+    ids: [members],
+  };
+}
+
+// Behind the labels of lines, which go `up` to leave space for the dot that bends one.
+function underLabels(lines, up) {
   const labeled = lines.filter((line) => line.label);
-  // Over the dot that bends it, which is there only with one selected.
-  const up = only ? 18 : 0;
+  return {
+    type: "rects",
+    points: labeled.flatMap(({ label, middle: [x, y] }) => [
+      x - label.w / 2 - 4,
+      y - up - 8,
+      label.w + 8,
+      16,
+    ]),
+    ids: labeled.map((line) => line.ids),
+    drag: false,
+  };
+}
+
+function drawLines(lines, selected, up) {
+  const color = selected ? "primary" : "line";
+  const labeled = lines.filter((line) => line.label);
   return [
     {
       type: "curves",
       points: lines.flatMap((line) => line.points),
       width: selected ? 1.5 : 1.2,
       color,
-      ...targets(lines),
+      ids: lines.map((line) => line.ids),
+      drag: false,
     },
     {
       type: "triangles",
       points: lines.filter((line) => line.tip).flatMap((line) => arrowhead(line.points)),
       color,
     },
-    {
-      type: "rects",
-      points: labeled.flatMap(({ label, middle: [x, y] }) => [
-        x - label.w / 2 - 4,
-        y - up - 8,
-        label.w + 8,
-        16,
-      ]),
-      color: "background",
-      ...targets(labeled),
-    },
+    { ...underLabels(lines, up), color: "background" },
     {
       ...LABEL,
       type: "texts",
@@ -217,13 +239,11 @@ function drawLines(lines, selected, only) {
 }
 
 // Dots on the ends that can be moved, and in the middle if they leave space for it.
-function drawDots({ points, tip, middle, bends }) {
-  const ends = [];
-  if (bends || !tip) ends.push([SOURCE, points.slice(0, 2)]);
-  if (bends || tip) ends.push([TARGET, points.slice(6)]);
-  const apart = ([, [x, y]]) => Math.hypot(x - middle[0], y - middle[1]) > 2 * REACH;
-  const dots = bends && ends.every(apart) ? [[BEND, middle], ...ends] : ends;
-  return dots.flatMap(([id, at]) => drawDot(id, at));
+function drawDots({ points, middle, ends }) {
+  const at = { [SOURCE]: points.slice(0, 2), [TARGET]: points.slice(6), [BEND]: middle };
+  const apart = (end) => Math.hypot(at[end][0] - middle[0], at[end][1] - middle[1]) > 2 * REACH;
+  const dots = ends.length === 2 && ends.every(apart) ? [BEND, ...ends] : ends;
+  return dots.flatMap((id) => drawDot(id, at[id]));
 }
 
 // It is easier to grab than it looks.
@@ -310,15 +330,22 @@ const views = {
     // Over the others.
     const over = (n) => (moved.has(n) ? 2 : isSelected(n) ? 1 : 0);
     nodes.sort((a, b) => over(a) - over(b));
-    const lines = route(relations);
-    const isWhole = (line) => line.ids.every((id) => isSelected({ id }));
-    const selected = lines.filter(isWhole);
+    const near = boxed ? enclose(nodes, relations) : { boxes: [], relations };
+    const lines = route(near.relations);
+    const has = (id) => isSelected({ id });
+    const shines = ({ ids, merged }) => (merged ? ids.some(has) : ids.every(has));
+    const [selected, others] = [lines.filter(shines), lines.filter((line) => !shines(line))];
+    const up = only && !selected[0]?.merged ? 18 : 0;
     // Those of the only relation selected, or of the segment that all those selected share.
     const isHeld = (line) => line.ids.length === ids.size && line.ids.every((id) => ids.has(id));
     const dots = lines.filter(isHeld).flatMap(drawDots);
     const layers = [
-      ...drawLines(lines.filter((line) => !isWhole(line)), false),
-      ...drawLines(selected, true, only),
+      ...near.boxes.map((box) => drawBox(box, box.members.every(has))),
+      ...drawLines(others, false, 0),
+      ...drawLines(selected, true, up),
+      // Again over all the lines, so that a selected one doesn't take their clicks.
+      underLabels(others, 0),
+      underLabels(selected, up),
       // While one is dragged it passes under the concepts, as its line.
       ...(pulled ? dots : []),
       ...nodes.flatMap((n) => draw(n, isSelected(n) || n === pulled?.to)),
@@ -326,7 +353,7 @@ const views = {
       ...nodes.filter((n) => n.id === only).flatMap((n) => drawDot(CONNECT, [n.x + n.w, n.y])),
       ...connectHint(nodes, relations),
     ];
-    return ui.scene({
+    const scene = {
       layers: nodes.length ? layers : [hint("Double-click to add the first concept", 0, 0)],
       fit: project,
       reveal: nodes.length ? placed : [-150, -10, 300, 20],
@@ -369,7 +396,17 @@ const views = {
           create(project, x, y, held[0].a.id);
         }
       },
+    };
+    const button = ui.button({
+      icon: "group",
+      label: "Boxes around nearby concepts",
+      pressed: boxed,
+      shortcut: "G",
+      onPress() {
+        boxed = !boxed;
+      },
     });
+    return ui.scene(scene, [button]);
   },
 };
 

@@ -13,16 +13,19 @@ use nesso_ui::components::scene::{
 use nesso_ui::components::section::section;
 use nesso_ui::{PRESETS, Theme, chosen_color, icons, text_on, theme};
 use rune::{Color, El, TextStyle, Tx};
-use rune_psychoscript::{Data, HostNode, NodeArgs, ScriptOptions};
+use rune_psychoscript::{Data, HostNode, NodeArgs, Press, ScriptOptions};
 use serde_json::json;
-use std::{any::Any, rc::Rc};
+use std::{any::Any, cell::RefCell, collections::BTreeMap, mem, rc::Rc};
+
+/// What the buttons that are on screen do, by the letter that also presses them.
+pub type Shortcuts = Rc<RefCell<BTreeMap<char, Rc<Press>>>>;
 
 /// None enabled yet. All their scenes share one camera, because only one is shown at a time.
-pub fn none(camera: Rc<Camera>) -> Plugins {
+pub fn none(camera: Rc<Camera>, shortcuts: Shortcuts) -> Plugins {
     let options = ScriptOptions::new()
         .palette(Rc::new(color))
         .node(scene_node(camera))
-        .node(button_node())
+        .node(button_node(shortcuts))
         .node(color_node());
     Plugins::new(options, on_event)
 }
@@ -38,6 +41,7 @@ pub fn bundled() -> Sources {
             include_str!("../../../plugins/maps/package.json"),
         )
         .with("init.js", include_str!("../../../plugins/maps/init.js"))
+        .with("boxes.js", include_str!("../../../plugins/maps/boxes.js"))
         .with("curves.js", include_str!("../../../plugins/maps/curves.js"))
 }
 
@@ -109,13 +113,14 @@ pub fn sections(nesso: &Nesso, theme: &'static Theme) -> impl Iterator<Item = El
 }
 
 /// `ui.button`.
-fn button_node() -> HostNode {
-    HostNode::new("button", |args| {
+fn button_node(shortcuts: Shortcuts) -> HostNode {
+    HostNode::new("button", move |args| {
         let icon = match args.string("icon") {
             Some("bold") => &icons::BOLD,
             Some("italic") => &icons::ITALIC,
             Some("strikethrough") => &icons::STRIKETHROUGH,
-            _ => return Err("ui.button: its icon is bold, italic, or strikethrough".into()),
+            Some("group") => &icons::GROUP,
+            _ => return Err("ui.button: its icon is bold, italic, strikethrough, or group".into()),
         };
         let label = args.string("label");
         let label = label.ok_or("ui.button: its label is the text that says what it does")?;
@@ -124,14 +129,49 @@ fn button_node() -> HostNode {
             Some(Data::String(mixed)) if mixed == "mixed" => (format!("{label} (only some)"), None),
             _ => return Err("ui.button: its pressed is true, false, or \"mixed\"".into()),
         };
-        let press = args.press_later("onPress");
-        let button = toggle_button(icon, label, pressed);
+        let letter = match args.data("shortcut") {
+            None | Some(Data::Nil) => None,
+            Some(letter) => {
+                let letter = letter.as_str().and_then(|letter| letter.parse().ok());
+                let letter = letter.filter(char::is_ascii_alphabetic);
+                let problem = "ui.button: its shortcut is a letter, such as \"G\"";
+                Some(letter.ok_or(problem)?.to_ascii_uppercase())
+            }
+        };
+        let press = args.press_later("onPress").map(Rc::new);
+        let mut button = toggle_button(icon, label, pressed);
+        if let Some(letter) = letter {
+            button = button.shortcut(letter);
+        }
+        let pressing = press.clone();
         let button = button.on_press(move |nesso: &mut Nesso, tx: &mut Tx| {
-            if let Some(press) = &press {
+            if let Some(press) = &pressing {
                 press.run(nesso, tx, Vec::new());
             }
         });
-        Ok(button.build(theme(args.dark())))
+        let button = button.build(theme(args.dark()));
+        let (Some(letter), Some(press)) = (letter, press) else {
+            return Ok(button);
+        };
+        // When it is drawn again, and when it comes back as it was, without a call to this function.
+        shortcuts.borrow_mut().insert(letter, press.clone());
+        let (added, last) = (shortcuts.clone(), press.clone());
+        let button = button.on_mount_any(move |tx| {
+            added.borrow_mut().insert(letter, last.clone());
+            tx.live_only();
+        });
+        let shortcuts = shortcuts.clone();
+        Ok(button.on_unmount_any(move |tx| {
+            let mut shortcuts = shortcuts.borrow_mut();
+            // Another button can have taken its letter.
+            if shortcuts
+                .get(&letter)
+                .is_some_and(|it| Rc::ptr_eq(it, &press))
+            {
+                shortcuts.remove(&letter);
+            }
+            tx.live_only();
+        }))
     })
 }
 
@@ -227,7 +267,10 @@ fn scene_node(camera: Rc<Camera>) -> HostNode {
         let fit = args.string("fit").unwrap_or_default();
         let theme = theme(args.dark());
         let scene = scene(theme, &camera, layers, fit, reveal, None, on_event);
-        Ok(with_controls::<Nesso>(theme, &camera, SHOW_ALL, scene))
+        let buttons = mem::take(&mut args.children);
+        Ok(with_controls::<Nesso>(
+            theme, &camera, SHOW_ALL, buttons, scene,
+        ))
     })
 }
 

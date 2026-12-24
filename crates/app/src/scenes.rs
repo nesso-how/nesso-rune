@@ -60,6 +60,7 @@ pub const SCENES: &[(&str, Scene)] = &[
         map(n);
         n.details.pane.set_width(200.0);
     }),
+    ("map-boxes", boxes),
     ("map-concepts", |n| several(n, true, false)),
     ("map-concepts-narrow", |n| {
         several(n, true, false);
@@ -277,6 +278,37 @@ fn map(nesso: &mut Nesso) {
         json!({ "project": project, "relation": bent, "bend": -0.25 }),
     );
     details::go(nesso, Some(project), Some(bent));
+}
+
+/// A map with a box around three concepts. It has two arrows, one of which branches to another
+/// concept. Two more are too far apart to have one.
+fn boxes(nesso: &mut Nesso) {
+    empty(nesso);
+    let project = create(nesso, "project", json!({ "name": "Memory" }));
+    let mut concept = |name: &str, x: i32, y: i32| {
+        let at = json!({ "project": project, "x": x, "y": y });
+        let concept = create_with(nesso, "maps.create-concept", "concept", at);
+        nesso.run("concept.update", json!({ "id": concept, "name": name }));
+        concept
+    };
+    let memory = concept("Memory", 0, 130);
+    let kinds = [("Working memory", 40), ("Episodic memory", 100)];
+    let kinds = kinds.map(|(name, y)| concept(name, 250, y));
+    let [semantic, muscle] =
+        [("Semantic memory", 160), ("Muscle memory", 240)].map(|(name, y)| concept(name, 250, y));
+    let recall = concept("Recall", 0, -40);
+    let habits = [("Sleep", 85), ("Exercise", 175)].map(|(name, y)| concept(name, -230, y));
+    let near = [&kinds[0], &kinds[1], &semantic];
+    for kind in near.into_iter().chain([&muscle]) {
+        connect(nesso, &memory, kind, "includes");
+    }
+    for kind in near {
+        connect(nesso, kind, &recall, "helps");
+    }
+    for habit in &habits {
+        connect(nesso, habit, &memory, "improves");
+    }
+    details::go(nesso, Some(project), None);
 }
 
 /// The primary color of the light and of the dark theme.
