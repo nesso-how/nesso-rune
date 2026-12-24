@@ -283,7 +283,7 @@ Each scene brings its own made-up document in a temporary folder, deleted when i
 - A `--script` holds a key such as Shift with `{"t":0.4,"modifier":"ShiftLeft","down":true,"mods":"shift"}`.
 - Scenes and tests are in English whatever the system speaks; `NESSO_LANGUAGE=it` chooses the language.
 
-**Measuring.** For agents, before and after touching the map, the graph, notes, or the search. It isn't a check, because times change from one computer to another, but a test that runs only when asked, on a made-up document of 2,000 concepts:
+**Measuring.** For agents, only when a change touches drawing or something else it times, such as opening, notes, and the search. It isn't a check, because times change from one computer to another, but a test that runs only when asked, on a made-up document of 2,000 concepts:
 
 ```sh
 cargo test --release -p nesso-app measure -- --ignored --nocapture
