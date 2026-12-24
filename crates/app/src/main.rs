@@ -3,6 +3,7 @@
 mod center;
 mod clipboard;
 mod colors;
+mod components;
 mod connections;
 mod details;
 mod explorer;

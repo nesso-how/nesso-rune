@@ -173,26 +173,12 @@ How they work is in `ARCHITECTURE.md`; still to build:
 
 **Writing a view**
 
-Plugins are written in TypeScript with JSX, and import only from `nesso`. A sketch:
+The first components are there (see "Components" in [docs/plugins.md](docs/plugins.md)). What remains:
 
-```tsx
-import nesso, { Button, Column, Text } from "nesso";
-
-export const views = {
-  quiz: (view, { project }) => (
-    <Column gap={8}>
-      <Text size="title">{nesso.get(project, ["name"]).fields.name}</Text>
-      <Button onPress={() => nesso.run("quiz.start", { project })}>Start</Button>
-    </Column>
-  ),
-};
-```
-
-- **No build step, no React:** `rune-psychoscript` reads `.tsx` files as they are, and its errors give the line in them. It removes the types without checking them, and refuses the TypeScript that needs a compiler, such as `enum`. Checking types takes an editor or `tsc`, with the types that Nesso provides.
-- **The components are ours,** also for layout and text, and never those of `@rune/ui`: Rune is at 0.0.1, and a change there would break plugins with our API unchanged. Their look comes from the theme.
-- We offer those that Maps and Review use, and add one when a plugin needs it, because each has to be kept for a long time. Before others start writing plugins there are at least a button with text, a text field, a checkbox, and a menu: a plugin can draw other controls by itself, but not a text field, which has to keep its cursor and text.
-- By then a wrong kind of value is always an error: today a function given as a value, or an `onChange` that isn't one, counts as missing.
-- **TSX is the form of the examples, the guide, and new plugins,** rather than JSX: types tell an agent what each function and component takes, and `tsc`, where there is one, finds mistakes before the code runs. Plain JavaScript keeps working.
+- **The components are ours,** also for layout and text, and never those of `@rune/ui`: Rune is at 0.0.1, and a change there would break plugins with our API unchanged. Maps still uses those of Rune: once it is moved, plugins can't reach `@rune/ui` any more.
+- We offer those that Maps and Review use, and add one when a plugin needs it, because each has to be kept for a long time. Before others start writing plugins there are at least a text field, a checkbox, and a menu: a plugin can draw other controls by itself, but not a text field, which has to keep its cursor and text.
+- By then a wrong kind of value is always an error, as it is in the components: in the elements Maps uses, an `onChange` that isn't a function counts as missing.
+- **Types** for an editor or `tsc` come with the single definition of the API (see "Agents"), so that nobody keeps a second copy by hand. TSX is the form of the examples and of new plugins because of them: they tell an agent what each function and component takes, and find mistakes before the code runs.
 
 **Languages**
 

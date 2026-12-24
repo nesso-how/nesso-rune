@@ -2,7 +2,7 @@
 
 How a plugin is made today, for people and agents. The API is at version 0.1 and can change until this app replaces the current Nesso; what is still to build is in [PLAN.md](../PLAN.md). For now only the plugins that come with the program run. [Maps](../plugins/maps) is one, and uses nothing that others can't.
 
-A plugin is a folder with a `package.json` and an `init.js`, plus any other files that `init.js` requires. It can add record types, commands, views in the center of the window, and sections in the right panel.
+A plugin is a folder with a `package.json` and an `init.tsx`, plus any other files that it imports. It can add record types, commands, views in the center of the window, and sections in the right panel.
 
 ## Manifest
 
@@ -25,7 +25,7 @@ It is the `nesso` field of `package.json`, so it can be read without running cod
         }
       }
     },
-    "read": ["concept"],
+    "read": ["concept", "project"],
     "write": [],
     "commands": {
       "rate": {
@@ -49,29 +49,42 @@ It is the `nesso` field of `package.json`, so it can be read without running cod
 
 ## Code
 
-The code starts from `init.js`, and exports a function for each command, view, and section, with the same name:
+The code starts from `init.tsx`, and exports a function for each command, view, and section, with the same name:
 
-```js
-const nesso = require("nesso");
-const ui = require("@rune/ui");
+```tsx
+import nesso, { Button, Column, Text } from "nesso";
 
-module.exports = {
-  commands: {
-    rate: ({ concept, at, rating }) => {
-      const id = crypto.randomUUID();
-      const fields = { concept: { "@id": concept }, at, rating };
-      nesso.apply([{ create: "review.answer", id, fields }]);
-      return { id };
-    },
-  },
-  views: {
-    review: (view, ctx) => ui.text(nesso.get(ctx.project).fields.name),
-  },
-  sections: {
-    schedule: (view, ctx) => ui.text(`${ctx.selection.length} to review`),
+type Rate = { concept: string; at: number; rating: number };
+
+export const commands = {
+  rate: ({ concept, at, rating }: Rate) => {
+    const id = crypto.randomUUID();
+    const fields = { concept: { "@id": concept }, at, rating };
+    nesso.apply([{ create: "review.answer", id, fields }]);
+    return { id };
   },
 };
+
+export const views = {
+  review: (view, { project, selection: [concept] }) => {
+    const rate = () => nesso.run("review.rate", { concept, at: Date.now(), rating: 3 });
+    return (
+      <Column gap={12} padding={24}>
+        <Text size="title">{nesso.get(project, ["name"]).fields.name}</Text>
+        <Button disabled={!concept} onPress={rate}>Good</Button>
+      </Column>
+    );
+  },
+};
+
+export const sections = {
+  schedule: (view, { selection }) => <Text>{selection.length} to review</Text>,
+};
 ```
+
+- **There is no build step and no React.** Nesso reads TypeScript and JSX as they are, and an error gives the line in the file as it was written. It removes the types without checking them, and refuses the TypeScript that needs a compiler, such as `enum`.
+- `init.ts`, `init.jsx`, and `init.js` work too, and so does `require("nesso")`.
+- A component is a function that gets what it is given and returns elements, so a plugin writes its own in the same way: `const Line = ({ children }) => <Row gap={8}>{children}</Row>`. They have no state of their own, because a view keeps it in the variables of its file.
 
 | Function | What it does |
 |---|---|
@@ -95,7 +108,7 @@ module.exports = {
 
 ## Views and sections
 
-A view shows the open project in the center, a section what is selected in the right panel. They work in the same way, so what follows about a view holds for a section too. Each is a function that says what to show, and Rune draws it. It receives:
+A view shows the open project in the center, a section what is selected in the right panel. They work in the same way, so what follows about a view holds for a section too. Each is a function that says what to show, and Nesso draws it. It receives:
 
 - `view`, Rune's own argument, which also says whether the theme is dark;
 - `ctx`, with the id of the open `project`, the `selection`, always a list, which for a section has only the records of its type, and `cut`, the ids of the concepts of the project that are cut.
@@ -104,7 +117,7 @@ It is called again when something it read changes, when `ctx` or the theme does,
 
 - **What it read** is counted by record type and field, not by record. So it is also called again when another record of the same type changes in a field it read, or is created or deleted. A filter counts as reading its fields, and a `get` that found nothing waits for that record.
 - The rows of a `ui.virtualList` are drawn after the view has returned, when the document can no longer be read: read what they need before.
-- The right panel can be 200 points wide, and a section has to fit.
+- The right panel can be 200 points wide, and a section has to fit. A view taller than the window scrolls.
 
 ### Events
 
@@ -115,11 +128,26 @@ While it is drawn a view can only read. An event, such as a click, can also `run
 - An event ends when its function returns: what follows an `await` isn't part of it.
 - An event fails also if one of its `run` or `select` is refused and the code catches the error, or if it calls `console.error`, which Nesso can't tell from an error of the event. Use `console.warn` for anything else.
 
-## Elements
+## Components
 
-Besides those of `@rune/ui`, such as `row`, `col`, and `text`, there are the ones below. A value of the wrong kind stops the view with an error that says what is accepted, except for a handler that isn't a function, which counts as missing, and where noted.
+They come from `nesso`, and take their look from the theme:
+
+| Component | What it can be given |
+|---|---|
+| `Column`, `Row` | `gap` and `padding` in points, none if missing; `align`: `start`, `center`, `end`, or `stretch`, across its direction. A column starts from `start`, a row from `center`. In a row, `wrap` moves what doesn't fit to a new line |
+| `Text` | `size`: `body`, `small`, or `title`; `color`, one of those below, or `text` if missing |
+| `Button` | `onPress`, required; `variant`: `secondary`, `primary` for the main action, or `ghost` for a minor one; `disabled` |
+
+- A `Text` goes on in the next line when it doesn't fit. In a row without `wrap`, texts narrow down to their longest word to leave room for the rest.
+- `Text` and `Button` hold only text, and in a `Column` or a `Row` a text goes in a `Text`. Two components on the same line with a space between them have a text there too.
+- Any of them takes a `key`. In a list that changes, give each item its own.
+- Anything else, or a value of the wrong kind, stops the view with an error that says what is accepted.
 
 **Colors** have names, so that they follow the theme: `background`, `surface`, `text`, `muted`, `border`, `line`, and `primary`. `line` is for lines, on which `border` would be too faint. For what a person colors there are also eight presets, `neutral`, `sand`, `peach`, `rose`, `sage`, `mint`, `sky`, and `lavender`, and any `"#rrggbb"`, the same in both themes.
+
+## Elements of Rune
+
+`require("@rune/ui")` is there until Maps, which was written before the components, uses them too: a new plugin does without it if it can. It gives the elements of Rune, such as `row`, `col`, and `text`, and the ones below. A value of the wrong kind stops the view with an error that says what is accepted, except for a handler that isn't a function, which counts as missing, and where noted.
 
 **`ui.button({ icon, label, pressed, shortcut, onPress })`** is a button with an icon and its label as a tooltip.
 

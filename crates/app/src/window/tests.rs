@@ -12,6 +12,7 @@ use std::{
 mod boxes;
 mod clipboard;
 mod colors;
+mod components;
 mod connections;
 mod graph;
 mod import;

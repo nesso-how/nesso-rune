@@ -6,7 +6,7 @@ use crate::messages::{About, Question, explain};
 use crate::search;
 use crate::window::{Nesso, Phase, Start, load};
 use crate::{clipboard, details};
-use nesso_host::{Error, ErrorCode, import::read, ordered, records, storage::Storage};
+use nesso_host::{Error, ErrorCode, Sources, import::read, ordered, records, storage::Storage};
 use rune::{PointerPress, TextEdit};
 use serde_json::{Value as Json, json};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -14,6 +14,7 @@ use std::{
     env, fs, mem,
     path::{Path, PathBuf},
     process,
+    rc::Rc,
 };
 
 type Scene = fn(&mut Nesso);
@@ -87,6 +88,12 @@ pub const SCENES: &[(&str, Scene)] = &[
     ("style-mixed", |n| colors(n, &["Italic", "All"])),
     ("style-narrow", |n| {
         colors(n, &["Italic", "All"]);
+        n.details.pane.set_width(200.0);
+    }),
+    ("components", components),
+    ("components-narrow", |n| {
+        components(n);
+        n.sidebar.set_width(200.0);
         n.details.pane.set_width(200.0);
     }),
     ("delete-several", |n| {
@@ -240,6 +247,29 @@ pub const SCENES: &[(&str, Scene)] = &[
         reload(n, &folder);
     }),
 ];
+
+/// What plugins can be made of, in a view and in a section.
+fn components(nesso: &mut Nesso) {
+    concept(nesso);
+    let label = json!({ "label": "Components" });
+    let section = json!({ "label": "Components", "for": "concept" });
+    let package = json!({ "nesso": {
+        "api": "0.1",
+        "id": "components",
+        "read": ["concept", "project", "membership"],
+        "views": { "all": label },
+        "sections": { "all": section },
+    } });
+    let files = Sources::new()
+        .with("package.json", package.to_string())
+        .with("init.tsx", include_str!("scenes/components.tsx"));
+    let Phase::Open(storage) = &mut nesso.phase else {
+        panic!("the scene is open");
+    };
+    // The first by id is the one that is shown, so it comes before Maps.
+    let plugins = Rc::get_mut(&mut nesso.plugins).expect("nothing is drawn yet");
+    plugins.enable(files, storage).expect("the plugin is valid");
+}
 
 /// Selects a concept that is also in another project.
 fn concept(nesso: &mut Nesso) {
