@@ -25,6 +25,19 @@ impl Window {
         self.beside("Episodic memory", 0.0, -30.0)
     }
 
+    /// The top right corner of the box, whose widest concept is the last.
+    fn box_dot(&self) -> (f32, f32) {
+        let (x, _) = self.beside(INSIDE[2], 84.0, 0.0);
+        let (_, y) = self.beside(INSIDE[0], 0.0, -34.0);
+        (x, y)
+    }
+
+    fn pull_box(&mut self, to: (f32, f32)) {
+        self.press(Key::Escape);
+        self.click_at(self.gap());
+        self.pull(self.box_dot(), to);
+    }
+
     fn inside(&self) -> [(f32, f32); 3] {
         INSIDE.map(|name| self.place(name))
     }
@@ -337,20 +350,90 @@ fn a_shared_arrow_branches_to_a_box() {
 }
 
 #[test]
-fn a_relation_goes_to_a_concept_in_a_box_never_to_the_box() {
+fn the_dot_of_a_box_connects_all_its_concepts_in_one_step() {
+    let mut window = Window::boxes();
+    let before = relations(&window);
+    let connected = |to: &str| {
+        let created = INSIDE.map(|name| format!("{name} > - > {to}"));
+        let mut all = [before.clone(), created.to_vec()].concat();
+        all.sort();
+        all
+    };
+    // The second time they are there, and are only selected.
+    for _ in 0..2 {
+        window.pull_box(window.place("Sleep"));
+        assert_eq!(relations(&window), connected("Sleep"));
+        assert_eq!(window.counted(), "3 relations");
+    }
+    undo(&mut window);
+    assert_eq!(relations(&window), before);
+
+    let spot = window.beside("Recall", 0.0, -90.0);
+    window.pull_box(spot);
+    assert!(near(window.place("Untitled"), spot));
+    window.write("Learning");
+    window.press(Key::Enter);
+    assert_eq!(relations(&window), connected("Learning"));
+    undo(&mut window);
+    undo(&mut window);
+    assert_eq!(relations(&window), before);
+    assert_eq!(window.names("concept").len(), 8);
+}
+
+#[test]
+fn the_dot_of_a_box_does_nothing_on_its_concepts_on_another_box_or_after_esc() {
+    let mut window = Window::boxes();
+    let (dot, gap) = (window.box_dot(), window.gap());
+    let (sleep, exercise) = (window.place("Sleep"), window.place("Exercise"));
+    let other = window.beside("Exercise", 0.0, -58.0);
+    // Near enough to Sleep for a box around the two.
+    window.pull(exercise, window.beside("Exercise", 0.0, -25.0));
+    window.click_at(other);
+    assert_eq!(window.counted(), "2 concepts");
+    window.press(Key::Escape);
+    window.click_at(gap);
+    let before = window.count("relation");
+    for to in [window.place(INSIDE[1]), gap, other] {
+        window.pull(dot, to);
+        assert_eq!(window.counted(), "3 concepts");
+    }
+    window.hold_at(dot, (sleep.0 - dot.0, sleep.1 - dot.1));
+    window.press(Key::Escape);
+    window.release(sleep);
+    // Without one of its concepts there is no dot.
+    window.shift_click(INSIDE[0]);
+    assert_eq!(window.counted(), "2 concepts");
+    window.pull(dot, sleep);
+    assert_eq!(window.count("relation"), before);
+    assert_eq!(window.names("concept").len(), 8);
+    assert_eq!(window.ui.state.refused, None);
+}
+
+#[test]
+fn a_concept_is_connected_to_one_in_a_box_or_to_all_in_one_step() {
     let mut window = Window::boxes();
     let before = window.count("relation");
-    window.click_on("label", "Sleep");
-    let dot = window.beside("Sleep", 50.0, -22.0);
-    window.pull(dot, window.place(INSIDE[1]));
-    assert!(relations(&window).contains(&format!("Sleep > - > {}", INSIDE[1])));
-    assert_eq!(relations(&window).len(), before + 1);
+    let pull = |window: &mut Window, from: &str, to| {
+        window.click_on("label", from);
+        window.pull(window.beside(from, 50.0, -22.0), to);
+        window.count("relation") - before
+    };
+    let inside = window.place(INSIDE[1]);
+    assert_eq!(pull(&mut window, "Sleep", inside), 1);
+    let gap = window.gap();
+    // The one that is there is selected with the new ones.
+    assert_eq!(pull(&mut window, "Sleep", gap), 3);
+    assert_eq!(window.counted(), "3 relations");
+    for name in INSIDE {
+        assert!(relations(&window).contains(&format!("Sleep > - > {name}")));
+    }
     undo(&mut window);
-    window.click_on("label", "Sleep");
-    // Where there is no concept it creates one, as everywhere.
-    window.pull(dot, window.gap());
-    assert_eq!(window.names("concept").len(), 9);
-    assert_eq!(relations(&window).len(), before + 1);
+    assert_eq!(window.count("relation"), before + 1);
+    // Not to the box it is in.
+    window.click_on("label", INSIDE[2]);
+    window.pull(window.beside(INSIDE[2], 72.0, -22.0), gap);
+    assert_eq!(window.count("relation"), before + 1);
+    assert_eq!(window.names("concept").len(), 8);
 }
 
 #[test]

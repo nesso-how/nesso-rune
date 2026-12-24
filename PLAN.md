@@ -34,7 +34,7 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 
 **Order**, for what is left:
 
-1. What the maintainer missed while trying: the dot and the dashed border of the boxes, renaming on the map.
+1. What the maintainer missed while trying: the dashed border of the boxes, renaming on the map.
 2. Trying by hand what is listed below, then an installed app and the trial.
 
 **To try by hand.** What needs gestures or a real window is merged after its tests and listed here. Remove each once tried.
@@ -43,6 +43,7 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 - Moving the pointer along the projects beside the graph previews each one without a flicker, and moving it over the concepts lights up their projects in the panel.
 - Hiding the panels on macOS: with the Explorer hidden, its button and the title of the center start after the system's buttons, also on leaving full screen, and the header still moves the window.
 - On a system in Italian, the installed app opens in Italian, with the menu bar and the dialog to choose a file.
+- The dot of a box, and that of a concept dropped on a box: whether it is clear what will be connected.
 
 **Done when** the maintainer has tried it for some hours on real projects. If the old Nesso is still the one they go back to, we find out why before going on.
 
@@ -162,8 +163,6 @@ Still to add to the one in `docs/plugins.md`; until they work, declaring them is
 How they work is in `ARCHITECTURE.md`; still to build:
 
 - Dragging stays under 16.7 ms a frame in a release build with 200 concepts and their relations.
-
-- **The dot of a box:** when exactly the concepts of a box are selected, it has a dot as a concept does. Dragging it to a concept connects each of them to it, and to an empty spot creates a concept connected to all. The dot of a concept dropped on a box connects it to each of its concepts. Always one undo step.
 
 **Controls of the map**
 
