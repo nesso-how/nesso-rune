@@ -6,7 +6,7 @@ use crate::{
     import::{self, count},
     messages::Question,
     search,
-    window::{Nesso, shortcut},
+    window::{Nesso, panel_button, shortcut},
 };
 use nesso_core::{Document, Record, Value};
 use nesso_host::{ordered, orphans, records};
@@ -15,12 +15,12 @@ use nesso_ui::components::context_menu::{MenuEntry, MenuItem, context_menu, menu
 use nesso_ui::components::empty_state::empty_state;
 use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::list_row::ListRow;
-use nesso_ui::components::panel_header::{title as header_title, window_header};
+use nesso_ui::components::panel_header::{after_button, window_header};
 use nesso_ui::components::tree::{
     self, Drag, DropMark, RowExtras, Tree, TreeItem, TreeModel, TreeRow,
 };
 use nesso_ui::{Theme, icons, theme};
-use rune::{El, Icon, Key, KeyEvent, PointerPress, Tx, col, icon, row, text};
+use rune::{El, Icon, Key, KeyEvent, PointerPress, Tx, col, el, icon, row, text};
 use serde_json::json;
 use std::sync::Arc;
 
@@ -253,6 +253,7 @@ fn pinned(record: &Record) -> bool {
 fn create(nesso: &mut Nesso, what: &str, tx: &mut Tx) -> Option<String> {
     let answer = nesso.run(&format!("{what}.create"), json!({ "name": "" }))?;
     let id = answer["id"].as_str()?.to_owned();
+    nesso.sidebar.set_open(true);
     nesso.explorer.rename(&id, tx);
     Some(id)
 }
@@ -344,8 +345,23 @@ fn delete(nesso: &mut Nesso, row: &str) {
     });
 }
 
+/// Hides and shows it.
+pub fn toggle(nesso: &Nesso, theme: &'static Theme) -> El {
+    let is_open = nesso.sidebar.is_open();
+    panel_button(
+        theme,
+        &icons::PANEL_LEFT,
+        "the Explorer",
+        is_open,
+        |nesso| &mut nesso.sidebar,
+    )
+}
+
 /// `start` is what the system's buttons take of the first row.
 pub fn view(nesso: &Nesso, dark: bool, start: f32, overlays: &mut Vec<El>) -> El {
+    if !nesso.sidebar.is_open() {
+        return el();
+    }
     let theme = theme(dark);
     menu(nesso, theme, overlays);
     let new_group = |nesso: &mut Nesso, tx: &mut Tx| {
@@ -393,7 +409,7 @@ pub fn view(nesso: &Nesso, dark: bool, start: f32, overlays: &mut Vec<El>) -> El
         .child(window_header(
             theme,
             (start, 0.0),
-            header_title(theme, ""),
+            after_button(toggle(nesso, theme), el()),
             actions,
         ))
         .child(col().w_full().px(8.0).pt(12.0).gap(2.0).children(top))

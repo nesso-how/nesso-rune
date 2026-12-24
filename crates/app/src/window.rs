@@ -18,14 +18,15 @@ use nesso_host::{
     Caller, Error, ErrorCode, Plugins,
     storage::{Problems, Recovery, Storage, recovery, restore, start_from_empty},
 };
-use nesso_ui::components::panel_header::{title, window_header};
+use nesso_ui::components::icon_button::icon_button;
+use nesso_ui::components::panel_header::{after_button, title, window_header};
 use nesso_ui::components::scene::Camera;
 use nesso_ui::components::split_view::{PaneState, pane, split_view};
-use nesso_ui::{root, theme, tooltips};
+use nesso_ui::{Theme, root, theme, tooltips};
 use rune::machine::Effects;
 use rune::{
-    AppHandle, ColorScheme, Cx, El, Key, KeyEvent, Mods, QuitReason, QuitResponse, Tx,
-    WindowPlacement, col,
+    AppHandle, ColorScheme, Cx, El, Icon, Key, KeyEvent, Mods, QuitReason, QuitResponse, Tx,
+    WindowPlacement, col, el,
 };
 use serde_json::{Value as Json, json};
 use std::{
@@ -458,6 +459,25 @@ pub fn shortcut(letter: char) -> String {
     format!("{command}{letter}")
 }
 
+/// Hides or shows a panel. It is in the header of the panel, or in that of the center at the same
+/// place while the panel is hidden.
+pub fn panel_button(
+    theme: &'static Theme,
+    icon: &'static Icon,
+    panel: &str,
+    is_open: bool,
+    pane: fn(&mut Nesso) -> &mut PaneState,
+) -> El {
+    let act = if is_open { "Hide" } else { "Show" };
+    let toggle = move |nesso: &mut Nesso, tx: &mut Tx| {
+        pane(nesso).toggle();
+        // To the one that takes its place.
+        tx.focus_when_shown(icon.name, tx.by_keys());
+    };
+    let button = icon_button(icon, format!("{act} {panel}")).on_press(toggle);
+    button.build(theme).key(icon.name)
+}
+
 pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
     let dark = nesso.dark.unwrap_or(cx.system_dark());
     let theme = theme(dark);
@@ -469,27 +489,27 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
         Some(_) => "project",
         None => "graph",
     };
-    let main = |(start, end), name, actions: Vec<El>, content: Option<El>| {
+    let main = |(start, end), title, actions: Vec<El>, content: Option<El>| {
         col()
             .w_full()
             .h_full()
             // Between two wide panels there can be less room than the header needs.
             .clip_rounded(0.0)
-            .child(window_header(
-                theme,
-                (start, end),
-                title(theme, name),
-                actions,
-            ))
+            .child(window_header(theme, (start, end), title, actions))
             .children(messages::notices(nesso, theme))
             .children(content.map(|content| content.key(key).grow(1.0).min_h(0.0)))
     };
     messages::question(nesso, theme, &mut overlays);
     let window = match &nesso.phase {
-        Phase::Opening => main((system.leading, system.trailing), "", Vec::new(), None),
+        Phase::Opening => main((system.leading, system.trailing), el(), Vec::new(), None),
         Phase::NotOpen(why) => {
             let why = messages::not_open(theme, why);
-            main((system.leading, system.trailing), "", Vec::new(), Some(why))
+            main(
+                (system.leading, system.trailing),
+                el(),
+                Vec::new(),
+                Some(why),
+            )
         }
         Phase::Open(_) | Phase::Closing => {
             search::view(nesso, theme, &mut overlays);
@@ -497,7 +517,7 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
             colors::view(nesso, theme, &mut overlays);
             let side = explorer::view(nesso, dark, system.leading, &mut overlays);
             let panel = details::view(nesso, theme, system.trailing, &mut overlays);
-            let (actions, content) = if nesso.explorer.open.is_some() {
+            let (mut actions, content) = if nesso.explorer.open.is_some() {
                 (center::actions(nesso, theme), center::view(nesso, theme))
             } else if nesso.explorer.empty {
                 (Vec::new(), Some(explorer::first_launch(theme)))
@@ -505,12 +525,21 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
                 let graph = graph::view(nesso, theme);
                 (center::actions(nesso, theme), Some(graph))
             };
-            let end = if panel.is_some() {
-                0.0
-            } else {
-                system.trailing
-            };
-            let center = main((0.0, end), explorer::title(nesso), actions, content);
+            let mut title = title(theme, explorer::title(nesso));
+            // Next to a hidden panel the header reaches the edge of the window.
+            let (mut start, mut end) = (0.0, system.trailing);
+            if !nesso.sidebar.is_open() {
+                start = system.leading;
+                title = after_button(explorer::toggle(nesso, theme), title);
+            }
+            if panel.is_some() {
+                if nesso.details.pane.is_open() {
+                    end = 0.0;
+                } else {
+                    actions.push(details::panel_toggle(nesso, theme));
+                }
+            }
+            let center = main((start, end), title, actions, content);
             let mut split = split_view(center)
                 .sidebar(&nesso.sidebar, |nesso: &mut Nesso| &mut nesso.sidebar, side)
                 .region_labels("Explorer", "Details")

@@ -27,6 +27,17 @@ pub fn title(theme: &Theme, title: &str) -> El {
         .truncate()
 }
 
+/// A header's title after a button, whose icon is where the title would start.
+pub fn after_button(button: El, title: El) -> El {
+    let title = title.shrink().min_w(0.0);
+    row()
+        .gap(6.0)
+        .center_y()
+        .ml(-7.0)
+        .child(button)
+        .child(title)
+}
+
 /// The top of a panel. Its height never changes, so what is below never shifts.
 pub fn panel_header(theme: &Theme, title: El, actions: impl IntoIterator<Item = El>) -> El {
     row()

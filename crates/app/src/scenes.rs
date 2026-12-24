@@ -41,8 +41,11 @@ pub const SCENES: &[(&str, Scene)] = &[
     }),
     ("concept-menu", |n| {
         concept(n);
-        n.details.menu = Some(PointerPress { x: 1080.0, y: 28.0 });
+        n.details.menu = Some(PointerPress { x: 1050.0, y: 28.0 });
     }),
+    ("hidden-explorer", |n| hide(n, true, false)),
+    ("hidden-details", |n| hide(n, false, true)),
+    ("hidden-both", |n| hide(n, true, true)),
     ("connections", |n| {
         connected(n);
     }),
@@ -234,6 +237,13 @@ pub const SCENES: &[(&str, Scene)] = &[
 fn concept(nesso: &mut Nesso) {
     sample(nesso);
     select(nesso, "Forgetting curve");
+}
+
+/// The same without one of the panels, or both.
+fn hide(nesso: &mut Nesso, explorer: bool, details: bool) {
+    concept(nesso);
+    nesso.sidebar.set_open(!explorer);
+    nesso.details.pane.set_open(!details);
 }
 
 fn select(nesso: &mut Nesso, name: &str) {
