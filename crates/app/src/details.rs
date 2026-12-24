@@ -528,12 +528,17 @@ fn menu(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
         let connect = item(&icons::ARROW_RIGHT, "Connect to…", search::connect_to);
         menu = menu.item(connect.shortcut(shortcut('L')));
     }
-    let copy = MenuItem::new("Copy").icon(&icons::COPY);
-    let copy = copy.on_select_tx(|nesso: &mut Nesso, tx| {
-        nesso.details.menu = None;
-        clipboard::copy(nesso, tx);
-    });
-    menu = menu.item(copy.shortcut(shortcut('C')));
+    let hold = |icon, label: &str, key, act: fn(&mut Nesso, &mut Tx) -> bool| {
+        let item = MenuItem::new(label).icon(icon).shortcut(shortcut(key));
+        item.on_select_tx(move |nesso: &mut Nesso, tx| {
+            nesso.details.menu = None;
+            act(nesso, tx);
+        })
+    };
+    if in_project && details.selected_concepts().next().is_some() {
+        menu = menu.item(hold(&icons::SCISSORS, "Cut", 'X', clipboard::cut));
+    }
+    menu = menu.item(hold(&icons::COPY, "Copy", 'C', clipboard::copy));
     if in_project && details.selected_relations().next().is_none() {
         let leave = |nesso: &mut Nesso| remove(nesso, false);
         menu = menu.item(item(&icons::FOLDER_MINUS, "Remove from project", leave));

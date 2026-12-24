@@ -300,13 +300,14 @@ impl Plugins {
     }
 
     /// Draws one of [`views`](Self::views) or [`sections`](Self::sections), or gives it as it was
-    /// if nothing that it read has changed. The error says why it has stopped, until
-    /// [`retry`](Self::retry).
+    /// if nothing that it read has changed. `cut` are the concepts cut from the project. The error
+    /// says why it has stopped, until [`retry`](Self::retry).
     pub fn draw<S: 'static>(
         &self,
         id: &str,
         project: Option<&str>,
         selection: &[String],
+        cut: &[String],
         dark: bool,
         storage: &Storage,
     ) -> Result<El, String> {
@@ -320,7 +321,7 @@ impl Plugins {
             problems.insert(id.into(), problem.clone());
             problem
         };
-        let context = json!({ "project": project, "selection": selection }).to_string();
+        let context = json!({ "project": project, "selection": selection, "cut": cut }).to_string();
         let mut seen = plugin.seen.borrow_mut();
         let seen = seen.entry(id.into()).or_default();
         if seen.reads.state(storage.document()) != seen.state {

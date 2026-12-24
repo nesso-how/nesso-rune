@@ -4,6 +4,7 @@
 use super::*;
 use nesso_core::Value;
 use nesso_host::import;
+use rune::ClipboardContent;
 
 const CONCEPTS: usize = 2_000;
 const PROJECTS: usize = 10;
@@ -18,7 +19,7 @@ fn measure() {
     fs::create_dir_all(&folder.0).unwrap();
     let file = folder.0.join("backup.json");
     fs::write(&file, backup().to_string()).unwrap();
-    let mut times = [const { Vec::new() }; 18];
+    let mut times = [const { Vec::new() }; 19];
 
     for i in 0..10 {
         let document = folder.0.join(i.to_string());
@@ -97,6 +98,15 @@ fn measure() {
             let wheel = rune::WheelEvent::new(0.0, [-20.0, 20.0][i % 2]).at(x, y);
             times[7].push(window.time(|ui| ui.wheel_event(wheel)));
         }
+        window.shortcut('a');
+        let text = window.cut();
+        window.open_new_project();
+        let request = window.ask_to_paste().unwrap();
+        times[18].push(window.time(|ui| {
+            ui.complete_clipboard_read(request, ClipboardContent::new(&text));
+        }));
+        assert_eq!(window.ui.state.refused, None);
+        assert_eq!(window.counted(), "200 concepts");
         window.update(open_without_places);
         times[13].push(window.make_bold());
         window.update(make_boxes);
@@ -151,6 +161,7 @@ fn measure() {
         "Give it to them",
         "Drag one, on a map with boxes",
         "Drag all of them there",
+        "Paste 200 concepts that are cut",
     ];
     println!("{:32}{:>10}{:>10}", "milliseconds", "median", "slowest");
     for (name, mut times) in names.into_iter().zip(times) {

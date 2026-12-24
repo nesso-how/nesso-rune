@@ -9,7 +9,7 @@ const VIEW: &str = "tally.views.test";
 fn draw(nesso: &Nesso, _: &mut Cx<Nesso>) -> El {
     let view = nesso
         .plugins
-        .draw::<Nesso>(VIEW, Some(CONCEPT), &[], false, &nesso.storage);
+        .draw::<Nesso>(VIEW, Some(CONCEPT), &[], &[], false, &nesso.storage);
     view.unwrap_or_else(rune::text)
 }
 

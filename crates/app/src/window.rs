@@ -9,7 +9,7 @@ use crate::{
     graph::{self, Graph},
     import::{self, Importing},
     messages::{self, Question},
-    plugins::{self, Shortcuts},
+    plugins::{self, Handled, Handlers},
     remembered,
     search::{self, Search},
 };
@@ -52,7 +52,7 @@ pub struct Nesso {
     pub problems: Problems,
     /// Those of the open document. Shared, because a command of theirs changes the rest of this.
     pub plugins: Rc<Plugins>,
-    pub shortcuts: Shortcuts,
+    pub handlers: Handlers,
     /// Why the last change wasn't made.
     pub refused: Option<String>,
     /// Where to remember the window. None in a scene, which leaves no trace.
@@ -130,7 +130,7 @@ fn step(phase: &mut Phase, event: Event) -> Effects<Effect> {
 impl Nesso {
     pub fn new(handle: AppHandle<Self>) -> Self {
         let camera = Rc::<Camera>::default();
-        let shortcuts = Shortcuts::default();
+        let handlers = Handlers::default();
         Self {
             phase: Phase::Opening,
             handle,
@@ -144,8 +144,8 @@ impl Nesso {
             import: Importing::default(),
             clipboard: Clipboard::default(),
             problems: Problems::default(),
-            plugins: Rc::new(plugins::none(camera.clone(), shortcuts.clone())),
-            shortcuts,
+            plugins: Rc::new(plugins::none(camera.clone(), handlers.clone())),
+            handlers,
             camera,
             refused: None,
             folder: None,
@@ -329,7 +329,7 @@ impl Nesso {
     /// Enables the plugins in the document just opened, and shows it.
     pub fn start(&mut self) {
         if let Phase::Open(storage) = &mut self.phase {
-            let mut plugins = plugins::none(self.camera.clone(), self.shortcuts.clone());
+            let mut plugins = plugins::none(self.camera.clone(), self.handlers.clone());
             if let Err(error) = plugins.enable(plugins::bundled(), storage) {
                 self.refused = Some(error.message);
             }
@@ -415,6 +415,9 @@ pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, tx: &mut Tx) -> bool {
     if key.is_command('c') && !menu {
         return clipboard::copy(nesso, tx);
     }
+    if key.is_command('x') && !menu {
+        return clipboard::cut(nesso, tx);
+    }
     if key.is_command('v') && !menu {
         return clipboard::paste(nesso, tx);
     }
@@ -432,13 +435,13 @@ pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         let press = letter.parse().ok();
-        let press = press.and_then(|letter: char| nesso.shortcuts.borrow().get(&letter)?.upgrade());
+        let press = press.and_then(|letter| plugins::handler(nesso, Handled::Letter(letter)));
         if let Some(press) = press.filter(|_| key.mods == Mods::NONE) {
             press.run(nesso, tx, Vec::new());
             return true;
         }
     }
-    details::on_key(nesso, &key.key)
+    key.key == Key::Escape && clipboard::give_up(nesso, tx) || details::on_key(nesso, &key.key)
 }
 
 /// How a shortcut is written on this system.
