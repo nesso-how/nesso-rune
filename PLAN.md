@@ -109,14 +109,14 @@ Agents and sync will write operations in the same shape as `apply`.
 - There is no `watch`.
 - View state, such as the current card of a review, stays in the plugin. For an animation the plugin uses a timer, which also causes a redraw.
 - There is no list that draws only the rows on screen. The first plugin with a long list adds it, with the `virtualList` of `rune-psychoscript`, and its `around_read` so that the rows can read the document.
-- Files, images, notifications, and network are capabilities to declare, added when a plugin really uses them.
+- Images, notifications, and network are capabilities to declare, added when a plugin really uses them. For files, see "Export and import".
 - No API for device state, such as zoom, until a plugin needs to keep it. To revisit if it annoys, in use, that a map always opens showing everything.
 
 **Dependencies**
 
 Plugins depend on each other's record types, never on each other's code. At first they share only data.
 
-- Each record type has one owner, the only one who changes and migrates it. Other plugins can at most read it; today they can't.
+- Each record type has one owner, the only one who declares and migrates it. Others can read it only if they declare it, except those with `all`. The owner can't refuse: the data belongs to the person, who confirms once, when installing.
 - A dependency can be optional: without it, the plugin works with fewer features.
 - If a required one is missing, Nesso doesn't enable the plugin and says what to install.
 
@@ -160,8 +160,16 @@ Choosing the language by hand comes with the settings, and Chinese, which the cu
 
 Two plugins with only commands, as in the current Nesso, in the "…" menu of the right panel:
 
-- **Export** saves the open project, with its map, or the whole graph, as JSON or as a PNG image. It needs two new capabilities: saving a file the person chooses, and making an image of a view.
-- **Import** reads an exported JSON file and adds what it holds, always as a copy with new ids. It isn't the import from the current Nesso, which is part of the app and is deleted after the move.
+- **Export** saves the open project, with its map, or the whole graph, as JSON or as a PNG image. JSON comes first, then the image, which needs a way to draw a view.
+- **Import** reads an exported JSON file and adds what it holds, always as a copy with new ids. If the file has records of a plugin that isn't there, it adds nothing and says which one is missing. It isn't the import from the current Nesso, which is part of the app and is deleted after the move.
+
+What they need from the plugin API, for every plugin:
+
+- **`"read": "all"` and `"write": "all"`** in the manifest, instead of a list of record types: every type, those of other plugins too. Export reads all, Import writes all. Once plugins by others can be installed, the person sees it before accepting.
+- **A plugin never touches the disk nor opens a dialog.** A command declares that it gives a file, with `"returns": "file"`, and returns its name and contents; or that it takes one, with a parameter of type `file` and its extensions. In the window Nesso opens the system's dialog, in the terminal it prints the file or reads the one at the path given. So one command works for people and agents, and a plugin gets only the file that was chosen.
+- **A parameter with a label is asked to the person,** in a dialog that Nesso draws before running the command. In the terminal it is an option like any other.
+- **`"personal": true` on a record type** says that its records are about the person who studies and not about the content, such as the ratings of Review. It blocks nothing. Export leaves them out unless the person ticks its one box, `include-personal`, off at first: otherwise whoever receives a project would also get the review schedule of who made it.
+- **`nesso.types()`** gives the record types of the document, with their declarations.
 
 **The JSON file** holds the same records as the document, those of plugins too, written in the same way and with the declarations of their types. A `@context` makes it JSON-LD, so other programs can read it. Nothing is lost, and there is no second format to convert and keep up to date.
 
