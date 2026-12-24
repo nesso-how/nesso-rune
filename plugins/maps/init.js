@@ -12,7 +12,11 @@ const LABEL_WIDTH = 160;
 // The names of the colors that follow the theme; any other is `#rrggbb`.
 const PRESETS = ["neutral", "sand", "peach", "rose", "sage", "mint", "sky", "lavender"];
 // What a concept has on the map.
-const STYLES = { bold: "Bold", italic: "Italic", strikethrough: "Strikethrough" };
+const STYLES = {
+  bold: nesso.text({ en: "Bold", it: "Grassetto" }),
+  italic: nesso.text({ en: "Italic", it: "Corsivo" }),
+  strikethrough: nesso.text({ en: "Strikethrough", it: "Barrato" }),
+};
 const PLACE = ["x", "y", "color", ...Object.keys(STYLES)];
 // What isn't a record but reacts to the pointer: the dots of the only record selected, which bend a
 // relation, move its ends, or connect a concept.
@@ -20,6 +24,11 @@ const BEND = "bend";
 const SOURCE = "source";
 const TARGET = "target";
 const CONNECT = "connect";
+const FIRST = nesso.text({
+  en: "Double-click to add the first concept",
+  it: "Fai doppio clic per aggiungere il primo concetto",
+});
+const UNTITLED = nesso.text({ en: "Untitled", it: "Senza nome" });
 // How far from its center a dot can be grabbed.
 const REACH = 12;
 
@@ -65,7 +74,7 @@ function read(project, selection = []) {
     const { name } = nesso.get(id, ["name"]).fields;
     const [left, top] = places.get(membership.id) ?? [];
     const { x, y, color, ...style } = node?.fields ?? { x: left, y: top };
-    const w = width(name || "Untitled", style.bold);
+    const w = width(name || UNTITLED, style.bold);
     const look = { color: isColor(color) ? color : undefined, style };
     return { id, name, membership: membership.id, node: node?.id, x, y, w, h: HEIGHT, ...look };
   });
@@ -174,7 +183,7 @@ function draw({ id, name, x, y, w, color, style }, selected, faded) {
       ...style,
       type: "texts",
       points: [x + w / 2, y + HEIGHT / 2],
-      texts: [name || "Untitled"],
+      texts: [name || UNTITLED],
       width: w,
       color: color ? { on: color } : name ? "text" : "muted",
     },
@@ -262,7 +271,7 @@ const hint = (text, x, y) => ({
   type: "texts",
   points: [x, y],
   texts: [text],
-  width: 340,
+  width: 440,
   color: "muted",
 });
 
@@ -270,7 +279,11 @@ const hint = (text, x, y) => ({
 function connectHint(nodes, relations) {
   if (nodes.length < 2 || relations.length) return [];
   const { x, y, w, h } = bounds(nodes);
-  return [hint("Select a concept and drag its dot to another", x + w / 2, y + h + 24)];
+  const text = nesso.text({
+    en: "Select a concept and drag its dot to another",
+    it: "Seleziona un concetto e trascina il suo puntino su un altro",
+  });
+  return [hint(text, x + w / 2, y + h + 24)];
 }
 
 // What the drag of a dot does to the relations it holds, a new one or those selected: the end it
@@ -300,7 +313,7 @@ function pull({ nodes, relations }, selected, { id, x, y }) {
 // With a relation from a concept, if there is one.
 function create(project, x, y, source) {
   const id = crypto.randomUUID();
-  const at = { x: x - width("Untitled") / 2, y: y - HEIGHT / 2 };
+  const at = { x: x - width(UNTITLED) / 2, y: y - HEIGHT / 2 };
   nesso.run("maps.create-concept", { project, id, ...at, source });
   nesso.select([id], { rename: true });
 }
@@ -411,7 +424,7 @@ const views = {
     // Not on another map, nor once undone: the same place again would then not move the map.
     const isThere = placed?.project === project && nodes.some(({ id }) => id === placed.id);
     const scene = {
-      layers: nodes.length ? layers : [hint("Double-click to add the first concept", 0, 0)],
+      layers: nodes.length ? layers : [hint(FIRST, 0, 0)],
       fit: project,
       reveal: nodes.length ? isThere && placed.rect : [-150, -10, 300, 20],
       onClick({ id, x, y, double }) {
@@ -457,7 +470,7 @@ const views = {
     };
     const button = ui.button({
       icon: "group",
-      label: "Boxes around nearby concepts",
+      label: nesso.text({ en: "Boxes around nearby concepts", it: "Riquadri attorno ai concetti vicini" }),
       pressed: boxed,
       shortcut: "G",
       onPress() {
@@ -499,7 +512,7 @@ const sections = {
     });
     const colors = new Set(concepts.map(({ look }) => (isColor(look.color) ? look.color : undefined)));
     const swatch = ui.color({
-      label: "Color",
+      label: nesso.text({ en: "Color", it: "Colore" }),
       color: tried ? tried.color : colors.size > 1 ? "mixed" : [...colors][0],
       onChange({ phase, color }) {
         const memberships = new Set(concepts.map(({ membership }) => membership));

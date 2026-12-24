@@ -38,6 +38,7 @@ pub struct Plugins {
     enabled: BTreeMap<Name, Plugin>,
     options: ScriptOptions,
     around: Around,
+    language: &'static str,
 }
 
 /// What the window does with an event of a plugin: from its own state, it calls
@@ -163,12 +164,14 @@ pub struct Select {
 }
 
 impl Plugins {
-    /// `options` say how views look and what they can be made of.
-    pub fn new(options: ScriptOptions, around: Around) -> Self {
+    /// `options` say how views look and what they can be made of. `language`, like `en`, is that of
+    /// the texts of the plugins, as long as they are enabled.
+    pub fn new(options: ScriptOptions, around: Around, language: &'static str) -> Self {
         Self {
             enabled: BTreeMap::new(),
             options,
             around,
+            language,
         }
     }
 
@@ -178,7 +181,7 @@ impl Plugins {
         let refuse = |problem: String| Error::new(ErrorCode::InvalidPlugin, problem);
         let package = files.get("package.json");
         let package = package.ok_or_else(|| refuse("The plugin has no package.json".into()))?;
-        let manifest = Manifest::read(package)
+        let manifest = Manifest::read(package, self.language)
             .map_err(|problem| refuse(format!("The plugin's package.json: {problem}")))?;
         let id = manifest.id;
         let refuse = |problem: String| refuse(format!("Plugin {id}: {problem}"));
@@ -192,10 +195,10 @@ impl Plugins {
         let lent = Rc::<RefCell<Lent>>::default();
         let logged = Rc::<RefCell<Option<String>>>::default();
         let (functions, log) = (lent.clone(), logged.clone());
-        let (around, name) = (self.around, id.clone());
+        let (around, name, language) = (self.around, id.clone(), self.language);
         let options = self.options.clone();
         let options = options
-            .setup(move |host| register(host, functions.clone()))
+            .setup(move |host| register(host, functions.clone(), language))
             .around(move |state, tx, run| around(&name, state, tx, run))
             .on_log(move |level, message| {
                 if level == LogLevel::Error {
@@ -509,7 +512,7 @@ fn short(command: &str) -> &str {
 }
 
 /// Makes `require("nesso")` work.
-fn register(host: &mut Host, lent: Rc<RefCell<Lent>>) -> JsResult<()> {
+fn register(host: &mut Host, lent: Rc<RefCell<Lent>>, language: &str) -> JsResult<()> {
     let ctx = host.ctx();
     let function = ctx.new_local_fn("call", move |ctx, args| {
         let running = args.get(3).as_bool() == Some(true);
@@ -525,6 +528,8 @@ fn register(host: &mut Host, lent: Rc<RefCell<Lent>>) -> JsResult<()> {
     });
     let module = ctx.new_object(4);
     ctx.obj_set_str(module, "call", function);
+    let language = ctx.new_str(language);
+    ctx.obj_set_str(module, "language", language);
     host.register_module("nesso", module);
     Ok(())
 }

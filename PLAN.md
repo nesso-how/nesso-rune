@@ -50,7 +50,7 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 
 In this order for now, each defined when its turn comes:
 
-2. **Review,** the second plugin. It comes before agents, so that they find an API that two very different plugins already use, and before Reading, because it is smaller and needs nothing uncertain such as PDF. It starts with the translations of plugins (see "Languages"), before a second one adds its own texts, and with the way views are written (see "Writing a view"), so that Review doesn't have to be rewritten.
+2. **Review,** the second plugin. It comes before agents, so that they find an API that two very different plugins already use, and before Reading, because it is smaller and needs nothing uncertain such as PDF. It starts with the way views are written (see "Writing a view"), so that Review doesn't have to be rewritten.
 3. **Agents,** in this order:
    1. CLI and permissions.
    2. The Export and Import plugins (see "Export and import"). They are small, and try the permissions and the commands of plugins before agents use them.
@@ -197,12 +197,7 @@ export const views = {
 
 **Languages**
 
-Choosing the language by hand comes with the settings, and Chinese, which the current Nesso has, later.
-
-Each plugin brings its own translations. A text is written in the same way in the manifest and in the code, either plain or by language, with English required, which also shows where a translation is missing:
-
-- In the manifest: `"label": { "en": "Review", "it": "Ripasso" }`.
-- In the code: `nesso.text({ en: "Start", it: "Inizia" })` gives the one to show, and a view is drawn again when the language changes. There are no files of messages or keys to keep aligned.
+Choosing the language by hand comes with the settings, and Chinese, which the current Nesso has, later. Changing it enables the plugins again, because they read their texts when they start.
 
 How plugins write dates and durations, such as "in 3 days", is decided with Review, the first that shows them.
 

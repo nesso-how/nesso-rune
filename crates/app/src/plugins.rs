@@ -11,7 +11,7 @@ use nesso_ui::components::scene::{
     Action, Camera, DragPhase, Layer, SceneEvent, Targets, scene, with_controls,
 };
 use nesso_ui::components::section::section;
-use nesso_ui::{PRESETS, Theme, chosen_color, icons, t, text_on, theme};
+use nesso_ui::{PRESETS, Theme, chosen_color, icons, language, t, text_on, theme};
 use rune::{Color, El, TextStyle, Tx};
 use rune_psychoscript::{Data, HostNode, NodeArgs, Press, ScriptOptions};
 use serde_json::json;
@@ -66,7 +66,7 @@ pub fn none(camera: Rc<Camera>, handlers: Handlers) -> Plugins {
         .node(scene_node(camera, handlers.clone()))
         .node(button_node(handlers))
         .node(color_node());
-    Plugins::new(options, on_event)
+    Plugins::new(options, on_event, language::current())
 }
 
 /// The plugin that comes with the program. Nothing else tells it from the others.

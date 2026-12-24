@@ -78,7 +78,7 @@ fn open(folder: &Folder) -> Storage {
     let mut storage = folder.open().unwrap();
     let files = concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/maps");
     let files = Sources::from_dir(files).unwrap();
-    let mut plugins = Plugins::new(ScriptOptions::new(), |_, _, _, _| {});
+    let mut plugins = Plugins::new(ScriptOptions::new(), |_, _, _, _| {}, "en");
     plugins.enable(files, &mut storage).unwrap();
     storage
 }
