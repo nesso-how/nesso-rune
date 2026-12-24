@@ -5,6 +5,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
+    paths-ignore: ['**.md']
 
 permissions:
   contents: read
@@ -15,9 +16,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@v2
+        with:
+          fetch-depth: 2
+      # A required check must always report, so on a pull request that changes
+      # only Markdown the job runs, but skips the rest.
+      - id: code
+        run: |
+          if [[ $GITHUB_EVENT_NAME == push ]] || ! git diff --quiet HEAD^ -- ':!*.md'; then
+            echo changed=true >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.code.outputs.changed
+        run: rustup toolchain install
+      - if: steps.code.outputs.changed
+        uses: Swatinem/rust-cache@v2
+        with:
+          # One per pull request would fill the space and push this one out.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - if: steps.code.outputs.changed
+        uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny
-      - run: scripts/check.sh
+      - if: steps.code.outputs.changed
+        run: scripts/check.sh
