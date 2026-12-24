@@ -25,7 +25,7 @@ const REACH = 12;
 
 // Where the concepts without a record are, by membership.
 const places = new Map();
-// The last of them, to have it in view.
+// The last of them, or those pasted since, to have them in view.
 let placed;
 // The last event of the drag in progress.
 let drag;
@@ -156,12 +156,11 @@ const overlap = (a, b) =>
   a.x < b.x + b.w && b.x < a.x + a.w && Math.abs(a.y - b.y) < HEIGHT;
 
 // A selected one keeps its color inside the border, away from it, so the border shows on any color.
-function draw({ id, name, x, y, w, color, style }, selected) {
+function draw({ id, name, x, y, w, color, style }, selected, faded) {
+  const whole = { type: "rects", points: [x, y, w, HEIGHT], radius: 8 };
   return [
     {
-      type: "rects",
-      points: [x, y, w, HEIGHT],
-      radius: 8,
+      ...whole,
       color: (!selected && color) || "background",
       border: selected ? { width: 2, color: "primary" } : { width: 1, color: "border" },
       ids: [id],
@@ -178,6 +177,8 @@ function draw({ id, name, x, y, w, color, style }, selected) {
       width: w,
       color: color ? { on: color } : name ? "text" : "muted",
     },
+    // Over it, so that the name stays readable on its color, and what is behind doesn't show.
+    ...(faded ? [{ ...whole, color: "background", opacity: 0.6 }] : []),
   ];
 }
 
@@ -305,8 +306,52 @@ function create(project, x, y, source) {
   nesso.select([id], { rename: true });
 }
 
+// Adds these concepts to the project as they are on the map of `from`, together: where they are
+// there, or under the others if one would be on another. Those already in the project stay as they
+// are.
+function paste(project, { concepts, from, cut }) {
+  const last = placed;
+  const pasted = new Set(concepts);
+  const isPasted = ({ id }) => pasted.has(id);
+  const source = from ? read(from) : { nodes: [], relations: [] };
+  const there = read(project).nodes;
+  placed = last;
+  const here = new Set(there.map((n) => n.id));
+  const isNew = ({ id }) => !here.has(id);
+  const nodes = source.nodes.filter(isPasted);
+  const added = nodes.filter(isNew);
+  if (added.some((n) => there.some((o) => overlap(n, o)))) {
+    const bottom = Math.max(...there.map((n) => n.y));
+    const down = bottom + 2 * HEIGHT - Math.min(...added.map((n) => n.y));
+    for (const n of added) n.y += down;
+  }
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  for (const concept of concepts) {
+    const n = byId.get(concept);
+    const leaves = cut && n ? from : undefined;
+    if (here.has(concept) && !leaves) continue;
+    const look = n && { x: n.x, y: n.y, color: n.color, ...n.style };
+    nesso.run("maps.paste-concept", { project, concept, from: leaves, ...look });
+  }
+  for (const { id, a, b, bend } of source.relations) {
+    if (bend && isPasted(a) && isPasted(b) && (isNew(a) || isNew(b))) {
+      nesso.run("maps.bend", { project, relation: id, bend });
+    }
+  }
+  if (added.length) {
+    // Those without a record would go elsewhere, now that others have one.
+    const loose = there.find((n) => !n.node);
+    if (loose) nesso.run("maps.move", { membership: loose.membership, x: loose.x, y: loose.y });
+    const [left, top] = ["x", "y"].map((at) => Math.min(...added.map((n) => n[at])));
+    const right = Math.max(...added.map((n) => n.x + n.w));
+    const bottom = Math.max(...added.map((n) => n.y)) + HEIGHT;
+    placed = [left, top, right - left, bottom - top];
+  }
+  nesso.select(concepts);
+}
+
 const views = {
-  map(view, { project, selection }) {
+  map(view, { project, selection, cut }) {
     const { nodes, relations } = read(project, selection);
     for (const n of nodes) if (tried?.memberships.has(n.membership)) n.color = tried.color;
     const ids = new Set(selection);
@@ -348,7 +393,7 @@ const views = {
       underLabels(selected, up),
       // While one is dragged it passes under the concepts, as its line.
       ...(pulled ? dots : []),
-      ...nodes.flatMap((n) => draw(n, isSelected(n) || n === pulled?.to)),
+      ...nodes.flatMap((n) => draw(n, isSelected(n) || n === pulled?.to, cut.includes(n.id))),
       ...(pulled ? [] : dots),
       ...nodes.filter((n) => n.id === only).flatMap((n) => drawDot(CONNECT, [n.x + n.w, n.y])),
       ...connectHint(nodes, relations),
@@ -396,6 +441,7 @@ const views = {
           create(project, x, y, held[0].a.id);
         }
       },
+      onPaste: (pasted) => paste(project, pasted),
     };
     const button = ui.button({
       icon: "group",
@@ -417,11 +463,10 @@ const sections = {
     const of = String([project, ...selection]);
     if (!(drag || tried) || styled?.of !== of) {
       const concepts = selection.map((id) => {
-        const ends = { project: ref(project), concept: ref(id) };
-        const [membership] = nesso.list("membership", ends, []);
-        const its = { membership: ref(membership.id) };
+        const membership = membershipOf(project, id);
+        const its = { membership: ref(membership) };
         const [node] = nesso.list("maps.node", its, ["color", ...Object.keys(STYLES)]);
-        return { membership: membership.id, look: node?.fields ?? {} };
+        return { membership, look: node?.fields ?? {} };
       });
       styled = { of, concepts };
     }
@@ -481,20 +526,36 @@ function save(membership, fields) {
   );
 }
 
+const membershipOf = (project, concept) =>
+  nesso.list("membership", { project: ref(project), concept: ref(concept) }, [])[0]?.id;
+
+function checkColor(color) {
+  if (color != null && !isColor(color)) {
+    throw new Error(`color must be ${PRESETS.join(", ")}, or #rrggbb`);
+  }
+}
+
 const commands = {
   move: ({ membership, x, y }) => save(membership, { x, y }),
   // What isn't given stays as it is, and `null` clears it.
   style({ membership, ...look }) {
-    if (look.color != null && !isColor(look.color)) {
-      throw new Error(`color must be ${PRESETS.join(", ")}, or #rrggbb`);
-    }
+    checkColor(look.color);
     save(membership, look);
+  },
+  // Without a place it gets one, and one already in the project stays as it is.
+  "paste-concept"({ project, concept, from, ...look }) {
+    checkColor(look.color);
+    if (!membershipOf(project, concept)) {
+      const { id } = nesso.run("project.add-concept", { project, concept });
+      const fields = { membership: ref(id), ...look };
+      if (Object.keys(look).length) nesso.apply([{ create: "maps.node", fields }]);
+    }
+    if (from) nesso.run("project.remove-concept", { project: from, concept });
   },
   "create-concept"({ project, id, x, y, source }) {
     const created = nesso.run("concept.create", { name: "", project, id });
-    const ends = { project: ref(project), concept: ref(created.id) };
-    const [membership] = nesso.list("membership", ends);
-    nesso.apply([{ create: "maps.node", fields: { membership: ref(membership.id), x, y } }]);
+    const membership = ref(membershipOf(project, created.id));
+    nesso.apply([{ create: "maps.node", fields: { membership, x, y } }]);
     if (source) nesso.run("relation.create", { source, target: created.id });
     return created;
   },
@@ -506,9 +567,9 @@ const commands = {
     if (!bend) return nesso.apply(curve ? [{ delete: curve.id }] : []);
     const [source, target] = ["source", "target"].map((end) => {
       const concept = nesso.get(relation).fields[end];
-      const [membership] = nesso.list("membership", { project: ref(project), concept });
+      const membership = membershipOf(project, concept["@id"]);
       if (!membership) throw new Error(`The ${end} of the relation is not in the project; add it first`);
-      return ref(membership.id);
+      return ref(membership);
     });
     const fields = { source, target, bend };
     nesso.apply([

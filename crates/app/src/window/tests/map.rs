@@ -618,7 +618,7 @@ pub fn with_view(code: &str) -> Window {
 
 /// In the place of those that were.
 pub fn enable(nesso: &mut Nesso, files: Sources) {
-    let mut plugins = plugins::none(nesso.camera.clone(), nesso.shortcuts.clone());
+    let mut plugins = plugins::none(nesso.camera.clone(), nesso.handlers.clone());
     let Phase::Open(storage) = &mut nesso.phase else {
         panic!("the scene is open");
     };
@@ -644,6 +644,9 @@ fn a_view_that_fails_leaves_the_rest_working() {
         r#"type: "texts", points: [], texts: [], color: { on: { on: "sand" } }"#,
         r#"type: "texts", points: [], texts: [], color: {}"#,
         r#"type: "texts", points: [], texts: [], color: ["sand"]"#,
+        r#"type: "rects", points: [], color: "text", opacity: 1.1"#,
+        r#"type: "curves", points: [], color: "text", opacity: "0.5""#,
+        r#"type: "texts", points: [], texts: [], color: "text", opacity: NaN"#,
         r#"type: "rects", points: [], ids: [1]"#,
         r#"type: "rects", points: [], ids: [[]]"#,
         r#"type: "rects", points: [], ids: ["a", ["b", 1]]"#,
@@ -657,6 +660,7 @@ fn a_view_that_fails_leaves_the_rest_working() {
         r##"type: "rects", points: [], color: "#FFd400", border: { color: "sand" }"##,
         r##"type: "texts", points: [], texts: [], color: { on: "#ffd400" }"##,
         r#"type: "texts", points: [], texts: [], color: { on: "sand" }, bold: true"#,
+        r#"type: "rects", points: [], opacity: 0"#,
     ] {
         assert!(!shown(&scene(right)), "{right}");
     }

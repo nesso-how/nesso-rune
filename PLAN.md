@@ -34,9 +34,8 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 
 **Order**, for what is left:
 
-1. Cut, and places on the map that follow a paste.
-2. Filters and outlines on the graph.
-3. Trying by hand what is listed below, then an installed app and the trial week.
+1. Filters and outlines on the graph.
+2. Trying by hand what is listed below, then an installed app and the trial week.
 
 **To try by hand on a Mac.** The maintainer isn't always at a computer, so what needs gestures or a real window is merged after its tests and listed here. Remove each once tried.
 
@@ -52,7 +51,8 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 - Dragging a concept near others related to the same one draws a box around them, and dragging it away removes it, without a flicker. Dragging the empty part of a box moves its concepts, also over others, where the box goes away and the drag goes on.
 - G and the button at the bottom left hide and show the boxes, and the button's tooltip has the G.
 - A click on the empty part of a box with the map zoomed far out: the lines over the box are taken first, from 9 points away, so at 8% nothing of it is left to click. If that gets in the way, lines over a rectangle need a shorter reach.
-- Cmd+C and Cmd+V on concepts with no field focused, also from the Edit menu, and pasting their names in another program.
+- Cmd+C, Cmd+X, and Cmd+V on concepts with no field focused, also from the Edit menu, and pasting their names in another program.
+- Whether it is clear that the faded concepts on the map are the cut ones, and that Esc gives up the cut.
 
 **Done when** the maintainer has used it for a week on real projects. If the old Nesso is still the one they go back to, we find out why before going on.
 
@@ -169,10 +169,6 @@ How they work is in `ARCHITECTURE.md`; still to build:
 
 - **Cmd+B, Cmd+I, and Cmd+Shift+X** for the style of the selected concepts, as today, once plugins can declare shortcuts with Cmd.
 - **In the header,** a plugin has only the tab of its view, so it doesn't compete for room with the buttons there.
-- **Cut, and places after a paste.** Cutting takes the concepts out of the project they were in. Pasted concepts keep their places relative to each other.
-  - **Proposal.** A view can declare `onPaste({ concepts, from, cut })` in `ui.scene`. Maps uses it to add the concepts with one new command of its own, which also copies their places, colors, text styles, and the bends of their relations. The group keeps its coordinates if they are free, otherwise it moves whole under the others. Without `onPaste` the app adds them itself, as now.
-  - **Proposal.** Cutting only marks the concepts. The paste adds them and takes them out of the first project in one undo step, so nothing is lost if it never comes.
-  - Open: whether to add `onPaste` to the plugin API, and whether a cut should take effect only at the paste.
 - No lock for the map, which the current Nesso has.
 - **On the graph,** as today: filters by project and by group, and colored outlines around their concepts. After the rest of the map.
 

@@ -1,7 +1,7 @@
 //! What connects plugins to Nesso: those that come with the program, what their views and sections
 //! are made of and where they go, and what their events do.
 
-use crate::{center, colors, details, window::Nesso, window::Phase};
+use crate::{center, clipboard, colors, details, window::Nesso, window::Phase};
 use nesso_host::{Caller, Plugins, Sources, storage::Storage};
 use nesso_ui::components::button::Button;
 use nesso_ui::components::color_picker::{ColorState, MIXED, color_button};
@@ -23,16 +23,48 @@ use std::{
     rc::{Rc, Weak},
 };
 
-/// What the buttons that are on screen do, by the letter that also presses them. Weak, because one
-/// can be drawn again without its letter, or never shown.
-pub type Shortcuts = Rc<RefCell<BTreeMap<char, Weak<Press>>>>;
+/// What the views and the sections on screen do when something else than their elements asks for it.
+/// Weak, because one can be drawn again without it, or never shown.
+pub type Handlers = Rc<RefCell<BTreeMap<Handled, Weak<Press>>>>;
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Handled {
+    /// The key that also presses a button.
+    Letter(char),
+    /// In the scene.
+    Paste,
+}
+
+pub fn handler(nesso: &Nesso, of: Handled) -> Option<Rc<Press>> {
+    nesso.handlers.borrow().get(&of)?.upgrade()
+}
+
+/// Has this do it as long as the element is on screen.
+fn handles(handlers: &Handlers, of: Handled, press: &Rc<Press>, el: El) -> El {
+    // When it is drawn again, and when it comes back as it was, without a call to this function.
+    let last = Rc::downgrade(press);
+    handlers.borrow_mut().insert(of, last.clone());
+    let (added, press, removed) = (handlers.clone(), press.clone(), handlers.clone());
+    el.on_mount_any(move |tx| {
+        added.borrow_mut().insert(of, Rc::downgrade(&press));
+        tx.live_only();
+    })
+    .on_unmount_any(move |tx| {
+        let mut handlers = removed.borrow_mut();
+        // Something else can have taken its place.
+        if handlers.get(&of).is_some_and(|it| it.ptr_eq(&last)) {
+            handlers.remove(&of);
+        }
+        tx.live_only();
+    })
+}
 
 /// None enabled yet. All their scenes share one camera, because only one is shown at a time.
-pub fn none(camera: Rc<Camera>, shortcuts: Shortcuts) -> Plugins {
+pub fn none(camera: Rc<Camera>, handlers: Handlers) -> Plugins {
     let options = ScriptOptions::new()
         .palette(Rc::new(color))
-        .node(scene_node(camera))
-        .node(button_node(shortcuts))
+        .node(scene_node(camera, handlers.clone()))
+        .node(button_node(handlers))
         .node(color_node());
     Plugins::new(options, on_event)
 }
@@ -80,7 +112,8 @@ pub fn draw(
     };
     let (plugins, project) = (&nesso.plugins, nesso.explorer.open.as_deref());
     let was_stopped = plugins.is_stopped(id);
-    let drawn = plugins.draw::<Nesso>(id, project, selected, theme.dark, storage);
+    let cut = clipboard::cut_here(nesso);
+    let drawn = plugins.draw::<Nesso>(id, project, selected, &cut, theme.dark, storage);
     if drawn.is_err() && !was_stopped {
         // The script has started again, so what it drew before in this frame doesn't answer.
         nesso.handle.update(|_, _| {});
@@ -120,7 +153,7 @@ pub fn sections(nesso: &Nesso, theme: &'static Theme) -> impl Iterator<Item = El
 }
 
 /// `ui.button`.
-fn button_node(shortcuts: Shortcuts) -> HostNode {
+fn button_node(handlers: Handlers) -> HostNode {
     HostNode::new("button", move |args| {
         let icon = match args.string("icon") {
             Some("bold") => &icons::BOLD,
@@ -157,26 +190,12 @@ fn button_node(shortcuts: Shortcuts) -> HostNode {
             }
         });
         let button = button.build(theme(args.dark()));
-        let (Some(letter), Some(press)) = (letter, press) else {
-            return Ok(button);
-        };
-        // When it is drawn again, and when it comes back as it was, without a call to this function.
-        let press = Rc::downgrade(&press);
-        shortcuts.borrow_mut().insert(letter, press.clone());
-        let (added, last) = (shortcuts.clone(), press.clone());
-        let button = button.on_mount_any(move |tx| {
-            added.borrow_mut().insert(letter, last.clone());
-            tx.live_only();
-        });
-        let shortcuts = shortcuts.clone();
-        Ok(button.on_unmount_any(move |tx| {
-            let mut shortcuts = shortcuts.borrow_mut();
-            // Another button can have taken its letter.
-            if shortcuts.get(&letter).is_some_and(|it| it.ptr_eq(&press)) {
-                shortcuts.remove(&letter);
+        Ok(match (letter, press) {
+            (Some(letter), Some(press)) => {
+                handles(&handlers, Handled::Letter(letter), &press, button)
             }
-            tx.live_only();
-        }))
+            _ => button,
+        })
     })
 }
 
@@ -210,7 +229,7 @@ fn color_node() -> HostNode {
 }
 
 /// `ui.scene`.
-fn scene_node(camera: Rc<Camera>) -> HostNode {
+fn scene_node(camera: Rc<Camera>, handlers: Handlers) -> HostNode {
     HostNode::new("scene", move |args| {
         // The host's `entry.js` adds it as the last value.
         if !matches!(args.data("whole"), Some(Data::List(_))) {
@@ -233,7 +252,7 @@ fn scene_node(camera: Rc<Camera>) -> HostNode {
              primary, neutral, sand, peach, rose, sage, mint, sky, lavender, or \"#rrggbb\", which \
              only rects can leave out; that of texts can also be { on: color }, to be readable on \
              it; each of its ids is a text, or a list of texts for a shape that stands \
-             for several records",
+             for several records; its opacity, optional, is a number from 0 to 1",
         )?;
         let reveal = args.data("reveal");
         let reveal = reveal.and_then(|reveal| numbers(&reveal)?.try_into().ok());
@@ -273,9 +292,11 @@ fn scene_node(camera: Rc<Camera>) -> HostNode {
         let theme = theme(args.dark());
         let scene = scene(theme, &camera, layers, fit, reveal, None, on_event);
         let buttons = mem::take(&mut args.children);
-        Ok(with_controls::<Nesso>(
-            theme, &camera, SHOW_ALL, buttons, scene,
-        ))
+        let scene = with_controls::<Nesso>(theme, &camera, SHOW_ALL, buttons, scene);
+        Ok(match args.press_later("onPaste").map(Rc::new) {
+            Some(paste) => handles(&handlers, Handled::Paste, &paste, scene),
+            None => scene,
+        })
     })
 }
 
@@ -290,6 +311,10 @@ fn layer(args: &NodeArgs, layer: &Data) -> Option<Layer> {
     let points = points.as_chunks().0.iter().map(point);
     let points = points.collect::<Option<Vec<_>>>()?;
     let kind = layer.get("type").as_str()?;
+    let opacity = match layer.get("opacity") {
+        Data::Nil => 1.0,
+        opacity => opacity.as_f64().filter(|it| (0.0..=1.0).contains(it))? as f32,
+    };
     let color = match layer.get("color") {
         Data::Nil if kind == "rects" => None,
         Data::Map(color) if kind == "texts" => {
@@ -297,6 +322,7 @@ fn layer(args: &NodeArgs, layer: &Data) -> Option<Layer> {
         }
         name => Some(args.palette(name.as_str()?)?),
     };
+    let color = color.map(|color| color.alpha(opacity));
     let targets = Targets {
         ids: match layer.get("ids") {
             Data::Nil => Vec::new(),
@@ -314,7 +340,7 @@ fn layer(args: &NodeArgs, layer: &Data) -> Option<Layer> {
                 Data::Nil => None,
                 border => Some((
                     border.get("width").as_f64().unwrap_or(1.0) as f32,
-                    args.palette(border.get("color").as_str()?)?,
+                    args.palette(border.get("color").as_str()?)?.alpha(opacity),
                 )),
             },
         },

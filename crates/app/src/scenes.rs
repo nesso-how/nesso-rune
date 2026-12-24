@@ -61,6 +61,7 @@ pub const SCENES: &[(&str, Scene)] = &[
         n.details.pane.set_width(200.0);
     }),
     ("map-boxes", boxes),
+    ("map-cut", cut),
     ("map-concepts", |n| several(n, true, false)),
     ("map-concepts-narrow", |n| {
         several(n, true, false);
@@ -72,7 +73,6 @@ pub const SCENES: &[(&str, Scene)] = &[
         n.details.pane.set_width(200.0);
     }),
     ("map-both", |n| several(n, true, true)),
-    ("map-pasted", pasted),
     ("map-colors", |n| colors(n, &[])),
     // One of each kind, and the color of the border itself.
     ("map-colors-selected", |n| {
@@ -281,19 +281,6 @@ fn map(nesso: &mut Nesso) {
     details::go(nesso, Some(project), Some(bent));
 }
 
-/// The concepts of that map pasted in a project that has one already.
-fn pasted(nesso: &mut Nesso) {
-    map(nesso);
-    let concepts = nesso.details.concepts.iter();
-    let concepts = concepts.map(|it| it.id.to_string()).collect();
-    let exam = create(nesso, "project", json!({ "name": "Exam" }));
-    let at = json!({ "project": exam, "x": 0, "y": 0 });
-    let stress = create_with(nesso, "maps.create-concept", "concept", at);
-    nesso.run("concept.update", json!({ "id": stress, "name": "Stress" }));
-    details::go(nesso, Some(exam), None);
-    clipboard::add(nesso, concepts);
-}
-
 /// A map with a box around three concepts. It has two arrows, one of which branches to another
 /// concept. Two more are too far apart to have one.
 fn boxes(nesso: &mut Nesso) {
@@ -323,6 +310,25 @@ fn boxes(nesso: &mut Nesso) {
         connect(nesso, habit, &memory, "improves");
     }
     details::go(nesso, Some(project), None);
+}
+
+/// Half of its concepts cut, some of all with a color.
+fn cut(nesso: &mut Nesso) {
+    boxes(nesso);
+    let document = nesso.document().expect("the scene is open");
+    let memberships = document.list("membership", &Fields::new());
+    let memberships = memberships.expect("the core declares memberships");
+    for (membership, color) in memberships.iter().zip(["peach", "sky", "#1d2b53", "sage"]) {
+        let style = json!({ "membership": *membership.id, "color": color });
+        nesso.run("maps.style", style);
+    }
+    let half = nesso.details.concepts.iter().take(4);
+    let half: Vec<_> = half.map(|it| it.id.to_string()).collect();
+    details::select(nesso, half);
+    nesso.handle.update(|nesso, tx| {
+        clipboard::cut(nesso, tx);
+        select(nesso, "Memory");
+    });
 }
 
 /// The primary color of the light and of the dark theme.
