@@ -20,7 +20,7 @@ fn drawing(jsx: &str) -> Window {
         "views": { "view": { "label": "Test" } },
     } });
     let code = format!(
-        "import nesso, {{ Button, Column, Group, Item, Note, Progress, Row, Text }} from \"nesso\";\n\
+        "import nesso, {{ Button, Column, Footer, Group, Item, Note, Progress, Row, Text }} from \"nesso\";\n\
         let open = false; const press = (): void => nesso.select([]);\n\
         export const views = {{ view: () => (\n{jsx}\n) }};"
     );
@@ -28,7 +28,7 @@ fn drawing(jsx: &str) -> Window {
 }
 
 /// Everything written, one a line.
-fn says(window: &Window) -> String {
+pub fn says(window: &Window) -> String {
     fn read(node: &rune::rune_json::Value, all: &mut String) {
         let name = node["name"].as_str().unwrap_or_default();
         *all += &format!("{name}\n");
@@ -115,6 +115,33 @@ fn a_group_opens_and_closes_and_its_rows_can_be_pressed() {
 }
 
 #[test]
+fn a_footer_stays_at_the_bottom() {
+    for rows in [1, 40] {
+        let mut window = drawing(&format!(
+            "<Column align=\"stretch\">{{[...Array({rows}).keys()].map((i) => <Text key={{i}}>Row {{i}}</Text>)}}\
+            <Footer><Button onPress={{press}}>Rate</Button></Footer></Column>"
+        ));
+        window.frame();
+        let tree = window.ui.accessibility_json();
+        let [_, top, _, height] = bounds(&tree, "Rate", BUTTONS).unwrap();
+        assert_eq!(top + height, 640.0, "{rows}");
+    }
+}
+
+#[test]
+fn a_column_with_a_largest_width_is_in_the_middle() {
+    let widest = |width: u32| {
+        let button = "<Button onPress={press}>Rate</Button>";
+        let column = format!("<Column maxWidth={{{width}}} align=\"stretch\">{button}</Column>");
+        let window = drawing(&column);
+        bounds(&window.ui.accessibility_json(), "Rate", BUTTONS).unwrap()
+    };
+    let [all, small] = [2000, 100].map(widest);
+    assert_eq!(small[2], 100.0);
+    assert_eq!(small[0] + 50.0, all[0] + all[2] / 2.0);
+}
+
+#[test]
 fn the_plugin_of_the_guide_works() {
     let guide = include_str!("../../../../../docs/plugins.md");
     let block = |language: &str| {
@@ -166,7 +193,7 @@ fn a_wrong_value_says_what_is_accepted() {
         ("<Row>A <Text>B</Text></Row>", "Row: put \"A \" in a Text"),
         (
             "<Column background=\"text\" />",
-            "Column has no background; it has gap, padding, align",
+            "Column has no background; it can have gap, padding, align",
         ),
         (
             "<Text size=\"large\">A</Text>",
@@ -221,7 +248,7 @@ fn a_wrong_value_says_what_is_accepted() {
         ),
         (
             "<Note size=\"small\">A</Note>",
-            "Note has no size; it has only text",
+            "Note has no size; it can have key",
         ),
         ("<Progress value={0.5} />", "its label is the text"),
         (

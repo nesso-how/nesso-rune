@@ -77,8 +77,12 @@ pub fn none(camera: Rc<Camera>, handlers: Handlers) -> Plugins {
     Plugins::new(options, on_event, language::current(), now)
 }
 
-/// The plugin that comes with the program. Nothing else tells it from the others.
-pub fn bundled() -> Sources {
+/// The plugins that come with the program. Nothing else tells them from the others.
+pub fn bundled() -> [Sources; 2] {
+    [maps(), review()]
+}
+
+pub fn maps() -> Sources {
     Sources::new()
         .with(
             "package.json",
@@ -87,6 +91,16 @@ pub fn bundled() -> Sources {
         .with("init.js", include_str!("../../../plugins/maps/init.js"))
         .with("boxes.js", include_str!("../../../plugins/maps/boxes.js"))
         .with("curves.js", include_str!("../../../plugins/maps/curves.js"))
+}
+
+pub fn review() -> Sources {
+    Sources::new()
+        .with(
+            "package.json",
+            include_str!("../../../plugins/review/package.json"),
+        )
+        .with("init.tsx", include_str!("../../../plugins/review/init.tsx"))
+        .with("fsrs.ts", include_str!("../../../plugins/review/fsrs.ts"))
 }
 
 /// The names plugins use, so that they follow the theme without knowing it.

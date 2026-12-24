@@ -696,7 +696,7 @@ fn a_stored_color_that_is_not_valid_is_drawn_as_none() {
         // Only Maps can write its records, and its command refuses such a color.
         let code = r#"commands.move = () =>
             nesso.apply(nesso.list("maps.node").map(({ id }) => ({ update: id, fields: { color: "gold" } })));"#;
-        let files = plugins::bundled().with("init.js", format!("{maps}{code}"));
+        let files = plugins::maps().with("init.js", format!("{maps}{code}"));
         enable(nesso, files);
     });
     let membership = &window.records("membership", None)[0];
@@ -770,7 +770,7 @@ fn a_failed_event_gives_up_the_drag_in_progress() {
         let drag = "onDrag({ phase, ...event }) {";
         assert!(maps.contains(drag));
         let fails = format!("{drag} if (event.dx > 50) throw new Error(\"no\");");
-        let files = plugins::bundled().with("init.js", maps.replace(drag, &fails));
+        let files = plugins::maps().with("init.js", maps.replace(drag, &fails));
         enable(nesso, files);
         // Otherwise the map stays as the plugin before this one drew it.
         let concept = nesso.details.concepts[0].id.to_string();

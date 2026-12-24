@@ -24,6 +24,7 @@ mod panels;
 mod recovery;
 mod remembered;
 mod rename;
+mod review;
 mod search;
 mod sections;
 mod selection;

@@ -136,7 +136,8 @@ They come from `nesso`, and take their look from the theme:
 
 | Component | What it can be given |
 |---|---|
-| `Column`, `Row` | `gap` and `padding` in points, none if missing; `align`: `start`, `center`, `end`, or `stretch`, across its direction. A column starts from `start`, a row from `center`. In a row, `wrap` moves what doesn't fit to a new line |
+| `Column`, `Row` | `gap` and `padding` in points, none if missing; `align`: `start`, `center`, `end`, or `stretch`, across its direction. A column starts from `start`, a row from `center`. In a row, `wrap` moves what doesn't fit to a new line. A column with `maxWidth`, in points, grows no wider and stays in the middle |
+| `Footer` | nothing: it holds other components, and stays at the bottom while the rest of the view scrolls. It goes last in the outermost `Column`, with `align="stretch"` |
 | `Text` | `size`: `body`, `small`, or `title`; `color`, one of those below, or `text` if missing |
 | `Button` | `onPress`, required; `variant`: `secondary`, `primary` for the main action, or `ghost` for a minor one; `disabled`; `detail`, a second line; `shortcut`, a key that also presses it |
 | `Item` | a row of a list: `onPress`, required; `color`, for a small square before its name; `detail`, at its end; `selected` |
@@ -145,9 +146,9 @@ They come from `nesso`, and take their look from the theme:
 | `Progress` | a bar: `label`, the text above it, and `value`, from 0 to 1, both required |
 
 - A `Text` goes on in the next line when it doesn't fit. In a row without `wrap`, texts narrow down to their longest word to leave room for the rest.
-- `Text`, `Button`, `Item`, and `Note` hold only text, and in a `Column`, a `Row`, or a `Group` a text goes in a `Text`. Two components on the same line with a space between them have a text there too.
+- `Text`, `Button`, `Item`, and `Note` hold only text, and in a `Column`, a `Row`, a `Group`, or a `Footer` a text goes in a `Text`. Two components on the same line with a space between them have a text there too.
 - **A `shortcut`** is `Space`, `Escape`, a digit in quotes, or a letter other than F, which is the app's. It works while the button is on screen and enabled, and no field, dialog, menu, or list, such as the Explorer after a click there, has the keys. After a click on a button or an `Item`, Space presses that one again as long as it is on screen. Holding a key presses once. Escape first closes or deselects what the app has open. Of two buttons with the same key, the last one drawn has it.
-- Any of them takes a `key`. In a list that changes, give each item its own.
+- Any of them takes a `key`. In a list that changes, give each item its own. A `key` on a function of yours does nothing: pass it on to the component it returns.
 - Anything else, or a value of the wrong kind, stops the view with an error that says what is accepted.
 
 **Colors** have names, so that they follow the theme: `background`, `surface`, `text`, `muted`, `border`, `line`, and `primary`. `line` is for lines, on which `border` would be too faint. For what a person colors there are also eight presets, `neutral`, `sand`, `peach`, `rose`, `sage`, `mint`, `sky`, and `lavender`, and any `"#rrggbb"`, the same in both themes.
