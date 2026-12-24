@@ -216,10 +216,15 @@ fn concept(nesso: &mut Nesso) {
 }
 
 fn select(nesso: &mut Nesso, name: &str) {
+    let concept = find(nesso, name);
+    details::select(nesso, Some(concept));
+}
+
+/// The id of a concept of the open project.
+fn find(nesso: &Nesso, name: &str) -> String {
     let mut concepts = nesso.details.concepts.iter();
     let concept = concepts.find(|concept| concept.text("name") == Some(name));
-    let concept = concept.map(|concept| concept.id.to_string());
-    details::select(nesso, concept);
+    concept.expect("the scene has it").id.to_string()
 }
 
 /// Connects that concept to others, one of them outside the project. Returns the first relation,
@@ -247,12 +252,7 @@ fn relation(nesso: &mut Nesso) {
 fn map(nesso: &mut Nesso) {
     empty(nesso);
     let project = create(nesso, "project", json!({ "name": "Memory" }));
-    let mut concept = |name: &str, x: i32, y: i32| {
-        let at = json!({ "project": project, "x": x, "y": y });
-        let concept = create_with(nesso, "maps.create-concept", "concept", at);
-        nesso.run("concept.update", json!({ "id": concept, "name": name }));
-        concept
-    };
+    let mut concept = |name, x, y| place(nesso, &project, name, x, y);
     let memory = concept("Memory", 0, 0);
     let kinds = [
         ("Working memory", -90),
@@ -285,12 +285,7 @@ fn map(nesso: &mut Nesso) {
 fn boxes(nesso: &mut Nesso) {
     empty(nesso);
     let project = create(nesso, "project", json!({ "name": "Memory" }));
-    let mut concept = |name: &str, x: i32, y: i32| {
-        let at = json!({ "project": project, "x": x, "y": y });
-        let concept = create_with(nesso, "maps.create-concept", "concept", at);
-        nesso.run("concept.update", json!({ "id": concept, "name": name }));
-        concept
-    };
+    let mut concept = |name, x, y| place(nesso, &project, name, x, y);
     let memory = concept("Memory", 0, 130);
     let kinds = [("Working memory", 40), ("Episodic memory", 100)];
     let kinds = kinds.map(|(name, y)| concept(name, 250, y));
@@ -393,11 +388,6 @@ fn several(nesso: &mut Nesso, concepts: bool, relations: bool) {
         "project",
         json!({ "name": "Better sleep and memory" }),
     );
-    let find = |nesso: &Nesso, name| {
-        let mut concepts = nesso.details.concepts.iter();
-        let concept = concepts.find(|concept| concept.text("name") == Some(name));
-        concept.expect("the map has it").id.to_string()
-    };
     let memory = find(nesso, "Memory");
     let mut selected = Vec::new();
     if concepts {
@@ -457,6 +447,14 @@ fn create_with(nesso: &mut Nesso, command: &str, what: &str, mut fields: Json) -
     fields["id"] = format!("{kind:08x}-0000-4000-8000-{count:012}").into();
     let answer = nesso.run(command, fields);
     id(&answer.expect("the sample is valid"))
+}
+
+/// Creates a concept at this place on the map of a project.
+fn place(nesso: &mut Nesso, project: &str, name: &str, x: i32, y: i32) -> String {
+    let at = json!({ "project": project, "x": x, "y": y });
+    let concept = create_with(nesso, "maps.create-concept", "concept", at);
+    nesso.run("concept.update", json!({ "id": concept, "name": name }));
+    concept
 }
 
 /// Returns the relation.
