@@ -57,6 +57,11 @@ pub enum ErrorCode {
     InvalidPlugin,
     /// The document isn't there, but something of it is, such as its backups.
     Missing,
+    /// In characters. As `u32`, because errors are returned by value and must stay small.
+    NameTooLong {
+        limit: u32,
+        length: u32,
+    },
     NewerFormat,
     /// Only a person can undo or redo the changes of others.
     NotYourChange,
@@ -78,6 +83,7 @@ impl ErrorCode {
             Self::InvalidParameter => "invalid-parameter",
             Self::InvalidPlugin => "invalid-plugin",
             Self::Missing => "missing",
+            Self::NameTooLong { .. } => "name-too-long",
             Self::NewerFormat => "newer-format",
             Self::NotYourChange => "not-your-change",
             Self::OlderFormat => "older-format",

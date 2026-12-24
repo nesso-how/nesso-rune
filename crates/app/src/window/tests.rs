@@ -16,6 +16,7 @@ mod components;
 mod connections;
 mod graph;
 mod import;
+mod limits;
 mod map;
 mod measure;
 mod note;

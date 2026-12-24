@@ -10,13 +10,13 @@ use crate::{
     window::{Nesso, panel_button, shortcut},
 };
 use nesso_core::{Document, Id, Record, Visit};
-use nesso_host::{Caller, ordered, records};
+use nesso_host::{Caller, name_limit, ordered, records};
 use nesso_ui::components::context_menu::{MenuItem, context_menu, menu_button};
 use nesso_ui::components::list_row::ListRow;
 use nesso_ui::components::note_editor::{Note, TextArea, note_editor};
 use nesso_ui::components::panel_header::{back, title, window_header};
 use nesso_ui::components::split_view::{PaneState, pane};
-use nesso_ui::components::text_field::{TextInput, field, text_field};
+use nesso_ui::components::text_field::{TextInput, characters_left, field, text_field};
 use nesso_ui::{ScrollBar, Theme, icons, language, plural, t};
 use rune::{El, Key, PointerPress, ScrollSpec, TextEdit, Tx, col, el, icon, text};
 use serde_json::{Map, Value as Json, json};
@@ -132,6 +132,12 @@ impl Details {
             [subject] => Some(subject),
             _ => None,
         }
+    }
+
+    /// The most characters the name in the field can have.
+    pub fn name_limit(&self) -> usize {
+        self.subject()
+            .map_or(usize::MAX, |record| name_limit(&record.type_name))
     }
 
     /// The selected concept, if there is nothing else.
@@ -426,12 +432,13 @@ pub fn name_on_view(nesso: &Nesso) -> Option<(&Id, &str, TextInput)> {
         "" => t!("untitled"),
         name => name,
     };
-    let field = name_input(&details.name).label(t!("name"));
+    let field = name_input(details, &details.name).label(t!("name"));
     Some((&concept.id, name, field))
 }
 
-fn name_input(edit: &TextEdit) -> TextInput {
+fn name_input(details: &Details, edit: &TextEdit) -> TextInput {
     TextInput::new(edit)
+        .max_len(details.name_limit())
         .placeholder(t!("untitled"))
         .on_edit(|nesso: &mut Nesso| &mut nesso.details.name)
         .on_key(|nesso: &mut Nesso, key, _| {
@@ -528,7 +535,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<E
 fn texts(details: &Details, theme: &'static Theme) -> Vec<El> {
     // Two fields of one text would both have its cursor.
     let copy = details.on_view.then(|| TextEdit::new(&*details.name.text));
-    let name = name_input(copy.as_ref().unwrap_or(&details.name));
+    let name = name_input(details, copy.as_ref().unwrap_or(&details.name));
     let note = TextArea::new(&details.note.edit)
         .placeholder(match details.concept() {
             Some(_) => t!("details.concept-note"),
@@ -543,7 +550,13 @@ fn texts(details: &Details, theme: &'static Theme) -> Vec<El> {
         save(nesso);
     };
     vec![
-        text_field(theme, t!("name"), name).key(NAME),
+        text_field(theme, t!("name"), name)
+            .key(NAME)
+            .children(characters_left(
+                theme,
+                &details.name.text,
+                details.name_limit(),
+            )),
         note_editor(
             theme,
             t!("note"),

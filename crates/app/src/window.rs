@@ -524,7 +524,10 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
             let side = explorer::view(nesso, dark, system.leading, &mut overlays);
             let panel = details::view(nesso, theme, system.trailing, &mut overlays);
             let (mut actions, content) = if nesso.explorer.open.is_some() {
-                (center::actions(nesso, theme), center::view(nesso, theme))
+                (
+                    center::actions(nesso, theme),
+                    center::view(nesso, theme, &mut overlays),
+                )
             } else if nesso.explorer.empty {
                 (Vec::new(), Some(explorer::first_launch(theme)))
             } else {

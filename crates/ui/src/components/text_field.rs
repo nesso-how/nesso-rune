@@ -1,8 +1,8 @@
-use rune::{El, col, text};
+use rune::{Align, El, Side, col, text};
 
 pub use rune_kit::TextInput;
 
-use crate::Theme;
+use crate::{Theme, plural, t};
 
 /// A text input as wide as its panel, under its label.
 pub fn text_field(theme: &Theme, label: &str, input: TextInput) -> El {
@@ -16,4 +16,30 @@ pub fn field(theme: &Theme, label: &str, content: El) -> El {
         .color(theme.c.text_muted)
         .a11y_hidden();
     col().w_full().gap(6.0).child(title).child(content)
+}
+
+/// How many characters are left in a field with a limit, once they are few: goes under it.
+pub fn characters_left(theme: &Theme, written: &str, limit: usize) -> Option<El> {
+    let left = limit.saturating_sub(written.chars().count());
+    let (words, ink) = match left {
+        0 => (t!("limit.reached", limit = limit), theme.c.text_base),
+        1..=10 => (plural!("limit.left", left), theme.c.text_muted),
+        _ => return None,
+    };
+    let words = text(words).font(theme.ty.small).color(ink).wrap();
+    Some(words.role("status"))
+}
+
+/// The same in a box of its own, for a field with nothing under it to move: goes in the overlays.
+/// `field` is the key of the field.
+pub fn characters_left_over(theme: &Theme, field: &str, written: &str, limit: usize) -> Option<El> {
+    let words = characters_left(theme, written, limit)?;
+    let under = col().px(8.0).py(4.0).radius(theme.radius.sm);
+    let under = under.fill(theme.c.layer_01).child(words);
+    let under = under.border(1.0, theme.c.border_base);
+    Some(
+        under
+            .anchored(field, Side::Bottom, Align::Center, 4.0)
+            .anchored_unscaled(),
+    )
 }

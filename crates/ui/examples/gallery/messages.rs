@@ -63,6 +63,7 @@ pub fn search_dialog(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>)
             group("Projects", &icons::WORKFLOW, PROJECTS),
             group("Concepts", &icons::CIRCLE, CONCEPTS),
         ],
+        limit: usize::MAX,
         focus_return: "open-search",
     };
     search(

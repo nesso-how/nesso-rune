@@ -6,7 +6,7 @@ use crate::{
     window::Nesso,
 };
 use nesso_core::{Document, Id, Record};
-use nesso_host::records;
+use nesso_host::{name_limit, records};
 use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::choice::{Choice, ComboboxState, choice};
 use nesso_ui::components::icon_button::icon_button;
@@ -188,6 +188,7 @@ pub fn relations(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -
         names: &connections.kinds,
         create: |name| t!("create-name", name = name),
         clear: t!("relation.clear-type"),
+        limit: name_limit("relation"),
     };
     let kind = choice(
         theme,
