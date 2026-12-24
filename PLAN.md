@@ -163,7 +163,9 @@ Two plugins with only commands, as in the current Nesso, in the "…" menu of th
 - **Export** saves the open project, with its map, or the whole graph, as JSON or as a PNG image. It needs two new capabilities: saving a file the person chooses, and making an image of a view.
 - **Import** reads an exported JSON file and adds what it holds, always as a copy with new ids. It isn't the import from the current Nesso, which is part of the app and is deleted after the move.
 
-To decide when they are designed: the JSON-LD format, which is a contract (see "Compatibility"), and whether Rune can make a sharp image of a view from the open app.
+**The JSON file** holds the same records as the document, those of plugins too, written in the same way and with the declarations of their types. A `@context` makes it JSON-LD, so other programs can read it. Nothing is lost, and there is no second format to convert and keep up to date.
+
+**The image:** Rune can draw a part of the window at any scale (`Tx::capture_subtree_with`). To try when it is built: a map larger than the window.
 
 **Themes**
 
@@ -313,7 +315,7 @@ Five contracts can't change freely from when this app replaces the current Nesso
 | Operations | app, plugins, CLI, MCP, sync | with the format |
 | Commands | palette, CLI, MCP | with the API |
 | Plugin API and manifest | plugins | `major.minor`, as today |
-| JSON-LD format | import, export, backup | its own, with migrations |
+| Exported file | import, export | with the format of the document |
 
 Declare the plugin API 1.0 only when Maps, Reading, and Review all work on it.
 
