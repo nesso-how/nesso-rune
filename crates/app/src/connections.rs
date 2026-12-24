@@ -1,7 +1,7 @@
 //! The connections of the selected concept, and the details of a relation.
 
 use crate::{
-    details::{ends, list, run_each, select},
+    details::{ends, list, run_each, select, write_in},
     explorer::name,
     window::Nesso,
 };
@@ -117,7 +117,7 @@ pub fn connect(nesso: &mut Nesso, to: Result<&str, &str>, tx: &mut Tx) {
     });
     if let Some(relation) = relation {
         select(nesso, relation["id"].as_str().map(str::to_owned));
-        tx.focus_when_shown(TYPE, false);
+        write_in(nesso, TYPE, tx);
     }
 }
 

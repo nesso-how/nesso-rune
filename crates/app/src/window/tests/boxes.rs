@@ -376,7 +376,7 @@ fn g_hides_the_boxes_unless_something_else_takes_the_keys() {
     }
     // On the graph there is no button; then the map comes back as it was.
     let project = window.ui.state.explorer.open.clone();
-    window.click_on("list-item", "Graph");
+    window.open_graph();
     window.press(g());
     window.update(|nesso| details::go(nesso, project, None));
     window.click("Show everything");

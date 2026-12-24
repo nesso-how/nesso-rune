@@ -139,7 +139,7 @@ fn measure() {
             window.release((x + 20.0, y));
             window.shortcut('a');
         }
-        window.click_on("list-item", "Graph");
+        window.open_graph();
         for _ in 0..20 {
             times[6].push(window.time(|_| {}));
         }

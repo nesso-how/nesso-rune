@@ -18,6 +18,7 @@ mod import;
 mod map;
 mod measure;
 mod note;
+mod panels;
 mod recovery;
 mod remembered;
 mod search;

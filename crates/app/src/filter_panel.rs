@@ -2,6 +2,7 @@
 //! choose which concepts stand out and which are hidden.
 
 use crate::{
+    details,
     filter::{Mark, Part, Place},
     import::count,
     window::Nesso,
@@ -125,7 +126,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32) -> El {
             theme,
             (0.0, end),
             title(theme, "Graph"),
-            None,
+            [details::panel_toggle(nesso, theme)],
         ))
         .child(content)
 }

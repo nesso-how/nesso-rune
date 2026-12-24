@@ -8,7 +8,7 @@ use crate::{
     import::count,
     messages::Question,
     plugins, search,
-    window::{Nesso, shortcut},
+    window::{Nesso, panel_button, shortcut},
 };
 use nesso_core::{Document, Id, Record, Visit};
 use nesso_host::{Caller, ordered, records};
@@ -19,7 +19,7 @@ use nesso_ui::components::panel_header::{back, title, window_header};
 use nesso_ui::components::split_view::{PaneState, pane};
 use nesso_ui::components::text_field::{TextInput, field, text_field};
 use nesso_ui::{ScrollBar, Theme, icons};
-use rune::{El, Key, PointerPress, ScrollSpec, TextEdit, Tx, col, icon, text};
+use rune::{El, Key, PointerPress, ScrollSpec, TextEdit, Tx, col, el, icon, text};
 use serde_json::{Map, Value as Json, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -368,10 +368,35 @@ pub fn on_key(nesso: &mut Nesso, key: &Key) -> bool {
     true
 }
 
+/// Hides and shows the panel.
+pub fn panel_toggle(nesso: &Nesso, theme: &'static Theme) -> El {
+    let is_open = nesso.details.pane.is_open();
+    panel_button(
+        theme,
+        &icons::PANEL_RIGHT,
+        "the details",
+        is_open,
+        |nesso| &mut nesso.details.pane,
+    )
+}
+
+/// Puts the cursor in one of its fields, showing it if it is hidden.
+pub fn write_in(nesso: &mut Nesso, field: &str, tx: &mut Tx) {
+    nesso.details.pane.set_open(true);
+    tx.focus_when_shown(field, false);
+}
+
+/// Nothing if there is nothing to be about, and empty while it is hidden.
 pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<El>) -> Option<El> {
     let details = &nesso.details;
+    if details.subjects.is_empty() && details.concepts.is_empty() {
+        return None;
+    }
+    if !details.pane.is_open() {
+        return Some(el());
+    }
     if details.subjects.is_empty() {
-        return (!details.concepts.is_empty()).then(|| filter_panel::view(nesso, theme, end));
+        return Some(filter_panel::view(nesso, theme, end));
     }
     let has_relations = details.selected_relations().next().is_some();
     let several = details.subject().is_none();
@@ -388,6 +413,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<E
     } else {
         (title(theme, "Project"), None)
     };
+    let actions = more.into_iter().chain([panel_toggle(nesso, theme)]);
     let mut sections = Vec::new();
     if several && has_relations {
         let count = text(details.count()).font(theme.ty.ui);
@@ -417,7 +443,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<E
     let panel = col()
         .w_full()
         .h_full()
-        .child(window_header(theme, (0.0, end), heading, more))
+        .child(window_header(theme, (0.0, end), heading, actions))
         .child(content);
     Some(panel)
 }

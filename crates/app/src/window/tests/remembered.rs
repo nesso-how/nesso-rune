@@ -9,9 +9,10 @@ fn open(folder: &Folder) -> Window {
     window
 }
 
-fn widths(window: &Window) -> (f32, f32) {
+/// The width of the Explorer and of the details, and whether each is shown.
+fn panels(window: &Window) -> [(f32, bool); 2] {
     let nesso = &window.ui.state;
-    (nesso.sidebar.width(), nesso.details.pane.width())
+    [nesso.sidebar, nesso.details.pane].map(|pane| (pane.width(), pane.is_open()))
 }
 
 #[test]
@@ -37,6 +38,7 @@ fn the_window_reopens_as_it_was() {
     handle.update(move |nesso, tx| {
         nesso.sidebar.set_width(300.0);
         nesso.details.pane.set_width(400.0);
+        nesso.details.pane.set_open(false);
         on_placement(nesso, normal, tx);
         on_placement(nesso, full, tx);
     });
@@ -54,7 +56,7 @@ fn the_window_reopens_as_it_was() {
 
     assert_eq!(place(&read(&folder.0)), Some(normal));
     let mut window = open(&folder);
-    assert_eq!(widths(&window), (300.0, 400.0));
+    assert_eq!(panels(&window), [(300.0, true), (400.0, false)]);
     assert_eq!(window.ui.state.explorer.open, project);
     assert_eq!(window.ui.state.place, Some(normal));
     assert_eq!(window.ui.state.graph.filter.to_json(), filter);
@@ -78,22 +80,23 @@ fn the_window_reopens_as_it_was() {
 fn what_cannot_be_read_keeps_its_default() {
     let folder = Folder::new("unreadable-window");
     fs::create_dir_all(&folder.0).unwrap();
-    let defaults = widths(&Window::new());
+    let defaults = panels(&Window::new());
     let cases = [
         ("", defaults),
         (r#"{ "explorer": 300, "det"#, defaults),
         ("[]", defaults),
         (
-            r#"{ "project": 1, "explorer": 300, "details": "wide", "filter": 1, "closed-groups": [1],
+            r#"{ "project": 1, "explorer": 300, "details": "wide",
+              "explorer-open": false, "details-open": 0, "filter": 1, "closed-groups": [1],
               "window": { "position": [1e99, 0],
               "size": [-1, 5], "scale": 1 } }"#,
-            (300.0, defaults.1),
+            [(300.0, false), defaults[1]],
         ),
     ];
     for (text, expected) in cases {
         fs::write(folder.0.join("window.json"), text).unwrap();
         let mut window = open(&folder);
-        assert_eq!(widths(&window), expected, "{text}");
+        assert_eq!(panels(&window), expected, "{text}");
         assert!(window.ui.state.place.is_none(), "{text}");
         window.quit();
     }

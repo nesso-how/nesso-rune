@@ -15,7 +15,7 @@ fn new_concept(nesso: &mut Nesso, tx: &mut Tx) {
         return;
     };
     details::go(nesso, project, answer["id"].as_str().map(str::to_owned));
-    tx.focus_when_shown(details::NAME, false);
+    details::write_in(nesso, details::NAME, tx);
 }
 
 /// What the header has at its end.

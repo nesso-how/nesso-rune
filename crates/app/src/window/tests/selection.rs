@@ -110,7 +110,7 @@ fn everything_in_view_is_selected_at_once() {
     let mut window = Window::scene("map");
     window.shortcut('a');
     assert_eq!(window.counted(), "8 concepts and 9 relations");
-    window.click_on("list-item", "Graph");
+    window.open_graph();
     assert_eq!(window.counted(), "");
     window.shortcut('a');
     assert_eq!(window.counted(), "8 concepts and 9 relations");

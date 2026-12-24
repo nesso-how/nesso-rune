@@ -34,13 +34,14 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 
 **Order**, for what is left:
 
-1. What the maintainer missed while trying: the boxes and the border of a selected concept as in the current Nesso, hiding the panels, renaming on the map.
+1. What the maintainer missed while trying: the boxes and the border of a selected concept as in the current Nesso, renaming on the map.
 2. Trying by hand what is listed below, then an installed app and the trial.
 
 **To try by hand.** What needs gestures or a real window is merged after its tests and listed here. Remove each once tried.
 
 - Cmd+C and Cmd+V on the same map: where the copies land, and pasting several times in a row.
 - Moving the pointer along the projects beside the graph previews each one without a flicker, and moving it over the concepts lights up their projects in the panel.
+- Hiding the panels on macOS: with the Explorer hidden, its button and the title of the center start after the system's buttons, also on leaving full screen, and the header still moves the window.
 
 **Done when** the maintainer has tried it for some hours on real projects. If the old Nesso is still the one they go back to, we find out why before going on.
 
@@ -248,10 +249,6 @@ The navbar stays as in the current Nesso. Neither it nor the Explorer is extensi
 
 - **View:** fills the central content. Still to build is a tab for each in the navbar, once there are two. A view's controls live in the view.
 - **Section:** a block in the right panel. Still to build is reordering and hiding them, once there are at least two.
-
-**Hiding the panels.** A button hides or shows the Explorer, and another the right panel. The window remembers it.
-
-The row of the graph in the Explorer shows how many concepts there are, as today.
 
 **Settings** is a dialog. It takes the light and dark switch from the bottom of the Explorer, and adds going back to following the system.
 

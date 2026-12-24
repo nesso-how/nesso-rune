@@ -441,6 +441,6 @@ fn on_event(
     let Some(select) = asked.select else { return };
     details::select(nesso, select.ids);
     if let Some(tx) = tx.filter(|_| select.rename) {
-        tx.focus_when_shown(details::NAME, false);
+        details::write_in(nesso, details::NAME, tx);
     }
 }

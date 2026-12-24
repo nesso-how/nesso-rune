@@ -2,6 +2,13 @@ use super::*;
 use crate::filter::Filter;
 
 impl Window {
+    /// From its row, which counts also the concepts in no project.
+    pub fn open_graph(&mut self) {
+        let concepts = self.names("concept").len();
+        let concepts = crate::import::count(concepts, "concept");
+        self.click_on("list-item", &format!("Graph, {concepts}"));
+    }
+
     /// The graph of four concepts, once it is still: three with a relation to "Memory 0".
     fn graph() -> Self {
         let mut window = Self::scene("graph-few");
@@ -39,7 +46,7 @@ impl Window {
 #[test]
 fn a_click_selects_a_concept_and_a_double_click_opens_its_project() {
     let mut window = Window::scene("explorer");
-    window.click_on("list-item", "Graph");
+    window.open_graph();
     assert_eq!(window.ui.state.explorer.open, None);
 
     let mut window = Window::graph();
@@ -59,7 +66,7 @@ fn a_click_selects_a_concept_and_a_double_click_opens_its_project() {
     assert_eq!(window.selected(), Some("Memory 0"));
 
     // This one is in no project.
-    window.click_on("list-item", "Graph");
+    window.open_graph();
     let alone = window.bubble("Working method 3");
     for _ in 0..2 {
         window.click_at(alone);
@@ -147,7 +154,7 @@ fn it_stays_where_the_person_left_it() {
     let moved = window.place("Memory 0");
     assert!(moved.0 > hub.0 + 1000.0);
     window.click("Learning");
-    window.click_on("list-item", "Graph");
+    window.open_graph();
     assert_eq!(window.place("Memory 0"), moved);
 
     // One found from the search comes into view.
