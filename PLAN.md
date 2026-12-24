@@ -307,10 +307,9 @@ Still to build:
 
 **Scenes.** A plugin comes with a small sample document and some scenes, each a situation to show, such as "no concepts" or "ten to review", as the app has for its own checks. Images, clicks, and tests run on them, without a window and without touching the person's data.
 
-**Proposal:**
+**One definition of the API.** Types, manifest schema, and documentation are generated from it, so they can't drift apart.
 
-- Types, manifest schema, and documentation are generated from a single API definition, so they can't drift apart.
-- Commands for writing a plugin:
+**Commands for writing a plugin,** to start with. One that turns out useless when an agent tries to write a plugin alone is removed.
 
 | Command | What it does |
 |---|---|
