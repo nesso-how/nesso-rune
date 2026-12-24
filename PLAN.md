@@ -46,7 +46,7 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 
 In this order for now, each defined when its turn comes:
 
-2. **Review,** the second plugin. It comes before agents, so that they find an API that two very different plugins already use, and before Reading, because it is smaller and needs nothing uncertain such as PDF. Its first step is translating the app (see "Languages"), while there are few texts and before a second plugin adds its own.
+2. **Review,** the second plugin. It comes before agents, so that they find an API that two very different plugins already use, and before Reading, because it is smaller and needs nothing uncertain such as PDF. It starts with translating the app (see "Languages"), while there are few texts and before a second plugin adds its own, and with the way views are written (see "Writing a view"), so that Review doesn't have to be rewritten.
 3. **Agents,** in this order:
    1. CLI and permissions.
    2. Settings: appearance, active plugins, backups, and the agents connected, with their permissions.
@@ -127,7 +127,6 @@ Agents and sync will write operations in the same shape as `apply`.
 
 - There is no `watch`.
 - View state, such as the current card of a review, stays in the plugin. For an animation the plugin uses a timer, which also causes a redraw.
-- Until 1.0, layout uses `@rune/ui` as it is (see "Compatibility"); controls such as buttons come from Nesso's components (see "Components").
 - The rows of a `ui.virtualList` can't read the document yet. The first plugin with a long list adds it, with the `around_read` of `rune-psychoscript`.
 - Files, images, notifications, and network are capabilities to declare, added when a plugin really uses them.
 - No API for device state, such as zoom, until a plugin needs to keep it. To revisit if it annoys, during the trial, that a map always opens showing everything.
@@ -170,6 +169,28 @@ How they work is in `ARCHITECTURE.md`; still to build:
 - **In the header,** a plugin has only the tab of its view, so it doesn't compete for room with the buttons there.
 - No lock for the map, which the current Nesso has.
 - **On the graph,** as today: filters by project and by group, and colored outlines around their concepts. The window remembers the filter and the closed groups. Two additions: "Show on graph" in the menu of a project opens the graph with that project included, and a button next to "Show everything", there only while a filter is active, says how many projects are included or hidden and clears it. **Proposal:** leave the relations without a color, unlike today, because the rings around the concepts already say which project they are in. To choose by looking at both.
+
+**Writing a view**
+
+Plugins are written in TypeScript with JSX, and import only from `nesso`. A sketch:
+
+```tsx
+import nesso, { Button, Column, Text } from "nesso";
+
+export const views = {
+  quiz: (view, { project }) => (
+    <Column gap={8}>
+      <Text size="title">{nesso.get(project, ["name"]).fields.name}</Text>
+      <Button onPress={() => nesso.run("quiz.start", { project })}>Start</Button>
+    </Column>
+  ),
+};
+```
+
+- **No build step, no React:** `rune-psychoscript` reads `.tsx` files as they are, and its errors give the line in them. It removes the types without checking them, and refuses the TypeScript that needs a compiler, such as `enum`. Checking types takes an editor or `tsc`, with the types that Nesso provides.
+- **The components are ours,** also for layout and text, and never those of `@rune/ui`: Rune is at 0.0.1, and a change there would break plugins with our API unchanged. Their look comes from the theme.
+- We offer those that Maps and Review use, and add one when a plugin needs it, because each has to be kept for a long time.
+- Plain JavaScript keeps working.
 
 **Languages**
 
@@ -286,9 +307,7 @@ Still to build:
 
 **Proposal:**
 
-- **No build step:** a plugin is a folder with `package.json` and its code, also in TypeScript and JSX, which `rune-psychoscript` already accepts. It also has the reload on save, which keeps the old code when the new one doesn't start.
 - Types, manifest schema, and documentation are generated from a single API definition, so they can't drift apart.
-- The components of Nesso for layout and text (see "Compatibility") come here, before agents write plugins on those of Rune.
 - Commands for writing a plugin:
 
 | Command | What it does |
@@ -339,7 +358,6 @@ Declare the plugin API 1.0 only when Maps, Reading, and Review all work on it.
 - **A breaking change makes a 2.0,** and for a while Nesso accepts version 1 too. Its `entry.js`, which nearly every call goes through, translates the old calls into the new ones.
 - **A small sample plugin for each published version,** never changed afterwards, runs in the tests.
 - **A wrong value is always an error.** If it were ignored, plugins could come to rely on it, and it couldn't get a meaning later.
-- **Nesso offers the components for layout and text itself.** Today plugins take them straight from `@rune/ui`, so a change in Rune, which is at 0.0.1, would break them with our API unchanged. This too comes before 1.0.
 
 ## 4. Repo
 
