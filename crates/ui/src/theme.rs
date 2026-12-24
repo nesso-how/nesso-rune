@@ -3,7 +3,7 @@
 
 use std::sync::LazyLock;
 
-use rune::{Color, Shadow, TextStyle, color::hex, theme::for_blend};
+use rune::{Color, Shadow, TextStyle, color::hex, color::oklch, theme::for_blend};
 use rune_kit::{
     ButtonMetrics, CheckboxColors, DialogMetrics, FieldMetrics, IconButtonMetrics, Kit,
     MenuMetrics, PaletteFocus, PaletteSeed, PopupRowMetrics, TooltipAppearance, TooltipStyle,
@@ -50,6 +50,14 @@ pub fn chosen_color(name: &str, dark: bool) -> Option<Color> {
         _ => return None,
     };
     Some(Color::srgba(if dark { dark_ } else { light }))
+}
+
+/// How many colors [`outline_color`] has.
+pub const OUTLINES: usize = 8;
+
+/// A color to tell some things from others, the same in both themes. Two in a row are close.
+pub fn outline_color(number: usize) -> Color {
+    oklch(0.68, 0.08, 25.0 + 360.0 / OUTLINES as f32 * number as f32)
 }
 
 /// The text of the light or of the dark theme, whichever is easier to read on this color. Between

@@ -1,12 +1,12 @@
-//! Rectangles, curves, and texts on a plane without edges, which the person moves and zooms. The
-//! wheel and two fingers zoom around the pointer; dragging the empty space moves the plane, or draws
-//! a rectangle with Shift.
+//! Rectangles, curves, arcs, and texts on a plane without edges, which the person moves and zooms.
+//! The wheel and two fingers zoom around the pointer; dragging the empty space moves the plane, or
+//! draws a rectangle with Shift.
 
 use super::icon_button::icon_button;
 use crate::{Theme, icons};
 use rune::{
-    Align, Color, Drag, El, LineCap, Live, LiveText, Path, Phase, Pixels, Shape, TextStyle, Tx,
-    canvas, el, row, text,
+    Align, Color, Drag, El, LineCap, Live, LiveText, Path, Phase, Pixels, Shape, StrokeStyle,
+    TextStyle, Tx, canvas, el, row, text,
 };
 use rune_kit::headless::{
     node_graph::distance_to_path,
@@ -34,6 +34,15 @@ pub enum Layer {
         curves: Vec<[f32; 8]>,
         targets: Targets,
         width: f32,
+        color: Color,
+    },
+    /// `[x, y]` of the center, the radius, and the angles of the start and of the end, clockwise
+    /// from the right.
+    Arcs {
+        arcs: Vec<[f32; 5]>,
+        width: f32,
+        /// The lengths of a dash and of the space after it.
+        dash: Option<[f32; 2]>,
         color: Color,
     },
     /// `[x, y]` of each corner.
@@ -107,7 +116,7 @@ pub struct Camera {
     offset: Live<[f32; 2]>,
     /// The scale as a percentage.
     zoom: LiveText,
-    /// Around every rectangle with an id.
+    /// What it shows to show everything.
     all: Cell<[f32; 4]>,
     /// Of the element.
     size: Cell<[f32; 2]>,
@@ -193,13 +202,19 @@ impl Default for Camera {
 }
 
 impl Camera {
-    /// For what moves on its own. It also stays where it is when the scene goes away and comes
-    /// back.
+    /// For what moves on its own: the caller says what to keep in view with [`Self::follow`]. It
+    /// also stays where it is when the scene goes away and comes back.
     pub fn following() -> Self {
         Self {
             follows: true,
             ..Self::default()
         }
+    }
+
+    /// What to keep in view until the person moves the plane, and to go back to with
+    /// [`Self::show_all`].
+    pub fn follow(&self, rects: impl Iterator<Item = [f32; 4]>) {
+        self.all.set(rects.reduce(around).unwrap_or_default());
     }
 
     /// Shows every rectangle again, from the next time the scene is drawn.
@@ -413,6 +428,33 @@ pub fn scene<S: 'static>(
                 );
                 lines.extend(curves.into_iter().zip(targets.each(at)));
             }
+            Layer::Arcs {
+                arcs,
+                width,
+                dash,
+                color,
+            } => {
+                let corners = arcs.iter().flat_map(|[x, y, radius, ..]| {
+                    let away = radius + width / 2.0;
+                    [x - away, y - away, x + away, y + away]
+                });
+                let style = StrokeStyle::new().with_cap(LineCap::Butt);
+                let dashed = dash.map(|dash| style.with_dash_array(dash));
+                let drawn = |shape: Shape, [left, top]: [f32; 2]| {
+                    arcs.iter()
+                        .fold(shape, |shape, [x, y, radius, start, end]| {
+                            let arc = Path::arc([x - left, y - top], *radius, *start, *end);
+                            match &dashed {
+                                Some(style) => shape.stroke_path_styled(&arc, width, style, color),
+                                // Much faster than with a style, even a plain one. Round, or its
+                                // straight pieces would show.
+                                None => shape.stroke_path(&arc, width, LineCap::Round, color),
+                            }
+                        })
+                };
+                let shape = together(&corners.collect::<Vec<_>>(), drawn);
+                plane.extend(shape.map(|shape| ([color; 2], shape)));
+            }
             Layer::Triangles { triangles, color } => {
                 let drawn = |shape: Shape, [left, top]: [f32; 2]| {
                     let corners = triangles.as_flattened().as_chunks().0.iter();
@@ -460,8 +502,9 @@ pub fn scene<S: 'static>(
         }
     }
 
-    let all = boxes.iter().map(|(rect, _)| *rect).reduce(around);
-    camera.all.set(all.unwrap_or_default());
+    if !camera.follows {
+        camera.follow(boxes.iter().map(|(rect, _)| *rect));
+    }
     let fits = if camera.follows {
         !camera.moved.get()
     } else {
@@ -559,19 +602,19 @@ pub fn scene<S: 'static>(
         )
 }
 
-/// A scene with the zoom and some buttons over it: first one, called `show_all`, that shows every
-/// rectangle again. The caller also gives its shortcut, F, to [`Camera::show_all`].
+/// A scene with the zoom and some buttons over it: first one, called `show_all`, for the caller to
+/// call [`Camera::show_all`], as it also does with its shortcut, F.
 pub fn with_controls<S: 'static>(
     theme: &Theme,
-    camera: &Rc<Camera>,
+    camera: &Camera,
     show_all: &str,
+    on_show_all: fn(&mut S),
     buttons: Vec<El>,
     scene: El,
 ) -> El {
-    let shown = camera.clone();
     let button = icon_button(&icons::MAXIMIZE, show_all).shortcut("F");
-    let button = button.on_press(move |_: &mut S, tx: &mut Tx| {
-        shown.show_all();
+    let button = button.on_press(move |state: &mut S, tx: &mut Tx| {
+        on_show_all(state);
         tx.live_only();
     });
     let buttons = [button.build(theme)].into_iter().chain(buttons);
@@ -592,6 +635,7 @@ pub fn with_controls<S: 'static>(
         .child(
             row()
                 .gap(4.0)
+                .center_y()
                 .pin(Some(12.0), None, None, Some(12.0))
                 .children(buttons),
         )

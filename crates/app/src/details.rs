@@ -4,6 +4,7 @@ use crate::{
     clipboard,
     connections::{self, Connections},
     explorer::{self, name},
+    filter_panel,
     import::count,
     messages::Question,
     plugins, search,
@@ -267,7 +268,12 @@ pub fn select_with_relations(nesso: &mut Nesso, ids: Vec<String>) {
 }
 
 pub fn select_all(nesso: &mut Nesso) {
+    let hidden = match nesso.explorer.open {
+        Some(_) => BTreeSet::new(),
+        None => nesso.graph.hidden(&nesso.details.selected),
+    };
     let concepts = nesso.details.concepts.iter();
+    let concepts = concepts.filter(|concept| !hidden.contains(&*concept.id));
     let concepts = concepts.map(|concept| concept.id.to_string());
     select_with_relations(nesso, concepts.collect());
 }
@@ -365,7 +371,7 @@ pub fn on_key(nesso: &mut Nesso, key: &Key) -> bool {
 pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<El>) -> Option<El> {
     let details = &nesso.details;
     if details.subjects.is_empty() {
-        return (!details.concepts.is_empty()).then(|| hint(theme, end));
+        return (!details.concepts.is_empty()).then(|| filter_panel::view(nesso, theme, end));
     }
     let has_relations = details.selected_relations().next().is_some();
     let several = details.subject().is_none();
@@ -414,23 +420,6 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<E
         .child(window_header(theme, (0.0, end), heading, more))
         .child(content);
     Some(panel)
-}
-
-/// What the graph is for, until a concept is selected.
-fn hint(theme: &'static Theme, end: f32) -> El {
-    let hint = "Click a concept to see its note and what it is connected to. Double-click it to \
-                open its project.";
-    let hint = text(hint).font(theme.ty.ui).color(theme.c.text_muted);
-    col()
-        .w_full()
-        .h_full()
-        .child(window_header(
-            theme,
-            (0.0, end),
-            title(theme, "Graph"),
-            None,
-        ))
-        .child(col().w_full().padding(20.0).child(hint.wrap()))
 }
 
 /// The fields of a concept or a project.

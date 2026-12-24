@@ -7,4 +7,6 @@ mod options;
 mod theme;
 
 pub use rune_kit::{Kit as Theme, ScrollBar, root};
-pub use theme::{FAMILIES, FONTS, PRESETS, chosen_color, text_on, theme, tooltips};
+pub use theme::{
+    FAMILIES, FONTS, OUTLINES, PRESETS, chosen_color, outline_color, text_on, theme, tooltips,
+};

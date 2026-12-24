@@ -1,7 +1,9 @@
 //! The groups and projects on the left, and what a person can do to them.
 
 use crate::{
-    details, import,
+    details,
+    filter::Filter,
+    import,
     messages::Question,
     search,
     window::{Nesso, shortcut},
@@ -486,6 +488,13 @@ fn menu(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
         menu = menu
             .item(item(row, icon, label, move |nesso, _, _| {
                 nesso.run("project.update", json!({ "id": id, "pinned": pin }));
+            }))
+            .item(item(row, &icons::WAYPOINTS, "Show on graph", {
+                let id = project.id.clone();
+                move |nesso, _, _| {
+                    details::go(nesso, None, None);
+                    nesso.graph.show_only(Filter::only(id.clone()));
+                }
             }))
             .item(
                 MenuItem::new("Move to group")

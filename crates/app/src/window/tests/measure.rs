@@ -2,6 +2,7 @@
 //! change from one computer to another. `ARCHITECTURE.md` says how to run it.
 
 use super::*;
+use crate::filter::{Mark, Part};
 use nesso_core::Value;
 use nesso_host::import;
 use rune::ClipboardContent;
@@ -19,7 +20,7 @@ fn measure() {
     fs::create_dir_all(&folder.0).unwrap();
     let file = folder.0.join("backup.json");
     fs::write(&file, backup().to_string()).unwrap();
-    let mut times = [const { Vec::new() }; 20];
+    let mut times = [const { Vec::new() }; 22];
 
     for i in 0..10 {
         let document = folder.0.join(i.to_string());
@@ -142,7 +143,32 @@ fn measure() {
         for _ in 0..20 {
             times[6].push(window.time(|_| {}));
         }
+        window.update(|nesso| {
+            let projects = nesso.graph.places.projects.iter().take(3);
+            let ids: Vec<_> = projects.map(|place| place.id.clone()).collect();
+            for id in ids {
+                let part = Part::Project(Some(id));
+                nesso.graph.filter.toggle(part, Mark::Included);
+            }
+        });
+        for _ in 0..20 {
+            times[20].push(window.time(|_| {}));
+        }
         assert!(window.ui.state.graph.layout.is_moving());
+        window.update(|nesso| {
+            while nesso.graph.layout.is_moving() {
+                nesso.graph.layout.step();
+            }
+        });
+        // Not the one whose concepts were cut.
+        let others = window.ui.state.graph.places.projects.iter().skip(3);
+        let others = others.filter(|place| place.concepts.len() == 200).take(2);
+        let rows = others.map(|place| format!("{}, 200 concepts", place.name));
+        let rows: Vec<_> = rows.map(|row| window.find(&row, BUTTONS)).collect();
+        for i in 0..20 {
+            let (x, y) = rows[i % 2];
+            times[21].push(window.time(|ui| ui.pointer_move(x, y)));
+        }
         window.quit();
     }
 
@@ -167,6 +193,8 @@ fn measure() {
         "Drag all of them there",
         "Paste 200 concepts that are cut",
         "Paste copies of them",
+        "Move it with 3 projects included",
+        "Preview another project there",
     ];
     println!("{:32}{:>10}{:>10}", "milliseconds", "median", "slowest");
     for (name, mut times) in names.into_iter().zip(times) {
