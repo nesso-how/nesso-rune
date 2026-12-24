@@ -1,5 +1,7 @@
 //! The window in states worth a look, on made-up documents in temporary folders.
 
+mod readme;
+
 use crate::filter::{Mark, Part};
 use crate::import::{self, Phase as ImportPhase};
 use crate::messages::{About, Question, explain};
@@ -119,6 +121,7 @@ pub const SCENES: &[(&str, Scene)] = &[
         n.details.pane.set_width(200.0);
     }),
     ("review", review),
+    ("readme", readme::readme),
     ("review-narrow", |n| {
         review(n);
         n.sidebar.set_width(200.0);
