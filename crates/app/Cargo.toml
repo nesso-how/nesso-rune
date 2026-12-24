@@ -11,6 +11,16 @@ workspace = true
 name = "nesso"
 path = "src/main.rs"
 
+# "Next" keeps it apart from the current Nesso, which has its own app and id.
+[package.metadata.rune.bundle]
+bin = "nesso"
+name = "Nesso Next"
+id = "dev.nesso.next"
+icon = "icon.icns"
+category = "public.app-category.education"
+formats = ["app"]
+sign-identity = "-"
+
 [dependencies]
 nesso-core = { path = "../core" }
 nesso-host = { path = "../host" }

@@ -335,6 +335,8 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 
 `crates/app` is the program, `nesso`. Today it is only the window, with the Explorer, the map of the open project, and the details of its concepts; the CLI and MCP come later. `NESSO_DATA=/some/folder cargo run -p nesso-app` opens it on another document.
 
+`rune bundle -p nesso-app` makes the app to install, `target/bundle/Nesso Next.app`. The name, the id, and the green icon, set in `crates/app/Cargo.toml`, keep it apart from the current Nesso, so both can be installed. It is signed only for the computer that makes it, not by Apple. It ignores `--scene` and opens the real document, so agents don't open it.
+
 - **The document** has four phases, `Opening`, `Open`, `NotOpen`, and `Closing`, with one transition function, `step`. Opening, also after replacing the document, and closing run off the UI thread. They need no `Attempt`: each happens once at a time, so no answer can be taken for another.
 - **Changes** all go through one function, which runs a command of the host or of a plugin, or several of the host as one undo step, as the person and then redraws the window from the document. If the command is refused, a notice says why until it is dismissed.
 - **When saving fails**, a notice stays until everything is saved, with the reason and "Retry". A failed backup has its own.
