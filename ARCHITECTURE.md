@@ -367,7 +367,7 @@ ui.scene({
     { type: "texts", points: [x, y, …], texts, width, color, size, bold, italic, strikethrough },
   ],
   fit,    // a text: when it changes, every rectangle with an id is brought into view
-  reveal, // [x, y, width, height], brought into view when it changes
+  reveal, // [x, y, width, height], brought into view when it changes, zooming out if it doesn't fit
   onClick({ id, x, y, double }) {},
   onDrag({ phase, id, x, y, dx, dy }) {}, // phase is "move", "end", or "cancel"
   onPaste({ concepts, from, cut }) {}, // see "Copy, cut, and paste"
@@ -459,7 +459,7 @@ Both types are declared in full from the start, because changing a declaration t
 - **A map opens showing everything.** Where it was left isn't remembered.
 - **A concept without a position** goes near one it is related to that has a position, however it joined the project. If the selected relation is one of its own, it goes near that one: it joined by being connected. Otherwise it gets the first free spot of a grid under the others. It keeps its place while the program is open. It isn't saved, because a view can't write: on a map where nothing was ever dragged, a new concept can take another's spot after a restart.
 - **A drag** of a selected concept moves all the selected ones; one of another concept moves only that. It stays in the plugin until the release, which runs `maps.move` for each, one undo step. It also saves the positions still missing on that map, in the same step, so those no longer move after a restart. Esc gives it up.
-- **Pasted concepts** look as on the map they come from, with their places, colors, text styles, and the bends of the relations between them. That map is read at the paste, not at the copy, so later changes count and nothing has to be kept. They keep their coordinates if none would be on another concept, otherwise they move together under the others. Each runs `maps.paste-concept`, which also takes a cut one out of its project, and `maps.bend` does the bends. Concepts already in the project stay as they are, and those that had no saved position get one, or the new ones would move them after a restart. A concept no longer on the first map gets its place as any other. The map moves to have the pasted ones in view, but doesn't zoom out.
+- **Pasted concepts** look as on the map they come from, with their places, colors, text styles, and the bends of the relations between them. That map is read at the paste, not at the copy, so later changes count and nothing has to be kept. They keep their coordinates if none would be on another concept, otherwise they move together under the others. Each runs `maps.paste-concept`, which also takes a cut one out of its project, and `maps.bend` does the bends. Concepts already in the project stay as they are, and those that had no saved position get one, or the new ones would move them after a restart. A concept no longer on the first map gets its place as any other. The map moves to have the pasted ones in view.
 - **Cut concepts** are drawn faded, by a see-through rectangle of the background's color over each. With `opacity` on their own layers, lines would show through them, and a light name on a dark color would be hard to read.
 - **A double click** on an empty spot creates a concept there with `maps.create-concept`, one undo step, and puts the cursor in its name.
 - **Hints.** An empty map says how to add the first concept, and one with concepts but no relations, under them, how to connect two.

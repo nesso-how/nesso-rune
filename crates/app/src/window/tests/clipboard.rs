@@ -280,6 +280,15 @@ fn cut_concepts_move_as_they_are_on_the_map_in_one_step() {
     assert_eq!((window.counted(), before.1), ("8 concepts".into(), 1));
     assert_eq!(window.on_map(&to), before);
     assert_eq!(window.on_map(&from).0.len(), 0);
+    // An empty map is closer than they need.
+    let tree = window.ui.accessibility_json();
+    for name in window.names("concept") {
+        let [x, _, width, _] = bounds(&tree, &name, &["label"]).expect("it is on the map");
+        assert!(
+            x > 260.0 && x + width < 600.0,
+            "{name} is at {x}, {width} wide"
+        );
+    }
 
     // Now they are only copied.
     window.open_new_project();
@@ -307,10 +316,12 @@ fn a_group_without_space_goes_under_the_others_and_these_stay() {
     window.run("project.add-concept", sleep);
     let light = json!({ "name": "Light", "project": to });
     window.run("concept.create", light);
-    // Neither has a saved place.
+    // Neither has a saved place. In widths of a concept, because the paste can zoom out.
     let apart = |window: &Window| {
-        let [(x, y), (left, top)] = ["Sleep", "Light"].map(|name| window.place(name));
-        [(x - left).round(), (y - top).round()]
+        let tree = window.ui.accessibility_json();
+        let [[x, y, width, _], [left, top, ..]] =
+            ["Sleep", "Light"].map(|name| bounds(&tree, name, &["label"]).unwrap());
+        [x - left, y - top].map(|by| (by / width * 100.0).round())
     };
     let before = apart(&window);
     window.paste(&text);

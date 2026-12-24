@@ -256,9 +256,13 @@ impl Camera {
         self.fitting.take();
     }
 
-    /// Moves only as much as needed.
-    pub fn reveal(&self, [x, y, w, h]: [f32; 4]) {
+    /// Moves only as much as needed, and zooms out only if it doesn't fit.
+    pub fn reveal(&self, rect @ [x, y, w, h]: [f32; 4]) {
         let (scale, size, mut offset) = (self.scale.get(), self.size.get(), self.offset.get());
+        if (0..2).any(|i| [w, h][i] * scale > size[i] - 2.0 * MARGIN) {
+            self.fitting.set(Some(rect));
+            return self.fit();
+        }
         for (i, (start, length)) in [(x, w), (y, h)].into_iter().enumerate() {
             let least = MARGIN - start * scale;
             let most = size[i] - MARGIN - (start + length) * scale;
