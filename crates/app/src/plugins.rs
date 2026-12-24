@@ -15,10 +15,17 @@ use nesso_ui::{PRESETS, Theme, chosen_color, icons, text_on, theme};
 use rune::{Color, El, TextStyle, Tx};
 use rune_psychoscript::{Data, HostNode, NodeArgs, Press, ScriptOptions};
 use serde_json::json;
-use std::{any::Any, cell::RefCell, collections::BTreeMap, mem, rc::Rc};
+use std::{
+    any::Any,
+    cell::RefCell,
+    collections::BTreeMap,
+    mem,
+    rc::{Rc, Weak},
+};
 
-/// What the buttons that are on screen do, by the letter that also presses them.
-pub type Shortcuts = Rc<RefCell<BTreeMap<char, Rc<Press>>>>;
+/// What the buttons that are on screen do, by the letter that also presses them. Weak, because one
+/// can be drawn again without its letter, or never shown.
+pub type Shortcuts = Rc<RefCell<BTreeMap<char, Weak<Press>>>>;
 
 /// None enabled yet. All their scenes share one camera, because only one is shown at a time.
 pub fn none(camera: Rc<Camera>, shortcuts: Shortcuts) -> Plugins {
@@ -154,6 +161,7 @@ fn button_node(shortcuts: Shortcuts) -> HostNode {
             return Ok(button);
         };
         // When it is drawn again, and when it comes back as it was, without a call to this function.
+        let press = Rc::downgrade(&press);
         shortcuts.borrow_mut().insert(letter, press.clone());
         let (added, last) = (shortcuts.clone(), press.clone());
         let button = button.on_mount_any(move |tx| {
@@ -164,10 +172,7 @@ fn button_node(shortcuts: Shortcuts) -> HostNode {
         Ok(button.on_unmount_any(move |tx| {
             let mut shortcuts = shortcuts.borrow_mut();
             // Another button can have taken its letter.
-            if shortcuts
-                .get(&letter)
-                .is_some_and(|it| Rc::ptr_eq(it, &press))
-            {
+            if shortcuts.get(&letter).is_some_and(|it| it.ptr_eq(&press)) {
                 shortcuts.remove(&letter);
             }
             tx.live_only();

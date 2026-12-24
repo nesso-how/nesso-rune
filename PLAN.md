@@ -230,7 +230,7 @@ Selecting concepts and relations, also several, is in `ARCHITECTURE.md`; still t
 Still to build:
 
 - **The other components we use**, re-exported from Rune Kit, plus the few it lacks. They arrive when a screen needs them. We adapt them first through the theme, and with our own code only where that isn't enough.
-- **The same components for plugins**, besides `ui.color` and `ui.button`, which has only an icon: `@rune/ui` has only boxes and text, so each plugin would otherwise draw its own button. Each arrives when a plugin needs it, but before others start writing plugins there are at least a button with text, a text field, a checkbox, and a menu: a plugin can draw other controls by itself, but not a text field, which has to keep its cursor and text.
+- **The same components for plugins**, besides `ui.color` and `ui.button`, which has only an icon: `@rune/ui` has only boxes and text, so each plugin would otherwise draw its own button. Each arrives when a plugin needs it, but before others start writing plugins there are at least a button with text, a text field, a checkbox, and a menu: a plugin can draw other controls by itself, but not a text field, which has to keep its cursor and text. By then a wrong kind of value is always an error: today a function given as a value, or an `onChange` that isn't one, counts as missing.
 - **A web gallery**, perhaps, as a catalog for plugin authors.
 
 | Rule | Checked by |

@@ -416,7 +416,7 @@ pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         let press = letter.parse().ok();
-        let press = press.and_then(|letter: char| nesso.shortcuts.borrow().get(&letter).cloned());
+        let press = press.and_then(|letter: char| nesso.shortcuts.borrow().get(&letter)?.upgrade());
         if let Some(press) = press.filter(|_| key.mods == Mods::NONE) {
             press.run(nesso, tx, Vec::new());
             return true;

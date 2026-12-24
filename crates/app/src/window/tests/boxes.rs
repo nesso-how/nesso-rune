@@ -421,6 +421,27 @@ fn a_shortcut_that_is_not_a_letter_or_is_taken_leaves_the_app_working() {
 }
 
 #[test]
+fn a_shortcut_ends_with_the_button_that_has_it() {
+    let mut window = with_view(
+        r#"const button = (shortcut, onPress) =>
+            ui.button({ icon: "group", label: "Test", pressed: false, shortcut, onPress });
+        button("y", () => nesso.run("test.fail"));
+        const pressed = module.exports.pressed;
+        return ui.scene({ layers: [] }, [button(pressed ? undefined : "x", () => {
+            if (pressed) nesso.run("test.fail");
+            module.exports.pressed = true;
+        })]);"#,
+    );
+    // The first isn't on screen, and the other loses its letter when it is pressed.
+    for key in ["y", "x", "x"] {
+        window.press(Key::Text(key.into()));
+        assert_eq!(window.ui.state.refused, None, "{key}");
+    }
+    window.click("Test");
+    assert!(window.ui.state.refused.is_some());
+}
+
+#[test]
 fn a_click_takes_a_line_before_what_is_under_it_but_not_over_it() {
     let line = r#"{ type: "curves", points: [0, 300, 300, 300, 600, 300, 900, 300], color: "line", ids: ["line"] }"#;
     let rect = r#"{ type: "rects", points: [0, 0, 900, 900], ids: ["rect"] }"#;
