@@ -18,8 +18,8 @@ const STYLES = {
   strikethrough: nesso.text({ en: "Strikethrough", it: "Barrato" }),
 };
 const PLACE = ["x", "y", "color", ...Object.keys(STYLES)];
-// What isn't a record but reacts to the pointer: the dots of the only record selected, which bend a
-// relation, move its ends, or connect a concept.
+// What isn't a record but reacts to the pointer: the dots of what is selected, which bend a relation,
+// move its ends, or connect a concept or those of a box.
 const BEND = "bend";
 const SOURCE = "source";
 const TARGET = "target";
@@ -165,19 +165,18 @@ function* around(o, n) {
 const overlap = (a, b) =>
   a.x < b.x + b.w && b.x < a.x + a.w && Math.abs(a.y - b.y) < HEIGHT;
 
-// A selected one keeps its color inside the border, away from it, so the border shows on any color.
+// A selected one has a halo, which shows whatever its color is.
 function draw({ id, name, x, y, w, color, style }, selected, faded) {
   const whole = { type: "rects", points: [x, y, w, HEIGHT], radius: 8 };
+  const halo = { points: [x - 2, y - 2, w + 4, HEIGHT + 4], radius: 10, opacity: 0.16 };
   return [
+    ...(selected ? [{ type: "rects", ...halo, color: "primary" }] : []),
     {
       ...whole,
-      color: (!selected && color) || "background",
-      border: selected ? { width: 2, color: "primary" } : { width: 1, color: "border" },
+      color: color || "background",
+      border: { width: 1, color: selected ? "primary" : "border" },
       ids: [id],
     },
-    ...(selected && color
-      ? [{ type: "rects", points: [x + 4, y + 4, w - 8, HEIGHT - 8], radius: 4, color }]
-      : []),
     {
       ...FONT,
       ...style,
@@ -192,14 +191,15 @@ function draw({ id, name, x, y, w, color, style }, selected, faded) {
   ];
 }
 
-// Behind everything else.
+// Behind everything else, and see-through, also its border.
 function drawBox({ x, y, w, h, members }, selected) {
   return {
     type: "rects",
     points: [x, y, w, h],
     radius: 12,
     color: "surface",
-    border: { width: 1, color: selected ? "primary" : "border" },
+    border: { width: 1, color: selected ? "primary" : "line", dashed: true },
+    opacity: 0.5,
     ids: [members],
   };
 }
@@ -286,35 +286,57 @@ function connectHint(nodes, relations) {
   return [hint(text, x + w / 2, y + h + 24)];
 }
 
-// What the drag of a dot does to the relations it holds, a new one or those selected: the end it
-// moves, the concept it is over, the one they can all go to, and one that is already there.
-function pull({ nodes, relations }, selected, { id, x, y }) {
-  const isSelected = ({ id }) => selected.has(id);
-  let held = [];
-  if (id === CONNECT) held = nodes.filter(isSelected).map((a) => ({ id, a }));
-  if (id === SOURCE || id === TARGET) held = relations.filter(isSelected);
+const enclosed = (nodes, relations) =>
+  boxed ? enclose(nodes, relations) : { boxes: [], relations };
+
+const isOver = ({ x, y }, n, by = 0) =>
+  x > n.x - by && x < n.x + n.w + by && y > n.y - by && y < n.y + n.h + by;
+
+// What the drag of a dot at an end does to the selected relations: the end it moves, and the concept
+// they can all go to.
+function pull({ nodes, relations }, selected, { id, ...at }) {
+  if (id !== SOURCE && id !== TARGET) return;
+  const held = relations.filter(({ id }) => selected.has(id));
   // The selection can change in the meantime.
   if (!held.length || held.length !== selected.size) return;
   const [end, other] = id === SOURCE ? ["a", "b"] : ["b", "a"];
   const fixed = held.map((r) => r[other]);
-  const isOver = (n, by = 0) =>
-    x > n.x - by && x < n.x + n.w + by && y > n.y - by && y < n.y + HEIGHT + by;
-  const over =
-    fixed.find((n) => isOver(n)) ??
-    nodes.findLast((n) => isOver(n)) ??
-    // A drag that barely leaves the dot does nothing.
-    fixed.find((n) => isOver(n, REACH));
+  const over = nodes.findLast((n) => isOver(at, n));
   const same = (r) => held.some((h) => r[other] === h[other] && r.type === h.type);
-  const there = relations.find((r) => r[end] === over && same(r));
-  const to = fixed.includes(over) || (id !== CONNECT && there) ? undefined : over;
-  return { held, end, over, to, there };
+  const there = relations.some((r) => r[end] === over && same(r));
+  const stays = there || fixed.some((n) => isOver(at, n));
+  return { held, end, to: stays ? undefined : over };
 }
 
-// With a relation from a concept, if there is one.
-function create(project, x, y, source) {
+const conceptsOf = ({ id, members }) => members ?? [id];
+
+// What has the dot that connects: the only concept selected, or the box of exactly those selected.
+const origin = (nodes, boxes, selected) =>
+  [...nodes, ...boxes].find((n) => {
+    const ids = conceptsOf(n);
+    return ids.length === selected.size && ids.every((id) => selected.has(id));
+  });
+
+// What the drag of that dot connects: where it is from, what it is over, and the concept or the box
+// it can go to. Two boxes aren't connected, nor a concept with the box it is in.
+function link(nodes, boxes, selected, { id, ...at }) {
+  const from = id === CONNECT && origin(nodes, boxes, selected);
+  if (!from) return;
+  const over = isOver(at, from)
+    ? from
+    : (nodes.findLast((n) => isOver(at, n)) ??
+      // A drag that barely leaves the dot does nothing.
+      (isOver(at, from, REACH) ? from : boxes.find((box) => isOver(at, box))));
+  const stays = over === from || (over?.members && (from.members || over.members.includes(from.id)));
+  return { from, over, to: stays ? undefined : over };
+}
+
+// With a relation from each of these concepts.
+function create(project, x, y, sources = []) {
   const id = crypto.randomUUID();
   const at = { x: x - width(UNTITLED) / 2, y: y - HEIGHT / 2 };
-  nesso.run("maps.create-concept", { project, id, ...at, source });
+  nesso.run("maps.create-concept", { project, id, ...at });
+  for (const source of sources) nesso.run("maps.connect", { source, target: id });
   nesso.select([id], { rename: true });
 }
 
@@ -387,18 +409,25 @@ const views = {
       n.x += drag.dx;
       n.y += drag.dy;
     }
+    const pointer = { x: drag?.x, y: drag?.y, w: 1, h: 1 };
     const pulled = drag && pull({ nodes, relations }, ids, drag);
     if (pulled) {
       const { held, end, to } = pulled;
-      const at = to ?? { x: drag.x, y: drag.y, w: 1, h: 1 };
       // With a type of their own, they share no segment with the others.
-      for (const relation of held) Object.assign(relation, { [end]: at, bend: 0, type: drag.id });
-      if (drag.id === CONNECT) relations.push(...held);
+      const moves = { [end]: to ?? pointer, bend: 0, type: drag.id };
+      for (const relation of held) Object.assign(relation, moves);
     }
     // Over the others.
     const over = (n) => (moved.has(n) ? 2 : isSelected(n) ? 1 : 0);
     nodes.sort((a, b) => over(a) - over(b));
-    const near = boxed ? enclose(nodes, relations) : { boxes: [], relations };
+    const near = enclosed(nodes, relations);
+    const linked = drag && link(nodes, near.boxes, ids, drag);
+    if (linked) {
+      const { from: a, to: b = pointer } = linked;
+      near.relations.push({ id: CONNECT, a, b, type: CONNECT });
+    }
+    const to = (pulled ?? linked)?.to;
+    const source = origin(nodes, near.boxes, ids);
     const lines = route(near.relations);
     const has = (id) => isSelected({ id });
     const shines = ({ ids, merged }) => (merged ? ids.some(has) : ids.every(has));
@@ -408,7 +437,7 @@ const views = {
     const isHeld = (line) => line.ids.length === ids.size && line.ids.every((id) => ids.has(id));
     const dots = lines.filter(isHeld).flatMap(drawDots);
     const layers = [
-      ...near.boxes.map((box) => drawBox(box, box.members.every(has))),
+      ...near.boxes.map((box) => drawBox(box, box === to || box.members.every(has))),
       ...drawLines(others, false, 0),
       ...drawLines(selected, true, up),
       // Again over all the lines, so that a selected one doesn't take their clicks.
@@ -416,10 +445,10 @@ const views = {
       underLabels(selected, up),
       // While one is dragged it passes under the concepts, as its line.
       ...(pulled ? dots : []),
-      ...nodes.flatMap((n) => draw(n, isSelected(n) || n === pulled?.to, cut.includes(n.id))),
+      ...nodes.flatMap((n) => draw(n, isSelected(n) || n === to, cut.includes(n.id))),
       ...(pulled ? [] : dots),
-      ...nodes.filter((n) => n.id === only).flatMap((n) => drawDot(CONNECT, [n.x + n.w, n.y])),
-      ...connectHint(nodes, relations),
+      ...(source ? drawDot(CONNECT, [source.x + source.w, source.y]) : []),
+      ...connectHint(nodes, near.relations),
     ];
     // Not on another map, nor once undone: the same place again would then not move the map.
     const isThere = placed?.project === project && nodes.some(({ id }) => id === placed.id);
@@ -451,20 +480,25 @@ const views = {
           nesso.run("maps.move", { membership, x: x + dx, y: y + dy });
         }
         const pulled = pull({ nodes, relations }, ids, event);
-        if (!pulled) return;
-        const { held, over, to, there } = pulled;
-        if (id !== CONNECT) {
-          if (!to) return;
-          for (const { id: relation } of held) nesso.run("maps.move-end", { relation, [id]: to.id });
-        } else if (there) {
-          nesso.select([there.id]);
-        } else if (to) {
-          const created = crypto.randomUUID();
-          nesso.run("maps.connect", { id: created, source: held[0].a.id, target: to.id });
-          nesso.select([created]);
-        } else if (!over) {
-          create(project, x, y, held[0].a.id);
+        if (pulled?.to) {
+          const to = { [id]: pulled.to.id };
+          for (const { id: relation } of pulled.held) nesso.run("maps.move-end", { relation, ...to });
         }
+        const linked = link(nodes, enclosed(nodes, relations).boxes, ids, event);
+        if (!linked) return;
+        const { from, over, to } = linked;
+        if (!over) return create(project, x, y, conceptsOf(from));
+        if (!to) return;
+        // Those already there are only selected.
+        const connect = (source, target) => {
+          const there = relations.find((r) => r.a.id === source && r.b.id === target && !r.type);
+          if (there) return there.id;
+          const created = crypto.randomUUID();
+          nesso.run("maps.connect", { id: created, source, target });
+          return created;
+        };
+        const targets = conceptsOf(to);
+        nesso.select(conceptsOf(from).flatMap((a) => targets.map((b) => connect(a, b))));
       },
       onPaste: (pasted) => paste(project, pasted),
     };
@@ -583,11 +617,10 @@ const commands = {
     }
     if (from) nesso.run("project.remove-concept", { project: from, concept });
   },
-  "create-concept"({ project, id, x, y, source }) {
+  "create-concept"({ project, id, x, y }) {
     const created = nesso.run("concept.create", { name: "", project, id });
     const membership = ref(membershipOf(project, created.id));
     nesso.apply([{ create: "maps.node", fields: { membership, x, y } }]);
-    if (source) nesso.run("relation.create", { source, target: created.id });
     return created;
   },
   connect: (params) => nesso.run("relation.create", params),

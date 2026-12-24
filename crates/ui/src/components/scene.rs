@@ -5,8 +5,8 @@
 use super::icon_button::icon_button;
 use crate::{Theme, icons};
 use rune::{
-    Align, Color, Drag, El, LineCap, Live, LiveText, Path, Phase, Pixels, Shape, StrokeStyle,
-    TextStyle, Tx, canvas, el, row, text,
+    Align, Color, Drag, El, LineCap, Live, LiveText, Path, Phase, Pixels, Shape, TextStyle, Tx,
+    canvas, el, row, text,
 };
 use rune_kit::headless::{
     node_graph::distance_to_path,
@@ -28,6 +28,7 @@ pub enum Layer {
         color: Option<Color>,
         /// Its width and color, inside the rectangle.
         border: Option<(f32, Color)>,
+        dashed: bool,
     },
     /// `[x, y]` of the start, of its control point, of that of the end, and of the end.
     Curves {
@@ -41,8 +42,6 @@ pub enum Layer {
     Arcs {
         arcs: Vec<[f32; 5]>,
         width: f32,
-        /// The lengths of a dash and of the space after it.
-        dash: Option<[f32; 2]>,
         color: Color,
     },
     /// `[x, y]` of each corner.
@@ -402,11 +401,14 @@ pub fn scene<S: 'static>(
                 radius,
                 color,
                 border,
+                dashed,
             } => {
                 if let Some(color) = color {
                     let (width, edge) = border.unwrap_or((0.0, color));
                     plane.extend(rects.iter().map(|[x, y, w, h]| {
                         let rect = el().absolute(*x, *y).size(*w, *h).radius(radius);
+                        // A dash of zero is a solid border.
+                        let rect = rect.border_dash(if dashed { 3.0 } else { 0.0 }, 2.0);
                         ([color, edge], rect.fill(color).border(width, edge))
                     }));
                 }
@@ -428,28 +430,17 @@ pub fn scene<S: 'static>(
                 );
                 lines.extend(curves.into_iter().zip(targets.each(at)));
             }
-            Layer::Arcs {
-                arcs,
-                width,
-                dash,
-                color,
-            } => {
+            Layer::Arcs { arcs, width, color } => {
                 let corners = arcs.iter().flat_map(|[x, y, radius, ..]| {
                     let away = radius + width / 2.0;
                     [x - away, y - away, x + away, y + away]
                 });
-                let style = StrokeStyle::new().with_cap(LineCap::Butt);
-                let dashed = dash.map(|dash| style.with_dash_array(dash));
                 let drawn = |shape: Shape, [left, top]: [f32; 2]| {
                     arcs.iter()
                         .fold(shape, |shape, [x, y, radius, start, end]| {
                             let arc = Path::arc([x - left, y - top], *radius, *start, *end);
-                            match &dashed {
-                                Some(style) => shape.stroke_path_styled(&arc, width, style, color),
-                                // Much faster than with a style, even a plain one. Round, or its
-                                // straight pieces would show.
-                                None => shape.stroke_path(&arc, width, LineCap::Round, color),
-                            }
+                            // Round, or its straight pieces would show.
+                            shape.stroke_path(&arc, width, LineCap::Round, color)
                         })
                 };
                 let shape = together(&corners.collect::<Vec<_>>(), drawn);

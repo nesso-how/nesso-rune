@@ -364,7 +364,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
         let is_ours = |i: &usize| shown[*i] && bubbles[*i] + 4 * usize::from(focus[*i]) == at;
         let ours: Vec<_> = (0..names.len()).filter(is_ours).collect();
         let (alone, others): (Vec<usize>, Vec<_>) = ours.iter().partition(|i| in_none[**i]);
-        for (ours, border) in [(&others, Some((1.0, look.border))), (&alone, None)] {
+        for (ours, dashed) in [(others, false), (alone, true)] {
             layers.push(Layer::Rects {
                 rects: ours.iter().map(|i| layout.bounds(*i)).collect(),
                 targets: Targets {
@@ -374,16 +374,10 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
                 // More than any, so they are round.
                 radius: 1000.0,
                 color: Some(look.fill),
-                border,
+                border: Some((1.0, look.border)),
+                dashed,
             });
         }
-        let edge = |i: &usize| ring(layout, *i, -0.5, [0.0, 1.0]);
-        layers.push(Layer::Arcs {
-            arcs: alone.iter().map(edge).collect(),
-            width: 1.0,
-            dash: Some([3.0, 2.0]),
-            color: look.border,
-        });
         let under = |i: &usize| {
             let [x, y] = layout.at[*i];
             [x, y + layout.radii[*i] + 11.0]
@@ -478,7 +472,6 @@ fn rings(
     let layers = layers.map(|(color, arcs)| Layer::Arcs {
         arcs,
         width: RING,
-        dash: None,
         color,
     });
     layers.collect()

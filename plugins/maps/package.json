@@ -54,8 +54,7 @@
           "project": { "ref": "project" },
           "id": { "type": "text", "optional": true },
           "x": "number",
-          "y": "number",
-          "source": { "ref": "concept", "optional": true }
+          "y": "number"
         }
       },
       "paste-concept": {

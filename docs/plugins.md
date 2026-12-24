@@ -138,7 +138,7 @@ Besides those of `@rune/ui`, such as `row`, `col`, and `text`, there are the one
 ```js
 ui.scene({
   layers: [
-    { type: "rects", points: [x, y, width, height, …], color, radius, border: { width, color }, ids, drag },
+    { type: "rects", points: [x, y, width, height, …], color, radius, border: { width, color, dashed }, ids, drag },
     // The start, its control point, that of the end, and the end.
     { type: "curves", points: [x1, y1, cx1, cy1, cx2, cy2, x2, y2, …], width, color, ids, drag },
     { type: "triangles", points: [x1, y1, x2, y2, x3, y3, …], color },
@@ -160,8 +160,8 @@ Each layer is over those before it. `id` is `null` on the empty space, where dra
 - **`opacity`**, from 0 to 1, is for any layer. It fades each shape on its own, so where two overlap both show.
 - **Rectangles without a `color`** aren't drawn but still react, to make something small easier to grab.
 - **`color: { on: color }`**, only for texts, is light or dark, whichever is easier to read on that color, so a plugin doesn't compute contrast. With a preset it is the same as `text`.
-- **`border`** is optional, and drawn inside the rectangle. It is never thinner than a pixel, so it shows on all sides at any zoom, while a larger rectangle under another can lose some.
-- **Wrong values.** An unknown type or color, a point that isn't a finite number, an opacity that isn't a number from 0 to 1, an id that is neither a text nor a list of at least one text, or a missing color stop the view with an error that says what a layer can be. Points left over after the last whole shape are ignored, and so are valid ids without a shape. A size, a width, or a text style of the wrong kind counts as not given.
+- **`border`** is optional, and drawn inside the rectangle. It is never thinner than a pixel, so it shows on all sides at any zoom, while a larger rectangle under another can lose some. With `dashed: true` it is dashed; a plugin can't choose the lengths.
+- **Wrong values.** An unknown type or color, a point that isn't a finite number, an opacity that isn't a number from 0 to 1, an id that is neither a text nor a list of at least one text, or a missing color stop the view with an error that says what a layer can be. Points left over after the last whole shape are ignored, and so are valid ids without a shape. A size, a width, `dashed`, or a text style of the wrong kind counts as not given.
 - **Size.** Rune passes at most 65,536 values to a scene, counting every number, text, list, and object. All the points of a layer count as one, because the host's `entry.js` turns them into bytes, which a plugin doesn't see. A scene that is too large stops the view with an error that says so, instead of losing what is over.
 
 ### Copying and pasting
