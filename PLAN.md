@@ -1,6 +1,6 @@
 # Nesso on Rune: plan
 
-Where we want to go, and why. Current phase: **building milestone 1**. The image in the README, `.github/roadmap.svg`, shows it too: update both together.
+Where we want to go, and why. Current phase: **building milestone 3, agents**. The image in the README, `.github/roadmap.svg`, shows it too: update both together.
 
 How to read it: what is written here is decided, unless it is marked **Proposal**. The mark on a section covers all of it. What is built leaves this file, which gets shorter over time; past versions are in Git. The rules and reasons that the code doesn't show go in [ARCHITECTURE.md](ARCHITECTURE.md), and the plugin API in [docs/plugins.md](docs/plugins.md).
 
@@ -18,32 +18,7 @@ Out of the plan for now: mobile, web, real-time collaboration, automatic layout,
 
 ## 2. Milestones
 
-### 1. Basic app
-
-It answers one question: **does it make sense to continue?** So it holds only what makes it usable for real and tests the riskiest choices.
-
-| Includes | What it tells us |
-|---|---|
-| Explorer with groups and projects | whether the project works as the container |
-| Concepts, relations, and notes in the right panel | whether writing in Rune is pleasant |
-| Map as a plugin | whether the API is enough without private access |
-| Overview graph, built into the app | whether large graphs stay fast; it also shows concepts that are in no project |
-| Saving to disk, undo, and redo | whether flat records hold up |
-| Search by name, over concepts and projects | nothing, but real data is unusable without it |
-| Import from the current Nesso | nothing, but it lets us try with real data |
-
-**What is left** is trying by hand what is listed below, then an installed app and the trial.
-
-**To try by hand.** What needs gestures or a real window is merged after its tests and listed here. Remove each once tried.
-
-- On a system in Italian, the installed app opens in Italian, with the menu bar and the dialog to choose a file.
-- Writing a name on the map with an input method such as Japanese, by someone who uses one: where the system's window of suggestions opens. Accents went well. It doesn't hold up the milestone.
-
-**Done when** the maintainer has tried it for some hours on real projects. If the old Nesso is still the one they go back to, we find out why before going on.
-
-### Later
-
-In this order for now, each defined when its turn comes:
+The basic app and review are done. The next ones, in this order for now, each defined when its turn comes:
 
 3. **Agents,** in this order:
    1. The CLI while the window is open, and the request for a permission.
@@ -56,6 +31,15 @@ In this order for now, each defined when its turn comes:
 5. **Sync through a folder.** It comes before the release because the current Nesso has it, and whoever moves to this app would lose it.
 6. **Release:** installing external plugins, publishing, Windows and Linux, updates.
 7. **Backend:** sign-in and encrypted sync.
+
+### To try by hand
+
+The maintainer goes on using the app on real projects while the rest is built. If they go back to the current Nesso for something, we find out why.
+
+What needs gestures or a real window is merged after its tests and listed here. Remove each once tried.
+
+- On a system in Italian, the installed app opens in Italian, with the menu bar and the dialog to choose a file.
+- Writing a name on the map with an input method such as Japanese, by someone who uses one: where the system's window of suggestions opens. Accents went well.
 
 ### Technical trials
 
@@ -126,7 +110,7 @@ Agents and sync will write operations in the same shape as `apply`.
 - View state, such as the current card of a review, stays in the plugin. For an animation the plugin uses a timer, which also causes a redraw.
 - There is no list that draws only the rows on screen. The first plugin with a long list adds it, with the `virtualList` of `rune-psychoscript`, and its `around_read` so that the rows can read the document.
 - Files, images, notifications, and network are capabilities to declare, added when a plugin really uses them.
-- No API for device state, such as zoom, until a plugin needs to keep it. To revisit if it annoys, during the trial, that a map always opens showing everything.
+- No API for device state, such as zoom, until a plugin needs to keep it. To revisit if it annoys, in use, that a map always opens showing everything.
 
 **Dependencies**
 
@@ -366,7 +350,7 @@ Prefer configuration of existing tools over scripts of our own.
 | What | When |
 |---|---|
 | `nesso plugin check` on bundled plugins | with the CLI |
-| A release workflow for macOS, started by a `v*` tag: `rune bundle` signs the app and has Apple approve it. Updates wait for milestone 6 | after the trial, if we go on |
+| A release workflow for macOS, started by a `v*` tag: `rune bundle` signs the app and has Apple approve it. Updates wait for milestone 6 | to decide |
 | A skill for writing plugins, for our agents and external ones. Other topics become skills, loaded only when needed, instead of making `AGENTS.md` longer | milestone 3 |
 | `retro`, a skill that looks at past sessions for repeated corrections | when there are enough sessions to learn from |
 | `SECURITY.md` | before giving the app to anyone |
@@ -379,7 +363,7 @@ Prefer configuration of existing tools over scripts of our own.
 - **Search inside notes.**
 - **A row of formatting buttons above the note**, and **pasting from the web with its formatting**. At first the note editor has only Markdown and shortcuts, and pastes plain text.
 - **Images, tables, formulas, and code blocks in notes.** They show as they are written, as in the current Nesso.
-- **Heavy views:** a view is always drawn in full, as at every frame of a drag (times in [the README of Maps](plugins/maps/README.md)). If a real one is slow, use Rune's `view.Memo`, similar to React's `useMemo`, for its parts. It can't hold a `Scene`: a map would keep the layers that don't change in variables of the plugin. To check during the trial, on real maps and on a slower computer.
+- **Heavy views:** a view is always drawn in full, as at every frame of a drag (times in [the README of Maps](plugins/maps/README.md)). If a real one is slow, use Rune's `view.Memo`, similar to React's `useMemo`, for its parts. It can't hold a `Scene`: a map would keep the layers that don't change in variables of the plugin. To check in use, on real maps and on a slower computer.
 - **Replacing the current Nesso:** how its users move to this one, such as whether its own update installs this app, is decided at the end of milestone 6, when this app can take its place. The backend comes after. The import and its dialog are deleted a few months after that; whoever comes later can import with an earlier version and then update.
 - **Reading plugin:** highlighting creates an excerpt, which becomes a concept when you rewrite it in your own words. Agreed direction, to pick up when the plugin is designed. Sources and excerpts open inside the project and don't appear in the Explorer.
 - **Fixed content in the right panel**, such as a timer or a chat: only if a real plugin needs it.

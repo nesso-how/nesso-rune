@@ -2,9 +2,14 @@
 
 This repo is a redesign of [Nesso](https://github.com/nesso-how/nesso), the desktop app for learning with a personal knowledge graph, rewritten in Rust on [Rune](https://github.com/anomalyco/rune).
 
-It is an experiment: we are building the first milestone, and there is nothing to install yet. To use Nesso, get the [current app](https://github.com/nesso-how/nesso).
+The basic app works, and we are now opening it to agents. There is no release to download yet: to use Nesso, get the [current app](https://github.com/nesso-how/nesso).
 
-[![Roadmap: basic app (now), review (done), agents, reading, folder sync, release, server](.github/roadmap.svg)](PLAN.md#2-milestones)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/app-dark.png">
+  <img src=".github/app-light.png" alt="A project about memory: its map in the center, with one relation selected and its details on the right.">
+</picture>
+
+[![Roadmap: basic app (done), review (done), agents (now), reading, folder sync, release, server](.github/roadmap.svg)](PLAN.md#2-milestones)
 
 ## What changes
 
@@ -22,11 +27,13 @@ Nesso today is built around concepts and maps. The redesign covers the whole pat
 - Search by name, undo, and daily backups.
 - Importing a backup of the current Nesso, which stays as it is.
 
-Reading, agents, and sync are still to come. To try it from the code, with its document in a folder of your choice:
+Agents, reading, and sync are still to come. To try it from the code, with its document in a folder of your choice:
 
 ```sh
 NESSO_DATA=/some/folder cargo run -p nesso-app
 ```
+
+On a Mac, `rune bundle -p nesso-app` makes an app to install, `Nesso Next`, which can stay next to the current Nesso. It needs the `rune` command of Rune.
 
 The stored format can still change without a migration, so don't keep anything there that you can't lose.
 
@@ -44,7 +51,7 @@ A [first trial](https://github.com/nesso-how/nesso-rune/tree/c2d0ad4497/spike), 
 
 We haven't compared its speed with the current app.
 
-Rune is young and its API still changes. The first milestone is a basic app, and it will tell us whether to continue.
+Rune is young and its API still changes.
 
 ## In this repo
 
