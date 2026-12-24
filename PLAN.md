@@ -212,6 +212,8 @@ A theme is only data, without code, as in the current Nesso: it declares its lig
 
 As in the current Nesso: recall a concept from its name and the types of its relations, reveal its note and connections, and rate it from 1 to 4. The dates are calculated in the same way. At first it reviews only concepts, those of the open project; a concept in several projects has one date. Relations and excerpts, and a review across all projects, can come later.
 
+- **The overview** shows how many concepts there are to review and how many a round has, then the concepts: due, new, and later. "Later" starts closed, with its count, because it can be long. Below are those that aren't reviewed, so that one missing isn't a surprise. No statistics at first.
+- **The end of a round** is the overview again, with a summary above it: how many were reviewed, and which were forgotten at first.
 - **A round** has at most 20 concepts, first those that are due, from the oldest, then new ones, at most 10. Another round can start right after. Today a round holds everything, with the new ones first, so a first one can be of 80. The two numbers are fixed, with no setting.
 - **The question** shows the name and the types of the relations, with a "?" for each concept to recall. The answer puts the names in their place and adds the note. Under each rating is when the concept comes back.
 - **"Again" brings the concept back at the end of the round,** until it is recalled. Today it only comes back in a later one.
