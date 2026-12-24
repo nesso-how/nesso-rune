@@ -37,13 +37,7 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 1. Filters and outlines on the graph.
 2. Trying by hand what is listed below, then an installed app and the trial week.
 
-**To try by hand.** What needs gestures or a real window is merged after its tests and listed here. Remove each once tried.
-
-- After "Connect to…", the cursor goes in the type of the relation, with the list of types open.
-- The zoom at the bottom right follows two fingers on the map and on the graph, without a delay.
-- The window can't be made narrower than 780 points, or lower than 480.
-- Cmd+C, Cmd+X, and Cmd+V on concepts with no field focused, also from the Edit menu, and pasting their names in another program.
-- Whether it is clear that the faded concepts on the map are the cut ones, and that Esc gives up the cut.
+**To try by hand.** What needs gestures or a real window is merged after its tests and listed here. Remove each once tried. Nothing is left for now.
 
 **Done when** the maintainer has used it for a week on real projects. If the old Nesso is still the one they go back to, we find out why before going on.
 
