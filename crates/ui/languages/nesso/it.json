@@ -26,6 +26,7 @@
   "connect-to": "Collega a…",
   "not-in-this-project": "Non in questo progetto",
   "create-name": "Crea “{{name}}”",
+  "key.space": "Spazio",
   "count.concepts.one": "{{count}} concetto",
   "count.concepts.other": "{{count}} concetti",
   "count.maps.one": "{{count}} mappa",

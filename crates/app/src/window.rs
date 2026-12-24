@@ -369,7 +369,7 @@ pub fn load(
     }
 }
 
-fn now() -> i64 {
+pub fn now() -> i64 {
     let time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     time.map_or(0, |time| time.as_millis() as i64)
 }
@@ -425,14 +425,28 @@ pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, tx: &mut Tx) -> bool {
             show_all(nesso);
             return true;
         }
-        let press = letter.parse().ok();
-        let press = press.and_then(|letter| plugins::handler(nesso, Handled::Letter(letter)));
-        if let Some(press) = press.filter(|_| key.mods == Mods::NONE) {
-            press.run(nesso, tx, Vec::new());
+        let pressed = letter.parse().ok().filter(|_| key.mods == Mods::NONE);
+        if pressed.is_some_and(|key| press_button(nesso, key, tx)) {
             return true;
         }
     }
-    key.key == Key::Escape && clipboard::give_up(nesso, tx) || details::on_key(nesso, &key.key, tx)
+    if key.key != Key::Escape {
+        return details::on_key(nesso, &key.key, tx);
+    }
+    // What the app has to close comes first.
+    clipboard::give_up(nesso, tx)
+        || details::on_key(nesso, &key.key, tx)
+        || !menu && press_button(nesso, plugins::ESCAPE, tx)
+}
+
+/// The one of a plugin that this key presses, if it is on screen.
+fn press_button(nesso: &mut Nesso, key: char, tx: &mut Tx) -> bool {
+    let press = plugins::handler(nesso, Handled::Key(key));
+    // Holding the key would press again, even what took the place of the button.
+    if let Some(press) = press.as_ref().filter(|_| !tx.key_repeat()) {
+        press.run(nesso, tx, Vec::new());
+    }
+    press.is_some()
 }
 
 /// On the map or on the graph.
@@ -543,6 +557,9 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
             split.build(theme)
         }
     };
+    if let Some(at) = nesso.plugins.next_draw() {
+        cx.wake_at_unix(at);
+    }
     root(window.fill(theme.c.bg_base), overlays)
 }
 

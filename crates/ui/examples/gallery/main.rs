@@ -11,7 +11,7 @@ mod messages;
 mod plane;
 mod right_panel;
 
-use nesso_ui::components::button::{Button, ButtonVariant};
+use nesso_ui::components::button::{Button, ButtonVariant, detailed};
 use nesso_ui::components::choice::ComboboxState;
 use nesso_ui::components::color_picker::MIXED;
 use nesso_ui::components::context_menu::{MenuItem, context_menu};
@@ -19,7 +19,9 @@ use nesso_ui::components::icon_button::{icon_button, toggle_button};
 use nesso_ui::components::link::link;
 use nesso_ui::components::list_row::ListRow;
 use nesso_ui::components::note_editor::{Note, TextArea, note_editor};
+use nesso_ui::components::note_view::note_view;
 use nesso_ui::components::panel_header::{back, panel_header, title};
+use nesso_ui::components::progress::progress;
 use nesso_ui::components::text_field::{TextInput, text_field};
 use nesso_ui::components::tree::DropMark;
 use nesso_ui::{FAMILIES, FONTS, Theme, icons, root, theme, tooltips};
@@ -107,6 +109,8 @@ const SCENES: &[(&str, Open)] = &[
         g.show(note_editors);
         g.right.pane.set_width(200.0);
     }),
+    ("note-view", |g| g.show(note_views)),
+    ("progress", |g| g.show(progress_bars)),
     ("list-row", |g| g.show(list_rows)),
     ("choice", |g| g.show(choice)),
     ("choice-open", |g| {
@@ -181,7 +185,27 @@ fn buttons(_: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
         line("Focus", &|v| button(v).state(State::Focus)),
         line("Disabled", &|v| button(v).disabled(true)),
         line("Icon", &|v| button(v).icon(&icons::PLUS)),
+        states(
+            theme,
+            "Detailed",
+            [(Some("3"), Some("in 5 days")), (Some("Space"), None)].map(|(key, detail)| {
+                let button = Button::new("Good").variant(ButtonVariant::Outline);
+                detailed(theme, button, "Good", key, detail)
+            }),
+        ),
     ])
+}
+
+fn note_views(_: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
+    let note = "We forget most of it **within days**.\n\n- it costs *less* than [studying]\
+                (https://example.com)\n- it works ~~worse~~ better\n\n> A quote";
+    col().w(320.0).child(note_view::<Gallery>(theme, note))
+}
+
+fn progress_bars(_: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
+    let bar = |(label, value)| progress(theme, label, value);
+    let bars = [("5 left", 0.0), ("2 left", 0.6), ("None left", 1.0)].map(bar);
+    col().w(320.0).gap(24.0).children(bars)
 }
 
 fn links(_: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {

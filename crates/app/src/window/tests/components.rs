@@ -20,8 +20,8 @@ fn drawing(jsx: &str) -> Window {
         "views": { "view": { "label": "Test" } },
     } });
     let code = format!(
-        "import nesso, {{ Button, Column, Row, Text }} from \"nesso\";\n\
-        const press = (): void => nesso.select([]);\n\
+        "import nesso, {{ Button, Column, Group, Item, Note, Progress, Row, Text }} from \"nesso\";\n\
+        let open = false; const press = (): void => nesso.select([]);\n\
         export const views = {{ view: () => (\n{jsx}\n) }};"
     );
     plugin(&package.to_string(), &code)
@@ -45,10 +45,73 @@ fn says(window: &Window) -> String {
 fn a_press_draws_the_view_again() {
     let mut window = Window::scene("components");
     assert!(says(&window).contains("3 concepts, pressed 0 times"));
-    window.click("Rate");
-    window.click("Rate");
+    window.click("Start");
+    window.click("Start");
     assert!(says(&window).contains("3 concepts, pressed 2 times"));
     assert!(says(&window).contains("Only after a press"));
+}
+
+#[test]
+fn a_key_presses_its_button_when_nothing_else_has_it() {
+    let mut window = Window::scene("components");
+    let pressed = |window: &Window, times: usize| {
+        let shown = format!("3 concepts, pressed {times} times");
+        assert!(says(window).contains(&shown), "not {times}");
+    };
+    window.write(" 3");
+    pressed(&window, 2);
+    // Held.
+    window.ui.repeat_key(KeyEvent::from(Key::Text("3".into())));
+    window.frame();
+    pressed(&window, 2);
+    window.press_with(command(), Key::Text("3".into()));
+    pressed(&window, 2);
+
+    // Escape first closes what the app has open.
+    assert!(!window.ui.state.details.selected.is_empty());
+    window.press(Key::Escape);
+    pressed(&window, 2);
+    window.press(Key::Escape);
+    pressed(&window, 3);
+
+    // The search keeps its keys, and in the graph the button isn't there.
+    window.update(crate::search::open);
+    window.write("3");
+    window.press(Key::Escape);
+    pressed(&window, 3);
+    window.click_on("list-item", "Graph, 3 concepts");
+    window.write("3");
+    window.click_on("tree-item", "Memory");
+    pressed(&window, 3);
+}
+
+#[test]
+fn a_view_that_shows_the_time_wakes_the_window() {
+    for (time, wakes) in [("0", false), ("nesso.now()", true)] {
+        let window = drawing(&format!("<Text>{{{time}}}</Text>"));
+        let clock = window.ui.wake_deadline().is_some();
+        assert_eq!(clock, wakes, "{time}");
+    }
+}
+
+#[test]
+fn a_note_keeps_its_lines_and_tags() {
+    let says = says(&drawing("<Note>{\"one\\ntwo <name> three\"}</Note>"));
+    assert!(says.contains("one\ntwo <name> three"), "{says}");
+}
+
+#[test]
+fn a_group_opens_and_closes_and_its_rows_can_be_pressed() {
+    let mut window = drawing(
+        "<Group title=\"Later\" detail={1} open={open} onToggle={() => { open = !open; }}>\n\
+        <Item detail=\"in 3 days\" onPress={press}>Sleep</Item></Group>",
+    );
+    assert!(!says(&window).contains("Sleep"));
+    window.click("Later");
+    window.click_on("list-item", "Sleep, in 3 days");
+    assert!(window.ui.state.details.selected.is_empty());
+    window.click("Later");
+    assert!(!says(&window).contains("Sleep"));
 }
 
 #[test]
@@ -132,6 +195,38 @@ fn a_wrong_value_says_what_is_accepted() {
         (
             "<Button onPress={press} disabled=\"\">Go</Button>",
             "its disabled is true or false",
+        ),
+        (
+            "<Button onPress={press} detail={press}>Go</Button>",
+            "its detail is a text or a number",
+        ),
+        (
+            "<Button onPress={press} shortcut={1}>Go</Button>",
+            "its shortcut is Space, Escape, a digit in quotes",
+        ),
+        (
+            "<Button onPress={press} shortcut=\"f\">Go</Button>",
+            "a letter other than F",
+        ),
+        (
+            "<Item color=\"red\" onPress={press}>A</Item>",
+            "its color is a name",
+        ),
+        ("<Item>A</Item>", "its onPress is the function to call"),
+        ("<Group open />", "its title is the text above"),
+        ("<Group title=\"A\" />", "its onToggle is the function"),
+        (
+            "<Group title=\"A\" open onToggle={press}>B</Group>",
+            "Group: put \"B\" in a Text",
+        ),
+        (
+            "<Note size=\"small\">A</Note>",
+            "Note has no size; it has only text",
+        ),
+        ("<Progress value={0.5} />", "its label is the text"),
+        (
+            "<Progress label=\"A\" value={2} />",
+            "its value is a number from 0 to 1",
         ),
     ] {
         let window = drawing(jsx);

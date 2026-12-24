@@ -67,7 +67,7 @@ export const commands = {
 
 export const views = {
   review: (view, { project, selection: [concept] }) => {
-    const rate = () => nesso.run("review.rate", { concept, at: Date.now(), rating: 3 });
+    const rate = () => nesso.run("review.rate", { concept, at: nesso.now(), rating: 3 });
     return (
       <Column gap={12} padding={24}>
         <Text size="title">{nesso.get(project, ["name"]).fields.name}</Text>
@@ -95,6 +95,8 @@ export const sections = {
 | `select(ids, options)` | in an event, selects these records and no others; `[]` goes back to the project, and `{ rename: true }` lets the person write the name, if it is only one concept: over its rectangle, if the scene of the view has a colored one with that id alone, otherwise in the panel |
 | `measure(text, style)` | gives the width of a line of text in points; the style, optional, has `size` and `bold`. Italic is as wide, because our font has none and Rune slants the upright one |
 | `text(texts)` | gives the text in the language of the window, from one by language, such as `{ en: "Start", it: "Inizia" }`, or from a plain one, the same for all. It works anywhere, also in a constant at the top of a file |
+| `now()` | gives the time as a date. A view that calls it is drawn again every minute, so what it shows doesn't get old; `Date.now()` doesn't do that |
+| `fromNow(date)` | gives how far a date is, in the language of the window, such as "in 3 days" or "2 hours ago". It counts as calling `now` |
 
 - **English is required** in a text by language, and shows where a translation is missing. Each text is next to where it is used, so there are no files of messages, nor keys to keep aligned. The language stays the same as long as the plugin runs.
 - A date is a number, in milliseconds since 1970 UTC, and a reference is `{ "@id": id }`. In an update, `null` clears a field. In the parameters of a command a reference is a plain id, as in Nesso's commands. `NaN` and infinity are refused.
@@ -136,10 +138,15 @@ They come from `nesso`, and take their look from the theme:
 |---|---|
 | `Column`, `Row` | `gap` and `padding` in points, none if missing; `align`: `start`, `center`, `end`, or `stretch`, across its direction. A column starts from `start`, a row from `center`. In a row, `wrap` moves what doesn't fit to a new line |
 | `Text` | `size`: `body`, `small`, or `title`; `color`, one of those below, or `text` if missing |
-| `Button` | `onPress`, required; `variant`: `secondary`, `primary` for the main action, or `ghost` for a minor one; `disabled` |
+| `Button` | `onPress`, required; `variant`: `secondary`, `primary` for the main action, or `ghost` for a minor one; `disabled`; `detail`, a second line; `shortcut`, a key that also presses it |
+| `Item` | a row of a list: `onPress`, required; `color`, for a small square before its name; `detail`, at its end; `selected` |
+| `Group` | a list that opens and closes: `title` and `onToggle`, required; `open`; `detail`, at the end of the title. The view keeps whether it is open, and changes it in `onToggle` |
+| `Note` | nothing: it shows the Markdown it holds, as the right panel does |
+| `Progress` | a bar: `label`, the text above it, and `value`, from 0 to 1, both required |
 
 - A `Text` goes on in the next line when it doesn't fit. In a row without `wrap`, texts narrow down to their longest word to leave room for the rest.
-- `Text` and `Button` hold only text, and in a `Column` or a `Row` a text goes in a `Text`. Two components on the same line with a space between them have a text there too.
+- `Text`, `Button`, `Item`, and `Note` hold only text, and in a `Column`, a `Row`, or a `Group` a text goes in a `Text`. Two components on the same line with a space between them have a text there too.
+- **A `shortcut`** is `Space`, `Escape`, a digit in quotes, or a letter other than F, which is the app's. It works while the button is on screen and enabled, and no field, dialog, menu, or list, such as the Explorer after a click there, has the keys. After a click on a button or an `Item`, Space presses that one again as long as it is on screen. Holding a key presses once. Escape first closes or deselects what the app has open. Of two buttons with the same key, the last one drawn has it.
 - Any of them takes a `key`. In a list that changes, give each item its own.
 - Anything else, or a value of the wrong kind, stops the view with an error that says what is accepted.
 

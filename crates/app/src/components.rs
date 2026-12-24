@@ -1,14 +1,20 @@
 //! What the views of plugins are made of. The host's `entry.js` puts these in `nesso` and says what
 //! each can be given; here a wrong value is an error that says what is accepted.
 
+use crate::plugins::{ESCAPE, Handled, Handlers, SPACE, handles};
 use crate::window::Nesso;
-use nesso_ui::components::button::{Button, ButtonVariant};
-use nesso_ui::theme;
-use rune::{El, GridTrack, TextStyle, Tx, col, el, row, text};
-use rune_psychoscript::{HostNode, NodeArgs, Prop};
-use std::mem;
+use nesso_ui::components::button::{Button, ButtonVariant, detailed};
+use nesso_ui::components::list_row::ListRow;
+use nesso_ui::components::note_view::note_view;
+use nesso_ui::components::progress::progress;
+use nesso_ui::components::section::section;
+use nesso_ui::{t, theme};
+use rune::{Color, El, GridTrack, TextStyle, Tx, col, el, row, text};
+use rune_psychoscript::{HostNode, NodeArgs, Press, Prop};
+use std::{mem, rc::Rc};
 
-pub fn all() -> [HostNode; 4] {
+pub fn all(handlers: &Handlers) -> [HostNode; 8] {
+    let handlers = handlers.clone();
     [
         HostNode::new("Column", |args| {
             let align = one_of(args, "align", &[START, CENTER, END, STRETCH])?;
@@ -34,34 +40,86 @@ pub fn all() -> [HostNode; 4] {
                 ("title", title),
             ];
             let size = one_of(args, "size", &sizes)?;
-            let color = match args.get("color") {
-                None => args.palette("text"),
-                Some(Prop::String(name)) => args.palette(name),
-                Some(_) => None,
-            };
-            let color = color
-                .ok_or("its color is a name, such as muted, one of the presets, or \"#rrggbb\"")?;
+            let color = color(args)?.or_else(|| args.palette("text"));
             Ok(text(words(args)?)
                 .font(size)
-                .color(color)
+                .color(color.expect("it is one of ours"))
                 .wrap()
                 .max_w_full())
         }),
-        HostNode::new("Button", |args| {
+        HostNode::new("Button", move |args| {
             let variants = [
                 ("secondary", ButtonVariant::Outline),
                 ("primary", ButtonVariant::Submit),
                 ("ghost", ButtonVariant::Ghost),
             ];
             let variant = one_of(args, "variant", &variants)?;
-            let press = args.press_later("onPress");
-            let press = press.ok_or("its onPress is the function to call")?;
-            let button = Button::new(words(args)?).variant(variant);
-            let button = button.disabled(flag(args, "disabled")?);
+            let press = Rc::new(function(args, "onPress")?);
+            let (label, detail) = (words(args)?, written(args, "detail")?);
+            let disabled = flag(args, "disabled")?;
+            let shortcut = shortcut(args)?;
+            let button = Button::new(&label).variant(variant).disabled(disabled);
+            let pressing = press.clone();
             let button = button.on_press(move |nesso: &mut Nesso, tx: &mut Tx| {
+                pressing.run(nesso, tx, Vec::new());
+            });
+            let key = shortcut.map(|key| match key {
+                SPACE => t!("key.space").to_owned(),
+                ESCAPE => "Esc".to_owned(),
+                key => key.to_string(),
+            });
+            let theme = theme(args.dark());
+            let button = detailed(theme, button, &label, key.as_deref(), detail.as_deref());
+            Ok(match shortcut.filter(|_| !disabled) {
+                Some(key) => handles(&handlers, Handled::Key(key), &press, button),
+                None => button,
+            })
+        }),
+        HostNode::new("Item", |args| {
+            let theme = theme(args.dark());
+            let press = function(args, "onPress")?;
+            let (label, detail) = (words(args)?, written(args, "detail")?);
+            let name = label.clone();
+            let said = [Some(label), detail.clone()].into_iter().flatten();
+            let mut row = ListRow::new(said.collect::<Vec<_>>().join(", "))
+                .title_with(|font, ink| text(name).font(font).color(ink).truncate())
+                .selected(flag(args, "selected")?);
+            if let Some(color) = color(args)? {
+                let dot = el().size(11.0, 11.0).radius(3.0).fill(color);
+                row = row.leading(dot.border(1.0, theme.c.border_base));
+            }
+            if let Some(detail) = detail {
+                let detail = text(detail).font(theme.ty.small);
+                row = row.trailing_accessory(detail.color(theme.c.text_muted));
+            }
+            let row = row.on_press(move |nesso: &mut Nesso, tx: &mut Tx| {
                 press.run(nesso, tx, Vec::new());
             });
-            Ok(button.build(theme(args.dark())))
+            Ok(row.build(theme))
+        }),
+        HostNode::new("Group", |args| {
+            let title =
+                written(args, "title")?.ok_or("its title is the text above what it holds")?;
+            let detail = written(args, "detail")?.unwrap_or_default();
+            let (open, toggle) = (flag(args, "open")?, function(args, "onToggle")?);
+            let toggle = move |nesso: &mut Nesso, tx: &mut Tx| toggle.run(nesso, tx, Vec::new());
+            let content = mem::take(&mut args.children);
+            let theme = theme(args.dark());
+            Ok(section(
+                theme, &title, &title, &detail, open, toggle, content,
+            ))
+        }),
+        HostNode::new("Note", |args| {
+            Ok(note_view::<Nesso>(theme(args.dark()), &words(args)?))
+        }),
+        HostNode::new("Progress", |args| {
+            let label = written(args, "label")?.ok_or("its label is the text that says of what")?;
+            match args.get("value") {
+                Some(Prop::Number(value)) if (0.0..=1.0).contains(value) => {
+                    Ok(progress(theme(args.dark()), &label, *value as f32))
+                }
+                _ => Err("its value is a number from 0 to 1".into()),
+            }
         }),
     ]
 }
@@ -87,6 +145,48 @@ fn words(args: &NodeArgs) -> Result<String, String> {
     } else {
         Err("it can hold only text".into())
     }
+}
+
+/// A short text about it, or a number.
+fn written(args: &NodeArgs, name: &str) -> Result<Option<String>, String> {
+    match args.get(name) {
+        None => Ok(None),
+        Some(Prop::String(text)) => Ok(Some(text.clone())),
+        Some(Prop::Number(number)) if number.is_finite() => Ok(Some(number.to_string())),
+        Some(_) => Err(format!("its {name} is a text or a number")),
+    }
+}
+
+fn function(args: &NodeArgs, name: &str) -> Result<Press, String> {
+    let press = args.press_later(name);
+    press.ok_or_else(|| format!("its {name} is the function to call"))
+}
+
+fn color(args: &NodeArgs) -> Result<Option<Color>, String> {
+    let color = match args.get("color") {
+        None => return Ok(None),
+        Some(Prop::String(name)) => args.palette(name),
+        Some(_) => None,
+    };
+    let problem = "its color is a name, such as muted, one of the presets, or \"#rrggbb\"";
+    color.map(Some).ok_or_else(|| problem.into())
+}
+
+fn shortcut(args: &NodeArgs) -> Result<Option<char>, String> {
+    let key = match args.get("shortcut") {
+        None => return Ok(None),
+        Some(Prop::String(key)) => match key.as_str() {
+            "Space" => Some(SPACE),
+            "Escape" => Some(ESCAPE),
+            key => key.parse().ok().filter(char::is_ascii_alphanumeric),
+        },
+        Some(_) => None,
+    };
+    // F shows everything on the map.
+    let key = key.map(|key| key.to_ascii_uppercase());
+    let problem = "its shortcut is Space, Escape, a digit in quotes, or a letter other than F";
+    let key = key.filter(|&key| key != 'F').ok_or(problem)?;
+    Ok(Some(key))
 }
 
 /// The first, if there is none.

@@ -17,6 +17,7 @@ use nesso_core::{
     Value,
 };
 use rune::{El, TextStyle, Tx};
+use rune_i18n::{LocaleFormats, RelativeNumeric, RelativeUnit};
 pub use rune_psychoscript::Sources;
 use rune_psychoscript::{
     Data, ErrorKind, Host, JsResult, LogLevel, Script, ScriptError, ScriptOptions,
@@ -33,12 +34,15 @@ use std::{
 
 const ENTRY: &str = "nesso/entry.js";
 
+const MINUTE: i64 = 60_000;
+
 /// The plugins that are enabled.
 pub struct Plugins {
     enabled: BTreeMap<Name, Plugin>,
     options: ScriptOptions,
     around: Around,
     language: &'static str,
+    clock: fn() -> i64,
 }
 
 /// What the window does with an event of a plugin: from its own state, it calls
@@ -122,6 +126,8 @@ struct Reads {
     /// The ids that gave no record, or an error: only whether there is one, and of which type, can
     /// change the answer.
     ids: BTreeSet<Id>,
+    /// The time, which counts as another one at every minute.
+    clock: bool,
 }
 
 impl Reads {
@@ -132,8 +138,11 @@ impl Reads {
         self.parts.extend(parts);
     }
 
-    fn state(&self, document: &Document) -> u64 {
+    fn state(&self, document: &Document, now: i64) -> u64 {
         let mut state = DefaultHasher::new();
+        if self.clock {
+            now.div_euclid(MINUTE).hash(&mut state);
+        }
         for part in &self.parts {
             document.revision(part).hash(&mut state);
         }
@@ -165,13 +174,20 @@ pub struct Select {
 
 impl Plugins {
     /// `options` say how views look and what they can be made of. `language`, like `en`, is that of
-    /// the texts of the plugins, as long as they are enabled.
-    pub fn new(options: ScriptOptions, around: Around, language: &'static str) -> Self {
+    /// the texts of the plugins, as long as they are enabled. `clock` gives the milliseconds since
+    /// 1970 UTC.
+    pub fn new(
+        options: ScriptOptions,
+        around: Around,
+        language: &'static str,
+        clock: fn() -> i64,
+    ) -> Self {
         Self {
             enabled: BTreeMap::new(),
             options,
             around,
             language,
+            clock,
         }
     }
 
@@ -197,10 +213,11 @@ impl Plugins {
         let lent = Rc::<RefCell<Lent>>::default();
         let logged = Rc::<RefCell<Option<String>>>::default();
         let (functions, log) = (lent.clone(), logged.clone());
-        let (around, name, language) = (self.around, id.clone(), self.language);
+        let (around, name) = (self.around, id.clone());
+        let (language, clock) = (self.language, self.clock);
         let options = self.options.clone();
         let options = options
-            .setup(move |host| register(host, functions.clone(), language))
+            .setup(move |host| register(host, functions.clone(), language, clock))
             .around(move |state, tx, run| around(&name, state, tx, run))
             .on_log(move |level, message| {
                 if level == LogLevel::Error {
@@ -329,7 +346,8 @@ impl Plugins {
         let context = json!({ "project": project, "selection": selection, "cut": cut }).to_string();
         let mut seen = plugin.seen.borrow_mut();
         let seen = seen.entry(id.into()).or_default();
-        if seen.reads.state(storage.document()) != seen.state {
+        let now = (self.clock)();
+        if seen.reads.state(storage.document(), now) != seen.state {
             seen.version += 1;
         }
         let mut version = DefaultHasher::new();
@@ -351,9 +369,18 @@ impl Plugins {
         // Nothing, if it wasn't drawn.
         seen.reads.parts.extend(look.reads.parts);
         seen.reads.ids.extend(look.reads.ids);
-        seen.state = seen.reads.state(storage.document());
+        seen.reads.clock |= look.reads.clock;
+        seen.state = seen.reads.state(storage.document(), now);
         el.map(|el| el.unwrap_or_else(rune::el))
             .map_err(|error| fail(error.message))
+    }
+
+    /// When what is drawn has to be drawn again even if nothing happens, because it shows the time.
+    pub fn next_draw(&self) -> Option<i64> {
+        let mut plugins = self.enabled.values();
+        let shows_time = |plugin: &Plugin| plugin.seen.borrow().values().any(|it| it.reads.clock);
+        let next = ((self.clock)().div_euclid(MINUTE) + 1) * MINUTE;
+        plugins.any(shows_time).then_some(next)
     }
 
     /// Runs an event of a view or a section of this plugin, and returns what it asks for, or why
@@ -514,19 +541,36 @@ fn short(command: &str) -> &str {
 }
 
 /// Makes `require("nesso")` work.
-fn register(host: &mut Host, lent: Rc<RefCell<Lent>>, language: &str) -> JsResult<()> {
+fn register(
+    host: &mut Host,
+    lent: Rc<RefCell<Lent>>,
+    language: &str,
+    clock: fn() -> i64,
+) -> JsResult<()> {
+    let formats = LocaleFormats::new(language);
+    let time = move |name: &str, at: Json| match name {
+        "now" => Ok(clock().to_string()),
+        _ => from_now(at, clock(), &formats),
+    };
     let ctx = host.ctx();
     let function = ctx.new_local_fn("call", move |ctx, args| {
         let running = args.get(3).as_bool() == Some(true);
         let [name, args, problem] = [0, 1, 2].map(|i| ctx.as_str(args.get(i)).unwrap_or_default());
-        call(&mut lent.borrow_mut(), &name, &args, &problem, running)
-            .map(|answer| ctx.new_str(&answer))
-            .map_err(|error| {
-                let thrown = ctx.error(&error.message);
-                let code = ctx.new_str(error.code.as_str());
-                ctx.obj_set_str(thrown, "code", code);
-                thrown
-            })
+        call(
+            &mut lent.borrow_mut(),
+            &name,
+            &args,
+            &problem,
+            running,
+            &time,
+        )
+        .map(|answer| ctx.new_str(&answer))
+        .map_err(|error| {
+            let thrown = ctx.error(&error.message);
+            let code = ctx.new_str(error.code.as_str());
+            ctx.obj_set_str(thrown, "code", code);
+            thrown
+        })
     });
     let module = ctx.new_object(4);
     ctx.obj_set_str(module, "call", function);
@@ -545,6 +589,7 @@ fn call(
     args: &str,
     problem: &str,
     running: bool,
+    time: &dyn Fn(&str, Json) -> Result<String, Error>,
 ) -> Result<String, Error> {
     let late = "The functions of nesso work only while a command runs or a view is drawn or used, \
                 not after it returns";
@@ -557,6 +602,13 @@ fn call(
         // Even reading, when late, fails the command: what follows it would be lost in silence.
         (Lent::Change(transaction), _) if !running => transaction.attempt(|_| Err(refuse(late))),
         (_, "measure") => measure(args()?),
+        (lent, "now" | "fromNow") => {
+            if let Lent::Look(look) = lent {
+                look.reads.clock = true;
+            }
+            let [at, ..] = args()?;
+            time(name, at)
+        }
         (Lent::Change(transaction), "get" | "list") => {
             let (document, caller) = (transaction.document(), &transaction.caller);
             read(document, caller, name, args()?, &mut Reads::default())
@@ -617,6 +669,32 @@ fn measure([text, look, _]: [Json; 3]) -> Result<String, Error> {
     let weight = if look["bold"] == true { 600.0 } else { 400.0 };
     let style = TextStyle::new(size as f32, weight);
     Ok(rune::text::measure(text, &[], style, None).0.to_string())
+}
+
+/// How far a date is, like "in 3 days" or "2 hours ago". Never "tomorrow", which depends on the time
+/// of the day.
+fn from_now(at: Json, now: i64, formats: &LocaleFormats) -> Result<String, Error> {
+    const DAY: f64 = 24.0 * 60.0 * 60_000.0;
+    // The largest number of each, from which the next one says it better.
+    let units = [
+        (RelativeUnit::Minute, 60_000.0, 59.0),
+        (RelativeUnit::Hour, DAY / 24.0, 23.0),
+        (RelativeUnit::Day, DAY, 13.0),
+        (RelativeUnit::Week, DAY * 7.0, 8.0),
+        (RelativeUnit::Month, DAY * 30.44, 23.0),
+        (RelativeUnit::Year, DAY * 365.25, f64::INFINITY),
+    ];
+    let at = at.as_f64();
+    let at = at.ok_or_else(|| refuse("fromNow needs a date, in milliseconds since 1970 UTC"))?;
+    let away = at - now as f64;
+    let count = |length: f64| (away.abs() / length).round().max(1.0);
+    let unit = units
+        .iter()
+        .find(|(_, length, most)| count(*length) <= *most);
+    let (unit, length, _) = unit.expect("there is no limit to the years");
+    let count = count(*length).copysign(if away > 0.0 { 1.0 } else { -1.0 });
+    let text = formats.relative(count as i64, *unit, RelativeNumeric::Always);
+    Ok(json!(text).to_string())
 }
 
 fn refuse(problem: &str) -> Error {
