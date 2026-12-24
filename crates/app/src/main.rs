@@ -6,6 +6,8 @@ mod colors;
 mod connections;
 mod details;
 mod explorer;
+mod filter;
+mod filter_panel;
 mod graph;
 mod import;
 mod layout;

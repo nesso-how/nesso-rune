@@ -1,7 +1,7 @@
 //! What connects plugins to Nesso: those that come with the program, what their views and sections
 //! are made of and where they go, and what their events do.
 
-use crate::{center, clipboard, colors, details, window::Nesso, window::Phase};
+use crate::{center, clipboard, colors, details, window::Nesso, window::Phase, window::show_all};
 use nesso_host::{Caller, Plugins, Sources, storage::Storage};
 use nesso_ui::components::button::Button;
 use nesso_ui::components::color_picker::{ColorState, MIXED, color_button};
@@ -292,7 +292,7 @@ fn scene_node(camera: Rc<Camera>, handlers: Handlers) -> HostNode {
         let theme = theme(args.dark());
         let scene = scene(theme, &camera, layers, fit, reveal, None, on_event);
         let buttons = mem::take(&mut args.children);
-        let scene = with_controls::<Nesso>(theme, &camera, SHOW_ALL, buttons, scene);
+        let scene = with_controls(theme, &camera, SHOW_ALL, show_all, buttons, scene);
         Ok(match args.press_later("onPaste").map(Rc::new) {
             Some(paste) => handles(&handlers, Handled::Paste, &paste, scene),
             None => scene,

@@ -34,13 +34,13 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 
 **Order**, for what is left:
 
-1. Filters and outlines on the graph.
-2. What the maintainer missed while trying: the boxes and the border of a selected concept as in the current Nesso, hiding the panels, renaming on the map.
-3. Trying by hand what is listed below, then an installed app and the trial.
+1. What the maintainer missed while trying: the boxes and the border of a selected concept as in the current Nesso, hiding the panels, renaming on the map.
+2. Trying by hand what is listed below, then an installed app and the trial.
 
 **To try by hand.** What needs gestures or a real window is merged after its tests and listed here. Remove each once tried.
 
 - Cmd+C and Cmd+V on the same map: where the copies land, and pasting several times in a row.
+- Moving the pointer along the projects beside the graph previews each one without a flicker, and moving it over the concepts lights up their projects in the panel.
 
 **Done when** the maintainer has tried it for some hours on real projects. If the old Nesso is still the one they go back to, we find out why before going on.
 
@@ -169,7 +169,7 @@ How they work is in `ARCHITECTURE.md`; still to build:
 - **Cmd+B, Cmd+I, and Cmd+Shift+X** for the style of the selected concepts, as today, once plugins can declare shortcuts with Cmd.
 - **In the header,** a plugin has only the tab of its view, so it doesn't compete for room with the buttons there.
 - No lock for the map, which the current Nesso has.
-- **On the graph,** as today: filters by project and by group, and colored outlines around their concepts. The window remembers the filter and the closed groups. Two additions: "Show on graph" in the menu of a project opens the graph with that project included, and a button next to "Show everything", there only while a filter is active, says how many projects are included or hidden and clears it. **Proposal:** leave the relations without a color, unlike today, because the rings around the concepts already say which project they are in. To choose by looking at both.
+- **The relations on the graph** have no color. **Proposal:** leave them so, unlike today, where they have those of the projects included, because the rings around the concepts already say which project they are in. To choose by looking at both.
 
 **Writing a view**
 

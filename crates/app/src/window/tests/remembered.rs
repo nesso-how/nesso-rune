@@ -1,4 +1,5 @@
 use super::*;
+use crate::filter::Filter;
 use crate::remembered::{on_placement, place, read, write};
 
 fn open(folder: &Folder) -> Window {
@@ -42,6 +43,13 @@ fn the_window_reopens_as_it_was() {
     window.frame();
     let project = window.ui.state.explorer.open.clone();
     assert!(project.is_some());
+    let filter =
+        json!([{ "project": project, "hidden": true }, { "group": null, "hidden": false }]);
+    let marks = Filter::from_json(&filter);
+    window.update(|nesso| {
+        nesso.graph.filter = marks;
+        nesso.graph.closed.insert(None);
+    });
     window.quit();
 
     assert_eq!(place(&read(&folder.0)), Some(normal));
@@ -49,6 +57,8 @@ fn the_window_reopens_as_it_was() {
     assert_eq!(widths(&window), (300.0, 400.0));
     assert_eq!(window.ui.state.explorer.open, project);
     assert_eq!(window.ui.state.place, Some(normal));
+    assert_eq!(window.ui.state.graph.filter.to_json(), filter);
+    assert!(window.ui.state.graph.closed.contains(&None));
     window.click("Light theme");
     assert_eq!(window.ui.state.dark, Some(false));
 
@@ -59,7 +69,9 @@ fn the_window_reopens_as_it_was() {
     assert_eq!(remembered["project"], Json::Null);
     remembered["project"] = json!(project);
     write(&folder.0, &remembered).unwrap();
-    assert_eq!(open(&folder).ui.state.explorer.open, None);
+    let nesso = open(&folder).ui.state;
+    assert_eq!(nesso.explorer.open, None);
+    assert_eq!(nesso.graph.filter.to_json(), json!([filter[1]]));
 }
 
 #[test]
@@ -72,7 +84,8 @@ fn what_cannot_be_read_keeps_its_default() {
         (r#"{ "explorer": 300, "det"#, defaults),
         ("[]", defaults),
         (
-            r#"{ "project": 1, "explorer": 300, "details": "wide", "window": { "position": [1e99, 0],
+            r#"{ "project": 1, "explorer": 300, "details": "wide", "filter": 1, "closed-groups": [1],
+              "window": { "position": [1e99, 0],
               "size": [-1, 5], "scale": 1 } }"#,
             (300.0, defaults.1),
         ),

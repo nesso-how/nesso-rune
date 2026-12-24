@@ -135,5 +135,14 @@ pub fn view(g: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
         None,
         on_event,
     );
-    with_controls::<Gallery>(theme, &g.plane.camera, "Show everything", Vec::new(), scene)
+    let show_all = |g: &mut Gallery| g.plane.camera.show_all();
+    let camera = &g.plane.camera;
+    with_controls(
+        theme,
+        camera,
+        "Show everything",
+        show_all,
+        Vec::new(),
+        scene,
+    )
 }

@@ -116,7 +116,7 @@ pub struct Camera {
     offset: Live<[f32; 2]>,
     /// The scale as a percentage.
     zoom: LiveText,
-    /// Around every rectangle with an id.
+    /// What it shows to show everything.
     all: Cell<[f32; 4]>,
     /// Of the element.
     size: Cell<[f32; 2]>,
@@ -202,13 +202,19 @@ impl Default for Camera {
 }
 
 impl Camera {
-    /// For what moves on its own. It also stays where it is when the scene goes away and comes
-    /// back.
+    /// For what moves on its own: the caller says what to keep in view with [`Self::follow`]. It
+    /// also stays where it is when the scene goes away and comes back.
     pub fn following() -> Self {
         Self {
             follows: true,
             ..Self::default()
         }
+    }
+
+    /// What to keep in view until the person moves the plane, and to go back to with
+    /// [`Self::show_all`].
+    pub fn follow(&self, rects: impl Iterator<Item = [f32; 4]>) {
+        self.all.set(rects.reduce(around).unwrap_or_default());
     }
 
     /// Shows every rectangle again, from the next time the scene is drawn.
@@ -496,8 +502,9 @@ pub fn scene<S: 'static>(
         }
     }
 
-    let all = boxes.iter().map(|(rect, _)| *rect).reduce(around);
-    camera.all.set(all.unwrap_or_default());
+    if !camera.follows {
+        camera.follow(boxes.iter().map(|(rect, _)| *rect));
+    }
     let fits = if camera.follows {
         !camera.moved.get()
     } else {
@@ -595,19 +602,19 @@ pub fn scene<S: 'static>(
         )
 }
 
-/// A scene with the zoom and some buttons over it: first one, called `show_all`, that shows every
-/// rectangle again. The caller also gives its shortcut, F, to [`Camera::show_all`].
+/// A scene with the zoom and some buttons over it: first one, called `show_all`, for the caller to
+/// call [`Camera::show_all`], as it also does with its shortcut, F.
 pub fn with_controls<S: 'static>(
     theme: &Theme,
-    camera: &Rc<Camera>,
+    camera: &Camera,
     show_all: &str,
+    on_show_all: fn(&mut S),
     buttons: Vec<El>,
     scene: El,
 ) -> El {
-    let shown = camera.clone();
     let button = icon_button(&icons::MAXIMIZE, show_all).shortcut("F");
-    let button = button.on_press(move |_: &mut S, tx: &mut Tx| {
-        shown.show_all();
+    let button = button.on_press(move |state: &mut S, tx: &mut Tx| {
+        on_show_all(state);
         tx.live_only();
     });
     let buttons = [button.build(theme)].into_iter().chain(buttons);
@@ -628,6 +635,7 @@ pub fn with_controls<S: 'static>(
         .child(
             row()
                 .gap(4.0)
+                .center_y()
                 .pin(Some(12.0), None, None, Some(12.0))
                 .children(buttons),
         )

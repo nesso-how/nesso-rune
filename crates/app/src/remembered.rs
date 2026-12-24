@@ -1,7 +1,10 @@
 //! What the window remembers from one launch to the next, in `window.json`. It is never worth an
 //! error: whatever can't be read keeps its default.
 
-use crate::window::Nesso;
+use crate::{
+    filter::{Filter, read_id},
+    window::Nesso,
+};
 use rune::{Tx, WindowPlacement};
 use serde_json::{Value as Json, json};
 use std::{fs, io, path::Path};
@@ -29,8 +32,11 @@ pub fn collect(nesso: &Nesso) -> Json {
             "scale": place.scale,
         })
     });
+    let closed: Vec<_> = nesso.graph.closed.iter().map(Option::as_deref).collect();
     json!({
         "project": nesso.explorer.open,
+        "filter": nesso.graph.filter.to_json(),
+        "closed-groups": closed,
         "explorer": nesso.sidebar.width(),
         "details": nesso.details.pane.width(),
         "window": place,
@@ -41,6 +47,10 @@ pub fn collect(nesso: &Nesso) -> Json {
 /// Before the document opens, which then closes the project if it isn't there any more.
 pub fn apply(nesso: &mut Nesso, window: &Json) {
     nesso.explorer.open = window["project"].as_str().map(str::to_owned);
+    // What isn't there any more leaves these too.
+    nesso.graph.show_only(Filter::from_json(&window["filter"]));
+    let closed = window["closed-groups"].as_array().into_iter().flatten();
+    nesso.graph.closed = closed.filter_map(read_id).collect();
     nesso.place = place(window);
     if let Some(dark) = window["dark"].as_bool() {
         nesso.set_dark(dark);

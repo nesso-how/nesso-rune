@@ -4,21 +4,26 @@ use crate::{
     connections::kind,
     details::{self, Details},
     explorer::name,
+    filter::{Filter, Part, Place, Places},
+    import::count,
     layout::{Layout, Shape},
     plugins::SHOW_ALL,
     search,
-    window::Nesso,
+    window::{Nesso, show_all},
 };
 use nesso_core::{Document, Id, Record};
-use nesso_host::records;
-use nesso_ui::Theme;
+use nesso_host::{ordered, records};
+use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::empty_state::empty_state;
+use nesso_ui::components::list_row::ControlSize;
 use nesso_ui::components::scene::{
     Action, Camera, DragPhase, Layer, SceneEvent, Targets, scene, with_controls,
 };
+use nesso_ui::{OUTLINES, Theme, icons, outline_color};
 use rune::{Color, El, TextStyle, Tx};
 use std::{
     collections::{BTreeMap, BTreeSet},
+    f32::consts::{FRAC_PI_2, TAU},
     rc::Rc,
     sync::Arc,
     time::Duration,
@@ -30,12 +35,26 @@ pub struct Graph {
     /// In the order of the layout, as the relations.
     names: Vec<String>,
     relations: Vec<Relation>,
-    hovered: Option<String>,
+    pub hovered: Option<String>,
+    pub places: Places,
+    pub filter: Filter,
+    /// The groups closed in the panel; None for the projects without one.
+    pub closed: BTreeSet<Option<Id>>,
+    /// The row of the panel under the pointer, or with the focus.
+    pub pointed: Option<Part>,
+    /// The filter of the last time everything was shown: the camera keeps to it, so that filtering
+    /// moves nothing.
+    framed: Filter,
     /// What was selected, which the camera doesn't have to show again.
     shown: Vec<String>,
     /// The last frame in which it moved.
     frame: u64,
 }
+
+/// How wide the outline of a project is.
+const RING: f32 = 4.0;
+/// How much is left of the color of what the filter doesn't match.
+const UNFOCUSED: f32 = 0.2;
 
 struct Relation {
     id: String,
@@ -52,6 +71,11 @@ impl Graph {
             names: Vec::new(),
             relations: Vec::new(),
             hovered: None,
+            places: Places::default(),
+            filter: Filter::default(),
+            closed: BTreeSet::new(),
+            pointed: None,
+            framed: Filter::default(),
             shown: Vec::new(),
             frame: 0,
         }
@@ -68,6 +92,7 @@ impl Graph {
         if open.is_some() {
             self.layout.release();
             self.hovered = None;
+            self.pointed = None;
             self.shown.clear();
             return;
         }
@@ -108,11 +133,71 @@ impl Graph {
                 groups.entry(project).or_default().push(concept);
             }
         }
+        let place = |record: Arc<Record>| Place {
+            name: name(&record).into(),
+            group: record.reference("group").cloned(),
+            concepts: groups.get(&record.id).cloned().unwrap_or_default(),
+            id: record.id.clone(),
+        };
+        let headings = ordered(document, "group").into_iter();
+        let projects = ordered(document, "project").into_iter();
+        self.places = Places {
+            groups: headings
+                .map(|it| (it.id.clone(), name(&it).into()))
+                .collect(),
+            projects: projects.map(place).collect(),
+            concepts: ids.len(),
+        };
+        self.filter.prune(&self.places);
+        self.framed.prune(&self.places);
+        let groups_left = &self.places.groups;
+        self.closed.retain(|group| match group {
+            Some(id) => groups_left.iter().any(|(group, _)| group == id),
+            None => true,
+        });
         self.layout.update(Shape {
             links: self.relations.iter().map(|it| it.ends).collect(),
             groups: groups.into_values().collect(),
             ids,
         });
+    }
+
+    /// Replaces the filter, and brings what matches into view.
+    pub fn show_only(&mut self, filter: Filter) {
+        self.framed = filter.clone();
+        self.filter = filter;
+        self.camera.refit();
+    }
+
+    /// The concepts that match the filter, or if there are none all those it doesn't hide.
+    pub fn show_all(&mut self) {
+        self.framed = self.filter.clone();
+        self.follow();
+        self.camera.show_all();
+    }
+
+    fn follow(&self) {
+        let mut shown = self.framed.matching(&self.places);
+        if !shown.contains(&true) {
+            shown = self.framed.visible(&self.places);
+        }
+        let shown = (0..shown.len()).filter(|i| shown[*i]);
+        self.camera.follow(shown.map(|i| self.layout.bounds(i)));
+    }
+
+    /// The concept under the pointer.
+    pub fn hovered_concept(&self) -> Option<usize> {
+        self.layout.index(self.hovered.as_ref()?)
+    }
+
+    /// The ids of the concepts that the filter hides, unless they are selected.
+    pub fn hidden(&self, selected: &[String]) -> BTreeSet<&str> {
+        let visible = self.filter.visible(&self.places);
+        let hidden = (0..visible.len()).filter(|i| !visible[*i]);
+        let hidden = hidden.map(|i| &**self.layout.id(i));
+        hidden
+            .filter(|id| !selected.iter().any(|it| it == id))
+            .collect()
     }
 }
 
@@ -168,6 +253,8 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
         layout,
         names,
         relations,
+        places,
+        filter,
         ..
     } = &nesso.graph;
     if names.is_empty() {
@@ -187,13 +274,13 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
         border: c.border_active,
         name: c.text_base,
     };
-    let fade = |color: Color| c.bg_base.mix(color, 0.4);
-    let faded = Look {
-        line: fade(usual.line),
-        fill: fade(usual.fill),
-        border: fade(usual.border),
-        name: fade(usual.name),
-        ..usual
+    let fade = |color: Color, part| c.bg_base.mix(color, part);
+    let fades = |look: Look, part| Look {
+        line: fade(look.line, part),
+        fill: fade(look.fill, part),
+        border: fade(look.border, part),
+        name: fade(look.name, part),
+        ..look
     };
     let lit = Look {
         line: c.text_base,
@@ -206,22 +293,34 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
         border: c.text_base,
         ..usual
     };
-    let looks = [faded, usual, pointed, lit];
+    let looks = [fades(usual, 0.4), usual, pointed, lit];
     let [faded, usual, pointed, lit] = [0, 1, 2, 3];
+    // First, so under the others, those that the filter leaves in the background.
+    let looks = [looks.map(|look| fades(look, UNFOCUSED)), looks];
+    let mut focus = filter.in_focus(places, nesso.graph.pointed.as_ref());
+    let mut shown = filter.visible(places);
+    for i in &chosen {
+        (focus[*i], shown[*i]) = (true, true);
+    }
 
     let rest = if selected.is_empty() { usual } else { faded };
     let mut bubbles = vec![rest; names.len()];
-    let mut lines = [const { Vec::new() }; 4];
+    let mut lines = [const { [const { Vec::new() }; 4] }; 2];
     // Two relations between the same concepts share a line, and so the place of their types.
     let mut kinds = BTreeMap::<_, Vec<&str>>::new();
     for Relation { id, ends, kind } in relations {
+        if !ends.iter().all(|i| shown[*i]) {
+            continue;
+        }
         let is_near = selected.contains(id) || ends.iter().any(|i| chosen.contains(i));
         if is_near {
             for i in ends {
                 bubbles[*i] = usual;
             }
         }
-        if is_near || hovered == Some(id) || pointed_at.is_some_and(|i| ends.contains(&i)) {
+        let is_itself = hovered == Some(id) || selected.contains(id);
+        let lines = &mut lines[usize::from(is_itself || ends.iter().all(|i| focus[*i]))];
+        if is_near || is_itself || pointed_at.is_some_and(|i| ends.contains(&i)) {
             lines[lit].push((id, ends));
             kinds.entry(ends).or_default().push(kind);
         } else {
@@ -236,7 +335,13 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
     }
 
     let mut layers = Vec::new();
-    for (look, lines) in looks.iter().zip(lines) {
+    let lines = lines.into_iter().flatten();
+    for (at, (look, lines)) in looks.as_flattened().iter().zip(lines).enumerate() {
+        // Over the lines in the background, which would cut them, and under the others.
+        if at == 4 {
+            let fade = |color| fade(color, UNFOCUSED);
+            layers.extend(rings(&nesso.graph, &focus, &shown, fade));
+        }
         let (mut curves, mut triangles, mut ids) = (Vec::new(), Vec::new(), Vec::new());
         for (id, ends) in lines {
             if let Some((curve, triangle)) = arrow(layout, *ends) {
@@ -256,19 +361,30 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
             color: look.line,
         });
     }
-    for (at, look) in looks.iter().enumerate() {
-        let ours = (0..names.len()).filter(|i| bubbles[*i] == at);
-        let ours: Vec<_> = ours.collect();
-        layers.push(Layer::Rects {
-            rects: ours.iter().map(|i| layout.bounds(*i)).collect(),
-            targets: Targets {
-                ids: ours.iter().map(|i| layout.id(*i).to_string()).collect(),
-                drag: true,
-            },
-            // More than any, so they are round.
-            radius: 1000.0,
-            color: Some(look.fill),
-            border: Some((1.0, look.border)),
+    let in_none = places.in_none();
+    for (at, look) in looks.as_flattened().iter().enumerate() {
+        let is_ours = |i: &usize| shown[*i] && bubbles[*i] + 4 * usize::from(focus[*i]) == at;
+        let ours: Vec<_> = (0..names.len()).filter(is_ours).collect();
+        let (alone, others): (Vec<usize>, Vec<_>) = ours.iter().partition(|i| in_none[**i]);
+        for (ours, border) in [(&others, Some((1.0, look.border))), (&alone, None)] {
+            layers.push(Layer::Rects {
+                rects: ours.iter().map(|i| layout.bounds(*i)).collect(),
+                targets: Targets {
+                    ids: ours.iter().map(|i| layout.id(*i).to_string()).collect(),
+                    drag: true,
+                },
+                // More than any, so they are round.
+                radius: 1000.0,
+                color: Some(look.fill),
+                border,
+            });
+        }
+        let edge = |i: &usize| ring(layout, *i, -0.5, [0.0, 1.0]);
+        layers.push(Layer::Arcs {
+            arcs: alone.iter().map(edge).collect(),
+            width: 1.0,
+            dash: Some([3.0, 2.0]),
+            color: look.border,
         });
         let under = |i: &usize| {
             let [x, y] = layout.at[*i];
@@ -281,7 +397,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
             width: 180.0,
             color: look.name,
             strikethrough: false,
-            hides: at == rest,
+            hides: at % 4 == rest,
             edge: Some((c.bg_base, 0.0)),
         });
     }
@@ -307,8 +423,72 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
     });
     let on_hover = |nesso: &mut Nesso, id| nesso.graph.hovered = id;
     let camera = &nesso.graph.camera;
+    nesso.graph.follow();
     let scene = scene(theme, camera, layers, "", None, Some(on_hover), on_event);
-    with_controls::<Nesso>(theme, camera, SHOW_ALL, Vec::new(), scene)
+    let buttons = (!filter.is_empty()).then(|| filter_button(filter, places).build(theme));
+    let buttons = buttons.into_iter().collect();
+    with_controls(theme, camera, SHOW_ALL, show_all, buttons, scene)
+}
+
+/// Says what the filter does, and clears it.
+fn filter_button(filter: &Filter, places: &Places) -> Button {
+    let label = match filter.count(places) {
+        (0, 0) => "Filtered".into(),
+        (0, hidden) => format!("{} hidden", count(hidden, "project")),
+        (included, 0) => format!("{} included", count(included, "project")),
+        (included, hidden) => {
+            format!("{} included, {hidden} hidden", count(included, "project"))
+        }
+    };
+    Button::new(label)
+        .variant(ButtonVariant::Ghost)
+        .control_size(ControlSize::Regular)
+        .icon(&icons::X)
+        .help("Clear the filter")
+        .on_press(|nesso: &mut Nesso| nesso.graph.filter = Filter::default())
+}
+
+/// Around each concept, a piece for each of its projects that are included.
+fn rings(
+    graph: &Graph,
+    focus: &[bool],
+    shown: &[bool],
+    fade: impl Fn(Color) -> Color,
+) -> Vec<Layer> {
+    let outlines = graph.filter.outlines(&graph.places, OUTLINES);
+    let mut shared = vec![Vec::new(); shown.len()];
+    for (at, (place, _)) in outlines.iter().enumerate() {
+        for i in place.concepts.iter().filter(|i| shown[**i]) {
+            shared[*i].push(at);
+        }
+    }
+    let mut arcs = vec![[const { Vec::new() }; 2]; outlines.len()];
+    for (i, shared) in shared.iter().enumerate() {
+        let part = 1.0 / shared.len() as f32;
+        for (piece, at) in shared.iter().enumerate() {
+            let piece = [piece as f32 * part, (piece + 1) as f32 * part];
+            let arc = ring(&graph.layout, i, 2.0 + RING / 2.0, piece);
+            arcs[*at][usize::from(focus[i])].push(arc);
+        }
+    }
+    let colors = outlines.iter().map(|(_, color)| outline_color(*color));
+    let layers = colors
+        .zip(arcs)
+        .flat_map(|(color, arcs)| [fade(color), color].into_iter().zip(arcs));
+    let layers = layers.map(|(color, arcs)| Layer::Arcs {
+        arcs,
+        width: RING,
+        dash: None,
+        color,
+    });
+    layers.collect()
+}
+
+/// This part of a circle at this distance from the edge of a bubble, clockwise from the top.
+fn ring(layout: &Layout, i: usize, away: f32, part: [f32; 2]) -> [f32; 5] {
+    let ([x, y], radius) = (layout.at[i], layout.radii[i] + away);
+    let [start, end] = part.map(|part| part * TAU - FRAC_PI_2);
+    [x, y, radius, start, end]
 }
 
 /// A line from the first bubble to the edge of the second, and its tip. None if they touch.

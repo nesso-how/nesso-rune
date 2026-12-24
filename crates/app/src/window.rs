@@ -427,11 +427,7 @@ pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, tx: &mut Tx) -> bool {
     {
         let letter = letter.to_ascii_uppercase();
         if letter == "F" {
-            let camera = match nesso.explorer.open {
-                Some(_) => &nesso.camera,
-                None => &nesso.graph.camera,
-            };
-            camera.show_all();
+            show_all(nesso);
             return true;
         }
         let press = letter.parse().ok();
@@ -442,6 +438,14 @@ pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, tx: &mut Tx) -> bool {
         }
     }
     key.key == Key::Escape && clipboard::give_up(nesso, tx) || details::on_key(nesso, &key.key)
+}
+
+/// On the map or on the graph.
+pub fn show_all(nesso: &mut Nesso) {
+    match nesso.explorer.open {
+        Some(_) => nesso.camera.show_all(),
+        None => nesso.graph.show_all(),
+    }
 }
 
 /// How a shortcut is written on this system.

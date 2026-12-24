@@ -1,4 +1,5 @@
 use super::*;
+use crate::filter::Filter;
 
 impl Window {
     /// The graph of four concepts, once it is still: three with a relation to "Memory 0".
@@ -155,4 +156,67 @@ fn it_stays_where_the_person_left_it() {
     window.press(Key::Enter);
     assert_eq!(window.selected(), Some("Working method 3"));
     assert!((260.0..580.0).contains(&window.place("Working method 3").0));
+}
+
+#[test]
+fn a_row_of_the_panel_includes_a_project_or_hides_it() {
+    let mut window = Window::graph();
+    let at = window.place("Sleep 1");
+    let filter = |window: &Window| window.ui.state.graph.filter.clone();
+    window.click("Learning, 1 concept");
+    window.click("Work, 2 concepts");
+    window.click("Learning, included, 1 concept");
+    assert!(window.shows("1 project included", BUTTONS));
+    window.click("Clear");
+    assert_eq!(filter(&window), Filter::default());
+
+    // "Memory 0" is also in "Work".
+    window.click("Hide Learning");
+    assert!(window.shows("Memory 0", &["label"]));
+    window.click("Hide Work");
+    assert!(!window.shows("Memory 0", &["label"]));
+    assert!(!window.shows("Habit 2", &["label"]));
+    window.shortcut('a');
+    assert_eq!(window.ui.state.details.selected.len(), 2);
+    // Those selected come back while they are.
+    let mut hidden = window.ui.state.details.concepts.iter();
+    let hidden = hidden.find(|it| it.text("name") == Some("Memory 0"));
+    let hidden = hidden.unwrap().id.to_string();
+    window.update(|nesso| details::select(nesso, Some(hidden)));
+    assert!(window.shows("Memory 0", &["label"]));
+    window.press(Key::Escape);
+    window.click("Show Work");
+    assert!(window.shows("Memory 0", &["label"]));
+    window.click("1 project hidden");
+    assert_eq!(filter(&window), Filter::default());
+    assert!(!window.ui.state.graph.layout.is_moving());
+    assert!(map::near(window.place("Sleep 1"), at));
+}
+
+#[test]
+fn the_pointer_on_a_row_previews_it_until_the_row_goes_away() {
+    let mut window = Window::graph();
+    let (x, y) = window.find("Work, 2 concepts", BUTTONS);
+    window.ui.pointer_move(x, y);
+    window.frame();
+    assert!(window.ui.state.graph.pointed.is_some());
+    window.update(|nesso| {
+        nesso.graph.closed.insert(None);
+    });
+    assert_eq!(window.ui.state.graph.pointed, None);
+}
+
+#[test]
+fn show_on_graph_replaces_the_filter() {
+    let mut window = Window::graph();
+    window.click("Hide Learning");
+    window.update(|nesso| {
+        let project = nesso.graph.places.projects[1].id.to_string();
+        details::go(nesso, Some(project.clone()), None);
+        nesso.explorer.menu = Some((project, rune::PointerPress { x: 100.0, y: 200.0 }));
+    });
+    window.click_in_menu("Show on graph");
+    assert_eq!(window.ui.state.explorer.open, None);
+    assert!(window.shows("Health, included, 1 concept", BUTTONS));
+    assert!(window.shows("1 project included", BUTTONS));
 }

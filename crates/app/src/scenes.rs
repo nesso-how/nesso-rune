@@ -1,5 +1,6 @@
 //! The window in states worth a look, on made-up documents in temporary folders.
 
+use crate::filter::{Mark, Part};
 use crate::import::Phase as ImportPhase;
 use crate::messages::Question;
 use crate::search;
@@ -115,6 +116,17 @@ pub const SCENES: &[(&str, Scene)] = &[
         let concepts = n.details.concepts.iter().step_by(12);
         let concepts: Vec<_> = concepts.map(|it| it.id.to_string()).collect();
         details::select(n, concepts);
+    }),
+    ("graph-filter", |n| filter(n, None)),
+    ("graph-filter-narrow", |n| {
+        filter(n, None);
+        n.sidebar.set_width(200.0);
+        n.details.pane.set_width(200.0);
+    }),
+    ("graph-filter-selected", |n| filter(n, Some("Memory 0"))),
+    ("graph-filter-pointed", |n| {
+        filter(n, None);
+        n.graph.pointed = Some(project(n, 2));
     }),
     ("delete-concept", |n| {
         concept(n);
@@ -442,6 +454,43 @@ fn graph(nesso: &mut Nesso, count: usize) {
         nesso.run("project.add-concept", shared);
     }
     details::go(nesso, None, None);
+}
+
+/// The graph with three projects included, of which many concepts are in several, and one hidden.
+fn filter(nesso: &mut Nesso, selected: Option<&str>) {
+    graph(nesso, 60);
+    let group = |name| json!({ "name": name });
+    let studies = create(nesso, "group", group("Studies"));
+    create(nesso, "group", group("Archive"));
+    let hidden = json!({ "name": "Research methods for the summer course" });
+    let hidden = create(nesso, "project", hidden);
+    let projects = nesso.graph.places.projects.iter();
+    let projects: Vec<_> = projects.map(|place| place.id.to_string()).collect();
+    for project in &projects[..2] {
+        nesso.run("project.move", json!({ "id": project, "group": studies }));
+    }
+    let concepts = nesso.details.concepts.iter();
+    let concepts: Vec<_> = concepts.map(|it| it.id.to_string()).collect();
+    for (i, concept) in concepts.iter().enumerate() {
+        let shared = [(3, &projects[0]), (4, &projects[1]), (5, &hidden)];
+        for (_, project) in shared.iter().filter(|(every, _)| i % every == 0) {
+            let shared = json!({ "project": project, "concept": concept });
+            nesso.run("project.add-concept", shared);
+        }
+    }
+    let marks = [Mark::Included, Mark::Included, Mark::Included, Mark::Hidden];
+    for (i, mark) in marks.into_iter().enumerate() {
+        let part = project(nesso, i);
+        nesso.graph.filter.toggle(part, mark);
+    }
+    if let Some(name) = selected {
+        select(nesso, name);
+    }
+}
+
+/// In the order of the panel.
+fn project(nesso: &Nesso, i: usize) -> Part {
+    Part::Project(Some(nesso.graph.places.projects[i].id.clone()))
 }
 
 fn create(nesso: &mut Nesso, what: &str, fields: Json) -> String {
