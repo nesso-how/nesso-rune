@@ -52,7 +52,6 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 
 In this order for now, each defined when its turn comes:
 
-2. **Review,** the second plugin. It comes before agents, so that they find an API that two very different plugins already use, and before Reading, because it is smaller and needs nothing uncertain such as PDF.
 3. **Agents,** in this order:
    1. CLI and permissions.
    2. The Export and Import plugins (see "Export and import"). They are small, and try the permissions and the commands of plugins before agents use them.
