@@ -109,7 +109,7 @@ Errors are like the core's, with more codes, all in the host's `ErrorCode`. They
 
 ### Agents and the CLI
 
-`nesso help` explains the CLI, for people and agents. `cli::run` has the open window do what was typed, or does it itself when there is none. The reasons behind it:
+`nesso help` explains the CLI in short, and `nesso help run` has the rest, which agents need. `cli::run` has the open window do what was typed, or does it itself when there is none. The reasons behind it:
 
 - **From the terminal nobody counts as the person,** because a command doesn't show who wrote it. Whoever gives no name with `--as` is "Terminal", which needs a permission too, so an agent that forgets its name can't act as the person. There is no secret for each agent: it would be in a file that other programs of the user can read as well.
 - **A name is in lowercase,** so no two differ by their case alone, and can't be one that could be taken for the person, for "Terminal", or for a plugin.

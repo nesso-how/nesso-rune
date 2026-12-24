@@ -14,7 +14,7 @@ use crate::{
 };
 use nesso_core::{ErrorCode as Core, FieldKind, Permissions, nesso_types};
 use serde_json::{Map, Number, Value as Json, json};
-use std::{fmt::Write, fs, io::Read, path::PathBuf};
+use std::{collections::BTreeMap, fmt::Write, fs, io::Read, path::PathBuf};
 
 /// Who asks for something, and what.
 #[derive(Debug, PartialEq)]
@@ -166,7 +166,7 @@ impl Request {
                 (None, [file]) if !file.starts_with('-') => fs::read_to_string(file)
                     .map_err(|error| refuse(&format!("run: can't read {file}: {error}")))?,
                 _ => {
-                    let problem = "run: pass a file, -e and the code, or the code as input";
+                    let problem = "run: pass a file, -e and the code, or the code as input; see nesso help run";
                     return Err(refuse(problem));
                 }
             }),
@@ -275,7 +275,8 @@ fn params(command: &Command, flags: &[String]) -> Result<Json, Error> {
     Ok(params.into())
 }
 
-/// With no words, everything; otherwise one command. It needs no document.
+/// Of everything in short, of scripts with all that an agent needs, or of one command. It needs no
+/// document.
 fn help(words: &[String], files: impl IntoIterator<Item = Sources>) -> Result<String, Error> {
     let (mut commands, mut types) = (commands(), nesso_types());
     for files in files {
@@ -283,18 +284,21 @@ fn help(words: &[String], files: impl IntoIterator<Item = Sources>) -> Result<St
         commands.extend(manifest.commands);
         types.extend(manifest.types);
     }
-    let typed = |command: &Command| command.id.replace('.', " ");
     let mut text = String::new();
-    let own = |word: &String| ["help", "run"].contains(&word.as_str());
-    if words.first().is_none_or(own) {
-        text += include_str!("cli/help.txt");
-        text += "\nCommands:\n";
-        let width = commands.iter().map(|command| command.id.len()).max();
-        for command in &commands {
-            let (name, width) = (typed(command), width.unwrap_or_default());
-            writeln!(text, "  {name:width$}  {}", command.label).ok();
+    let first = words.first().map_or("help", String::as_str);
+    if first == "help" {
+        let mut groups = BTreeMap::<_, Vec<_>>::new();
+        for (group, action) in commands.iter().filter_map(|it| it.id.rsplit_once('.')) {
+            groups.entry(group).or_default().push(action);
         }
-        text += "\nRecord types, with their fields:\n";
+        let width = groups.keys().map(|group| group.len()).max();
+        let width = width.unwrap_or_default();
+        for (group, actions) in groups {
+            writeln!(text, "  {group:width$}  {}", actions.join(", ")).ok();
+        }
+        text = format!(include_str!("cli/help.txt"), commands = text);
+    } else if first == "run" {
+        text += include_str!("cli/help-run.txt");
         for (name, declared) in &types {
             let fields = declared.fields.iter().map(|(name, field)| {
                 let optional = if field.required { "" } else { ", optional" };
@@ -305,7 +309,8 @@ fn help(words: &[String], files: impl IntoIterator<Item = Sources>) -> Result<St
         }
     } else {
         let command = find(&words.join("."), commands)?;
-        writeln!(text, "nesso {}\n{}", typed(&command), command.label).ok();
+        let typed = command.id.replace('.', " ");
+        writeln!(text, "nesso {typed}\n{}", command.label).ok();
         for (name, field) in &command.params {
             let optional = if field.required { "" } else { " (optional)" };
             writeln!(text, "  --{name}  {}{optional}", expected(&field.kind)).ok();

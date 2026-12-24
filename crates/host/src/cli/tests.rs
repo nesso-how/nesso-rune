@@ -227,11 +227,17 @@ fn help_needs_no_document() {
         answer(args, "".as_bytes(), folder, plugins, files).map(Result::unwrap)
     };
     let all = ask(&[]).unwrap();
-    for line in ["nesso run FILE", "concept create", "tally test", "Test it"] {
+    for line in [
+        "concept   create, update",
+        "tally     test\n",
+        "nesso help run",
+    ] {
         assert!(all.contains(line), "{line}");
     }
     assert_eq!(ask(&["help"]).as_ref(), Ok(&all));
-    assert_eq!(ask(&["run", "--help"]).as_ref(), Ok(&all));
+    let scripts = ask(&["help", "run"]).unwrap();
+    assert!(scripts.contains("concept: name (text)"), "{scripts}");
+    assert_eq!(ask(&["run", "--help"]).as_ref(), Ok(&scripts));
     let one = "nesso tally test\nTest it\n  --times  a finite number (optional)";
     assert_eq!(ask(&["help", "tally", "test"]).as_deref(), Ok(one));
     assert_eq!(ask(&["tally", "test", "--help"]).as_deref(), Ok(one));
