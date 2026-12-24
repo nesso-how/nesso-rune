@@ -39,7 +39,6 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 
 **To try by hand.** What needs gestures or a real window is merged after its tests and listed here. Remove each once tried.
 
-- Moving the pointer along the projects beside the graph previews each one without a flicker, and moving it over the concepts lights up their projects in the panel.
 - Hiding the panels on macOS: with the Explorer hidden, its button and the title of the center start after the system's buttons, also on leaving full screen, and the header still moves the window.
 - On a system in Italian, the installed app opens in Italian, with the menu bar and the dialog to choose a file.
 - The dot of a box, and that of a concept dropped on a box: whether it is clear what will be connected.
