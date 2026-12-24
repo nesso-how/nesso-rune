@@ -108,7 +108,7 @@ fn only_a_view_can_have_a_scene() {
     let mut window = with_sections("concept");
     window.rename("Scene");
     assert_eq!(window.stopped(), ["One", "Any"]);
-    assert!(window.shows(plugins::SHOW_ALL, BUTTONS));
+    assert!(window.shows("Show everything", BUTTONS));
     let problem = "ui.scene: only a view can have one, not a section or a list";
     assert!(window.ui.accessibility_json().to_string().contains(problem));
 }

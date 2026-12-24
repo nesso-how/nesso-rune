@@ -3,7 +3,7 @@
 use crate::{details, plugins, window::Nesso};
 use nesso_host::View;
 use nesso_ui::components::icon_button::icon_button;
-use nesso_ui::{Theme, icons};
+use nesso_ui::{Theme, icons, t};
 use rune::{El, Tx};
 use serde_json::json;
 
@@ -31,11 +31,17 @@ pub fn actions(nesso: &Nesso, theme: &'static Theme) -> Vec<El> {
             .build(theme)
     };
     let mut actions = vec![
-        step(&icons::UNDO, "Undo", "Mod+Z", "history.undo", undo),
-        step(&icons::REDO, "Redo", "Mod+Shift+Z", "history.redo", redo),
+        step(&icons::UNDO, t!("undo"), "Mod+Z", "history.undo", undo),
+        step(
+            &icons::REDO,
+            t!("redo"),
+            "Mod+Shift+Z",
+            "history.redo",
+            redo,
+        ),
     ];
     if nesso.explorer.open.is_some() {
-        let button = icon_button(&icons::PLUS, "New concept");
+        let button = icon_button(&icons::PLUS, t!("new-concept"));
         actions.push(button.on_press(new_concept).build(theme));
     }
     actions

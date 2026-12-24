@@ -6,14 +6,14 @@ use crate::{
     window::{Event, Nesso, NotOpen, Phase, Start},
 };
 use nesso_core::Id;
-use nesso_host::{Error, storage::Recovery};
-use nesso_ui::Theme;
+use nesso_host::{Error, ErrorCode, storage::Recovery};
 use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::checkbox::Checkbox;
 use nesso_ui::components::confirmation::confirmation;
 use nesso_ui::components::empty_state::empty_state;
 use nesso_ui::components::notice::notice;
-use rune::{El, LocalTime, Tx, locale::DateLocaleData, row};
+use nesso_ui::{Theme, language::date, plural, t};
+use rune::{El, Tx, row};
 use serde_json::json;
 
 /// The key of the button that replaces the document with an empty one.
@@ -53,7 +53,7 @@ pub fn question(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
     let close = |nesso: &mut Nesso| nesso.question = None;
     // Whether it is on, and what it says.
     let mut choice = None;
-    let (mut no, mut yes) = ("Cancel", "Delete");
+    let (mut no, mut yes) = (t!("cancel"), t!("delete"));
     let (title, text) = match question {
         Question::DeleteProject {
             name,
@@ -62,74 +62,58 @@ pub fn question(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
             ..
         } => {
             if *only_here > 0 {
-                let label = match only_here {
-                    1 => "Keep the concept that is only in this project".into(),
-                    n => format!("Keep the {n} concepts that are only in this project"),
-                };
+                let label = plural!("question.delete-project.keep", *only_here);
                 choice = Some((*keep, label));
             }
             (
-                format!("Delete “{name}”?"),
-                "Concepts that are only in this project are deleted too, with their relations. \
-                 The others stay in the graph. You can undo this."
-                    .into(),
+                t!("question.delete-project.title", name = name),
+                t!("question.delete-project.text").into(),
             )
         }
         Question::DeleteGroup { name, .. } => (
-            format!("Delete the group “{name}”?"),
-            "Its projects stay, without a group. You can undo this.".into(),
+            t!("question.delete-group.title", name = name),
+            t!("question.delete-group.text").into(),
         ),
         Question::DeleteSelected {
             shared,
             emptied,
             also,
         } => {
-            let label = match emptied.len() {
-                0 => None,
-                1 => Some("Also delete the project that is left empty".into()),
-                n => Some(format!("Also delete the {n} projects that are left empty")),
-            };
-            choice = label.map(|label| (*also, label));
-            let concept = nesso.details.concept();
-            let what = concept.map_or_else(
-                || nesso.details.count(),
-                |concept| format!("“{}”", name(concept)),
-            );
-            let text = match (concept, shared) {
-                (Some(_), 0) => "Its relations are deleted too. You can undo this.".into(),
-                (Some(_), _) => format!(
-                    "It is in {} projects, and is deleted from all of them, with its relations. \
-                     You can undo this.",
-                    nesso.details.projects.len()
-                ),
-                (None, 0) => "Concepts are deleted with their relations. You can undo this.".into(),
-                (None, _) => format!(
-                    "{} in several projects. Concepts are deleted from all their projects, with \
-                     their relations. You can undo this.",
-                    match shared {
-                        1 => "One of the concepts is".into(),
-                        n => format!("{n} of the concepts are"),
+            if !emptied.is_empty() {
+                choice = Some((*also, plural!("question.also-emptied", emptied.len())));
+            }
+            let details = &nesso.details;
+            if let Some(concept) = details.concept() {
+                let text = match shared {
+                    0 => t!("question.delete-concept.text").into(),
+                    _ => {
+                        let projects = details.projects.len();
+                        t!("question.delete-concept.shared", projects = projects)
                     }
-                ),
-            };
-            (format!("Delete {what}?"), text)
+                };
+                let name = name(concept);
+                (t!("question.delete-concept.title", name = name), text)
+            } else {
+                let text = match shared {
+                    0 => t!("question.delete-several.text").into(),
+                    _ => plural!("question.delete-several.shared", *shared),
+                };
+                let what = details.count();
+                (t!("question.delete-several.title", what = what), text)
+            }
         }
         Question::Unsaved(reason) => {
-            (no, yes) = ("Keep open", "Close without saving");
+            (no, yes) = (t!("question.unsaved.no"), t!("question.unsaved.yes"));
             (
-                "Close without saving?".into(),
-                format!("The last changes aren't saved and would be lost. {reason}."),
+                t!("question.unsaved.title").into(),
+                t!("question.unsaved.text", reason = reason),
             )
         }
         Question::StartFromEmpty(date) => {
-            yes = "Start from empty";
+            yes = t!("start-from-empty");
             (
-                "Start from empty?".into(),
-                format!(
-                    "You can still restore the backup from {date}. If you start from empty, the \
-                     document and its backups are set aside in their folder, and Nesso no longer \
-                     offers to restore them."
-                ),
+                t!("question.start-from-empty.title").into(),
+                t!("question.start-from-empty.text", date = date),
             )
         }
     };
@@ -193,22 +177,22 @@ pub fn notices(nesso: &Nesso, theme: &'static Theme) -> impl Iterator<Item = El>
         }
     };
     let problem = |key, title, error: &Error| {
-        let button = Button::new("Retry")
+        let button = Button::new(t!("retry"))
             .variant(ButtonVariant::Outline)
             .on_press(retry);
-        notice(theme, key, title, &error.message, button)
+        notice(theme, key, title, &explain(error, About::Document), button)
     };
     let save = nesso.problems.save.as_ref();
     let backup = nesso.problems.backup.as_ref();
     let refused = nesso.refused.as_ref().map(|reason| {
-        let dismiss = Button::new("Dismiss")
+        let dismiss = Button::new(t!("notice.dismiss"))
             .variant(ButtonVariant::Outline)
             .on_press(|nesso: &mut Nesso| nesso.refused = None);
-        notice(theme, "refused", "That didn't work", reason, dismiss)
+        notice(theme, "refused", t!("notice.refused"), reason, dismiss)
     });
     [
-        save.map(|error| problem("save", "The last changes aren't saved", error)),
-        backup.map(|error| problem("backup", "Today's backup is missing", error)),
+        save.map(|error| problem("save", t!("notice.save"), error)),
+        backup.map(|error| problem("backup", t!("notice.backup"), error)),
         refused,
     ]
     .into_iter()
@@ -216,46 +200,70 @@ pub fn notices(nesso: &Nesso, theme: &'static Theme) -> impl Iterator<Item = El>
 }
 
 pub fn not_open(theme: &'static Theme, (error, recovery): &NotOpen) -> El {
-    let title = "Your document didn't open";
+    let title = t!("not-open.title");
+    let reason = explain(error, About::Document);
     let Some(Recovery { backup, .. }) = recovery else {
-        let quit = Button::new("Quit")
+        let quit = Button::new(t!("quit"))
             .variant(ButtonVariant::Submit)
             .on_press(|_: &mut Nesso, tx: &mut Tx| tx.request_quit());
-        return empty_state(theme, title, &error.message, Some(quit.build(theme)));
+        return empty_state(theme, title, &reason, Some(quit.build(theme)));
     };
     let date = backup.as_ref().map(|backup| date(backup.date));
-    let backups = match &date {
-        Some(date) => format!(
-            "The latest backup that can be read is from {date}. Restoring it loses what you \
-             changed later."
-        ),
-        None => "There is no backup that can be read.".into(),
+    let detail = match &date {
+        Some(date) => t!("not-open.backup", reason = reason, date = date),
+        None => t!("not-open.no-backup", reason = reason),
     };
     let restore = backup.as_ref().map(|backup| {
         let path = backup.path.clone();
         let press = move |nesso: &mut Nesso, tx: &mut Tx| {
             nesso.handle(Event::Replace(Start::Backup(path.clone())), tx);
         };
-        let restore = Button::new("Restore").variant(ButtonVariant::Submit);
+        let restore = Button::new(t!("restore")).variant(ButtonVariant::Submit);
         restore.on_press(press).build(theme)
     });
     let start = move |nesso: &mut Nesso, tx: &mut Tx| match &date {
         Some(date) => nesso.question = Some(Question::StartFromEmpty(date.clone())),
         None => nesso.handle(Event::Replace(Start::Empty), tx),
     };
-    let start = Button::new("Start from empty")
+    let start = Button::new(t!("start-from-empty"))
         .variant(ButtonVariant::Outline)
         .on_press(start);
     let start = start.build(theme).key(START);
     let buttons = row().gap(8.0).children(restore).child(start);
-    let detail = format!("{}. {backups}", error.message);
     empty_state(theme, title, &detail, Some(buttons))
 }
 
-/// When a backup was made, on the person's clock.
-pub fn date(at: i64) -> String {
-    let at = LocalTime::at(at);
-    let month = &DateLocaleData::default().months[at.month as usize - 1];
-    let (day, year, hour, minute) = (at.day, at.year, at.hour, at.minute);
-    format!("{day} {month} {year}, {hour:02}:{minute:02}")
+/// What an error is about, which its code alone doesn't say.
+#[derive(Clone, Copy)]
+pub enum About {
+    Document,
+    /// One of the previous Nesso, to import.
+    Backup,
+}
+
+/// The errors a person can meet, in their language. The others stay as the host says them, in
+/// English: they are for who writes plugins, or shouldn't happen.
+pub fn explain(error: &Error, about: About) -> String {
+    use About::{Backup, Document};
+    let message = &error.message;
+    let text = match (error.code, about, &error.reason) {
+        (ErrorCode::Core(nesso_core::ErrorCode::IdenticalRelations), ..) => {
+            t!("error.identical-relations")
+        }
+        (ErrorCode::InUse, ..) => t!("error.in-use"),
+        (ErrorCode::Missing, ..) => t!("error.missing"),
+        (ErrorCode::NewerFormat, Document, _) => t!("error.newer"),
+        (ErrorCode::NewerFormat, Backup, _) => t!("error.backup-newer"),
+        (ErrorCode::OlderFormat, ..) => t!("error.backup-older"),
+        (ErrorCode::Disk, _, Some(reason)) => return t!("error.disk", reason = reason),
+        (ErrorCode::Damaged, Document, Some(reason)) => {
+            return t!("error.damaged", reason = reason);
+        }
+        (ErrorCode::Damaged, Backup, Some(reason)) => {
+            return t!("error.backup-damaged", reason = reason);
+        }
+        (ErrorCode::Damaged, Backup, None) => t!("error.backup-unknown"),
+        _ => message,
+    };
+    text.into()
 }

@@ -42,6 +42,7 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 - Cmd+C and Cmd+V on the same map: where the copies land, and pasting several times in a row.
 - Moving the pointer along the projects beside the graph previews each one without a flicker, and moving it over the concepts lights up their projects in the panel.
 - Hiding the panels on macOS: with the Explorer hidden, its button and the title of the center start after the system's buttons, also on leaving full screen, and the header still moves the window.
+- On a system in Italian, the installed app opens in Italian, with the menu bar and the dialog to choose a file.
 
 **Done when** the maintainer has tried it for some hours on real projects. If the old Nesso is still the one they go back to, we find out why before going on.
 
@@ -49,7 +50,7 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 
 In this order for now, each defined when its turn comes:
 
-2. **Review,** the second plugin. It comes before agents, so that they find an API that two very different plugins already use, and before Reading, because it is smaller and needs nothing uncertain such as PDF. It starts with translating the app (see "Languages"), while there are few texts and before a second plugin adds its own, and with the way views are written (see "Writing a view"), so that Review doesn't have to be rewritten.
+2. **Review,** the second plugin. It comes before agents, so that they find an API that two very different plugins already use, and before Reading, because it is smaller and needs nothing uncertain such as PDF. It starts with the translations of plugins (see "Languages"), before a second one adds its own texts, and with the way views are written (see "Writing a view"), so that Review doesn't have to be rewritten.
 3. **Agents,** in this order:
    1. CLI and permissions.
    2. Settings: appearance, active plugins, backups, and the agents connected, with their permissions.
@@ -195,14 +196,14 @@ export const views = {
 
 **Languages**
 
-The app is in English and Italian at first, in the language of the system; choosing it by hand comes with the settings, and Chinese, which the current Nesso has, later. The app's texts go through `rune-i18n`, which has plurals, dates, and the languages of the system. A text without a translation shows in English.
+Choosing the language by hand comes with the settings, and Chinese, which the current Nesso has, later.
 
-Each plugin brings its own translations. A text is written in the same way in the manifest and in the code, either plain or by language, with English required:
+Each plugin brings its own translations. A text is written in the same way in the manifest and in the code, either plain or by language, with English required, which also shows where a translation is missing:
 
 - In the manifest: `"label": { "en": "Review", "it": "Ripasso" }`.
 - In the code: `nesso.text({ en: "Start", it: "Inizia" })` gives the one to show, and a view is drawn again when the language changes. There are no files of messages or keys to keep aligned.
 
-Dates and durations, such as "in 3 days", are decided with Review, the first that shows them.
+How plugins write dates and durations, such as "in 3 days", is decided with Review, the first that shows them.
 
 **Themes**
 

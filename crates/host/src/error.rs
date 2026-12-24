@@ -5,12 +5,32 @@ use std::fmt;
 pub struct Error {
     pub code: ErrorCode,
     pub message: String,
+    /// What went wrong, in the words of who refused, for who writes the message in another language.
+    /// The message has it too.
+    pub reason: Option<String>,
 }
 
 impl Error {
     pub(crate) fn new(code: ErrorCode, message: impl Into<String>) -> Self {
-        let message = message.into();
-        Self { code, message }
+        Self {
+            code,
+            message: message.into(),
+            reason: None,
+        }
+    }
+
+    /// `message` writes the message around the reason.
+    pub(crate) fn because(
+        code: ErrorCode,
+        reason: impl fmt::Display,
+        message: impl FnOnce(&str) -> String,
+    ) -> Self {
+        let reason = reason.to_string();
+        Self {
+            code,
+            message: message(&reason),
+            reason: Some(reason),
+        }
     }
 }
 
@@ -101,18 +121,16 @@ pub(crate) fn in_use() -> Error {
 }
 
 pub(crate) fn damaged(reason: impl fmt::Display) -> Error {
-    Error::new(
-        ErrorCode::Damaged,
-        format!("The document can't be read ({reason}); restore a backup, or start from empty"),
-    )
+    Error::because(ErrorCode::Damaged, reason, |reason| {
+        format!("The document can't be read ({reason}); restore a backup, or start from empty")
+    })
 }
 
 pub(crate) fn disk(reason: impl fmt::Display) -> Error {
-    Error::new(
-        ErrorCode::Disk,
+    Error::because(ErrorCode::Disk, reason, |reason| {
         format!(
             "The disk can't be read or written ({reason}); check its free space and permissions, \
              then try again"
-        ),
-    )
+        )
+    })
 }

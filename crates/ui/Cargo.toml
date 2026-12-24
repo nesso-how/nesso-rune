@@ -9,11 +9,16 @@ workspace = true
 
 [dependencies]
 rune.workspace = true
+rune-i18n = { workspace = true, features = ["runtime"] }
 rune-kit = { workspace = true, features = ["extra-widgets", "menu", "node-graph", "shell-layout"] }
 rune-markdown.workspace = true
 
+[build-dependencies]
+rune-i18n = { workspace = true, features = ["codegen"] }
+
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std"] }
+serde_json = "1"
 
 [[example]]
 name = "gallery"

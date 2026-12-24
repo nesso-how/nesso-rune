@@ -12,7 +12,7 @@ use nesso_ui::components::choice::{Choice, ComboboxState, choice};
 use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::list_row::{ControlSize, ListRow};
 use nesso_ui::components::text_field::field;
-use nesso_ui::{Theme, icons};
+use nesso_ui::{Theme, icons, t};
 use rune::{El, Tx, col, row, text};
 use serde_json::{Value as Json, json};
 use std::{collections::BTreeSet, sync::Arc};
@@ -130,7 +130,10 @@ pub fn kind(document: &Document, relation: &Record) -> String {
 
 /// A list for each direction that has connections.
 pub fn view(nesso: &Nesso, theme: &'static Theme) -> impl Iterator<Item = El> {
-    let lists = [("Connects to", true), ("Connected from", false)];
+    let lists = [
+        (t!("connections.to"), true),
+        (t!("connections.from"), false),
+    ];
     lists.into_iter().filter_map(move |(label, leaves)| {
         let all = nesso.details.connections.all.iter();
         let mut those = all.filter(|c| c.leaves == leaves).peekable();
@@ -162,7 +165,7 @@ fn connection_row(theme: &'static Theme, connection: &Connection) -> El {
         .control_size(ControlSize::Small)
         .title_with(|_, _| title);
     if !connection.here {
-        return row.build(theme).px(10.0).help("Not in this project");
+        return row.build(theme).px(10.0).help(t!("not-in-this-project"));
     }
     let id = connection.other.id.to_string();
     row.on_press(move |nesso: &mut Nesso| {
@@ -180,11 +183,11 @@ pub fn relations(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -
     };
     let kind = Choice {
         key: TYPE,
-        label: "Type",
+        label: t!("relation.type"),
         value,
         names: &connections.kinds,
-        create: |name| format!("Create “{name}”"),
-        clear: "Clear type",
+        create: |name| t!("create-name", name = name),
+        clear: t!("relation.clear-type"),
     };
     let kind = choice(
         theme,
@@ -206,19 +209,27 @@ pub fn relations(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -
     };
     let mut selected = nesso.details.selected_relations();
     let (Some(relation), None) = (selected.next(), selected.next()) else {
-        let button = Button::new("Invert").variant(ButtonVariant::Outline);
+        let button = Button::new(t!("relation.invert")).variant(ButtonVariant::Outline);
         return vec![kind, button.on_press(invert).build(theme)];
     };
-    let rows = ["From", "To"].into_iter().zip(ends(relation));
-    let rows = rows.filter_map(|(end, id)| {
+    let rows = [true, false].into_iter().zip(ends(relation));
+    let rows = rows.filter_map(|(is_source, id)| {
         let mut concepts = nesso.details.concepts.iter();
         let concept = name(concepts.find(|concept| concept.id == *id)?);
         let (shown, id) = (concept.to_owned(), id.to_string());
+        let (end, label) = if is_source {
+            (
+                t!("relation.from"),
+                t!("relation.from-concept", name = concept),
+            )
+        } else {
+            (t!("relation.to"), t!("relation.to-concept", name = concept))
+        };
         let end_name = text(end)
             .font(theme.ty.ui)
             .color(theme.c.text_muted)
             .w(34.0);
-        let row = ListRow::new(format!("{end} {concept}"))
+        let row = ListRow::new(label)
             .control_size(ControlSize::Small)
             .leading(end_name)
             .title_with(move |_, ink| text(shown).font(theme.ty.ui_medium).color(ink).wrap())
@@ -227,15 +238,15 @@ pub fn relations(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -
             });
         Some(row.build(theme).key(end).px(10.0))
     });
-    let rows = col().role("list").label("Concepts").children(rows);
-    let invert = icon_button(&icons::ARROW_UP_DOWN, "Invert").on_press(invert);
+    let rows = col().role("list").label(t!("concepts")).children(rows);
+    let invert = icon_button(&icons::ARROW_UP_DOWN, t!("relation.invert")).on_press(invert);
     let concepts = row()
         .w_full()
         .gap(4.0)
         .center_y()
         .child(rows.grow(1.0).shrink().min_w(0.0))
         .child(invert.build(theme));
-    vec![kind, field(theme, "Concepts", concepts)]
+    vec![kind, field(theme, t!("concepts"), concepts)]
 }
 
 /// Changes each of the selected relations.

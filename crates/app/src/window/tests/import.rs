@@ -1,5 +1,5 @@
 use super::*;
-use crate::import::{Effect, Event, NAME, Phase as Import, step};
+use crate::import::{Effect, Event, Phase as Import, step};
 use rune::machine::{Attempt, Seq};
 
 /// The first launch, with a backup to import. Returns its file too.
@@ -32,7 +32,7 @@ fn is_empty(window: &Window) -> bool {
 #[test]
 fn the_latest_backup_is_imported_and_undone_whole() {
     let (mut window, _) = first_launch();
-    window.click(NAME);
+    window.click("Import from Nesso");
     wait_ready(&mut window);
     assert!(is_empty(&window), "it only shows what is there");
     window.click("Import");
@@ -66,7 +66,7 @@ fn the_search_imports_next_to_what_is_there() {
 fn the_toast_goes_away_with_time_or_with_another_change() {
     for change in [false, true] {
         let (mut window, _) = first_launch();
-        window.click(NAME);
+        window.click("Import from Nesso");
         wait_ready(&mut window);
         window.click("Import");
         assert!(window.ui.state.import.toast.is_some());
@@ -86,7 +86,7 @@ fn without_a_backup_or_with_a_wrong_one_another_can_be_chosen() {
     let (mut window, file) = first_launch();
     let other = file.with_file_name("mine.json");
     fs::rename(&file, &other).unwrap();
-    window.click(NAME);
+    window.click("Import from Nesso");
     wait(&mut window, |phase| matches!(phase, Import::NotFound));
     fs::write(&file, "{}").unwrap();
     for wrong in [file.clone(), file.with_file_name("missing.json")] {
@@ -105,7 +105,7 @@ fn without_a_backup_or_with_a_wrong_one_another_can_be_chosen() {
 #[test]
 fn a_refused_import_adds_nothing_and_says_why() {
     let (mut window, _) = first_launch();
-    window.click(NAME);
+    window.click("Import from Nesso");
     wait_ready(&mut window);
     let open = mem::replace(&mut window.ui.state.phase, Phase::Closing);
     window.click("Import");
@@ -137,7 +137,7 @@ fn a_late_answer_changes_nothing() {
 #[test]
 fn a_map_looks_as_in_the_previous_nesso() {
     let (mut window, _) = first_launch();
-    window.click(NAME);
+    window.click("Import from Nesso");
     wait_ready(&mut window);
     window.click("Import");
     // Seen from the source, a positive bend goes to the right: down, for a target on the right.

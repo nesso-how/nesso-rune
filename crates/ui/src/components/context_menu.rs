@@ -4,7 +4,7 @@ use rune_kit::Menu;
 pub use rune_kit::{MenuEntry, MenuItem};
 
 use super::icon_button::icon_button;
-use crate::{Theme, icons};
+use crate::{Theme, icons, t};
 
 /// The "…" button of a context menu. `open` gets where the menu goes: at the pointer, or under the
 /// button if it is pressed from the keyboard.
@@ -16,7 +16,7 @@ pub fn menu_button<S: 'static>(theme: &Theme, open: impl Fn(&mut S, PointerPress
         let under = PointerPress { x, y: y + height };
         open(state, tx.press_point().map_or(under, |at| at.window()));
     };
-    let more = icon_button(&icons::ELLIPSIS, "More").on_press(press);
+    let more = icon_button(&icons::ELLIPSIS, t!("more")).on_press(press);
     more.build(theme).drawn_rect_into(&drawn)
 }
 

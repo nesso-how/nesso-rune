@@ -10,6 +10,7 @@ use crate::{
 };
 use nesso_core::Record;
 use nesso_host::records;
+use nesso_ui::t;
 use rune::Tx;
 use rune::machine::{Attempt, Effects, Seq};
 use rune_psychoscript::Data;
@@ -146,8 +147,7 @@ fn handle(nesso: &mut Nesso, event: Event, tx: &mut Tx) {
                 }
             }
             Effect::Refuse => {
-                let why = "The clipboard is empty or can't be read; copy the concepts again";
-                nesso.refused = Some(why.into());
+                nesso.refused = Some(t!("error.clipboard").into());
             }
         }
     }
@@ -248,7 +248,7 @@ fn add(nesso: &mut Nesso, copied: Copied, tx: &mut Tx) -> bool {
     let view = center::shown(nesso);
     if let Some(view) = view.filter(|view| nesso.plugins.is_stopped(&view.id)) {
         // It can't say how it pastes, and after a cut what it kept about them would be lost.
-        let why = format!("{} has stopped; try it again, then paste", view.label);
+        let why = t!("error.paste-stopped", name = view.label);
         nesso.refused = Some(why);
         return false;
     }

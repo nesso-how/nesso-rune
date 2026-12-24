@@ -5,7 +5,6 @@ use crate::{
     connections::{self, Connections},
     explorer::{self, name},
     filter_panel,
-    import::count,
     messages::Question,
     plugins, search,
     window::{Nesso, panel_button, shortcut},
@@ -18,7 +17,7 @@ use nesso_ui::components::note_editor::{Note, TextArea, note_editor};
 use nesso_ui::components::panel_header::{back, title, window_header};
 use nesso_ui::components::split_view::{PaneState, pane};
 use nesso_ui::components::text_field::{TextInput, field, text_field};
-use nesso_ui::{ScrollBar, Theme, icons};
+use nesso_ui::{ScrollBar, Theme, icons, language, plural, t};
 use rune::{El, Key, PointerPress, ScrollSpec, TextEdit, Tx, col, el, icon, text};
 use serde_json::{Map, Value as Json, json};
 use std::{
@@ -150,11 +149,16 @@ impl Details {
 
     /// What is selected, like "2 concepts and 1 relation".
     pub fn count(&self) -> String {
-        let concepts = (self.selected_concepts().count(), "concept");
-        let relations = (self.selected_relations().count(), "relation");
-        let counts = [concepts, relations].into_iter().filter(|(n, _)| *n > 0);
-        let counts: Vec<_> = counts.map(|(n, what)| count(n, what)).collect();
-        counts.join(" and ")
+        let mut counts = Vec::new();
+        let (concepts, relations) = (self.selected_concepts(), self.selected_relations());
+        let (concepts, relations) = (concepts.count(), relations.count());
+        if concepts > 0 {
+            counts.push(plural!("count.concepts", concepts));
+        }
+        if relations > 0 {
+            counts.push(plural!("count.relations", relations));
+        }
+        language::list(&counts)
     }
 }
 
@@ -370,14 +374,14 @@ pub fn on_key(nesso: &mut Nesso, key: &Key) -> bool {
 
 /// Hides and shows the panel.
 pub fn panel_toggle(nesso: &Nesso, theme: &'static Theme) -> El {
-    let is_open = nesso.details.pane.is_open();
-    panel_button(
-        theme,
-        &icons::PANEL_RIGHT,
-        "the details",
-        is_open,
-        |nesso| &mut nesso.details.pane,
-    )
+    let label = if nesso.details.pane.is_open() {
+        t!("details.hide")
+    } else {
+        t!("details.show")
+    };
+    panel_button(theme, &icons::PANEL_RIGHT, label, |nesso| {
+        &mut nesso.details.pane
+    })
 }
 
 /// Puts the cursor in one of its fields, showing it if it is hidden.
@@ -405,13 +409,13 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<E
         let more = menu(nesso, theme, overlays);
         let heading = match nesso.explorer.open {
             Some(_) => back(theme, project, |nesso: &mut Nesso| select(nesso, None)),
-            None if several => title(theme, "Selection"),
-            None if has_relations => title(theme, "Relation"),
-            None => title(theme, "Concept"),
+            None if several => title(theme, t!("details.selection")),
+            None if has_relations => title(theme, t!("relation")),
+            None => title(theme, t!("concept")),
         };
         (heading, Some(more))
     } else {
-        (title(theme, "Project"), None)
+        (title(theme, t!("project")), None)
     };
     let actions = more.into_iter().chain([panel_toggle(nesso, theme)]);
     let mut sections = Vec::new();
@@ -459,7 +463,7 @@ fn texts(details: &Details, theme: &'static Theme) -> Vec<El> {
         }
     };
     let name = TextInput::new(&details.name)
-        .placeholder("Untitled")
+        .placeholder(t!("untitled"))
         .on_edit(|nesso: &mut Nesso| &mut nesso.details.name)
         .on_key(|nesso: &mut Nesso, key, _| {
             if key.key == Key::Escape {
@@ -475,8 +479,8 @@ fn texts(details: &Details, theme: &'static Theme) -> Vec<El> {
         .on_focus_change(visit);
     let note = TextArea::new(&details.note.edit)
         .placeholder(match details.concept() {
-            Some(_) => "Write it in your own words",
-            None => "What are you studying, and why?",
+            Some(_) => t!("details.concept-note"),
+            None => t!("details.project-note"),
         })
         .on_focus_change(visit);
     let changed = |nesso: &mut Nesso| {
@@ -487,10 +491,10 @@ fn texts(details: &Details, theme: &'static Theme) -> Vec<El> {
         save(nesso);
     };
     vec![
-        text_field(theme, "Name", name).key(NAME),
+        text_field(theme, t!("name"), name).key(NAME),
         note_editor(
             theme,
-            "Note",
+            t!("note"),
             &details.note.edit,
             note,
             |nesso: &mut Nesso| &mut nesso.details.note,
@@ -519,7 +523,8 @@ fn projects(nesso: &Nesso, theme: &'static Theme) -> El {
         let id = project.id.to_string();
         let mut row = ListRow::new(name(project));
         if selected > 1 {
-            let (shown, count) = (name(project).to_owned(), format!("{count} of {selected}"));
+            let count = t!("details.some-of", some = count, all = selected);
+            let shown = name(project).to_owned();
             let detail = text(count.clone()).font(theme.ty.small);
             row = ListRow::new(format!("{shown}, {count}"))
                 .title_with(move |font, ink| text(shown).font(font).color(ink).truncate())
@@ -532,12 +537,12 @@ fn projects(nesso: &Nesso, theme: &'static Theme) -> El {
             })
             .build(theme)
     });
-    let add = ListRow::new("Add to project")
+    let add = ListRow::new(t!("add-to-project"))
         .key(search::ADD)
         .leading(icon(&icons::PLUS, 16.0).color(theme.c.icon_muted))
         .on_press(search::add_to_project);
     let add = nesso.details.concept().map(|_| add.build(theme));
-    list(theme, "Projects", rows.chain(add))
+    list(theme, t!("projects"), rows.chain(add))
 }
 
 /// Rows under a label.
@@ -558,12 +563,13 @@ fn menu(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
     let mut menu = context_menu("details-menu", nesso.details.menu, MENU);
     let details = &nesso.details;
     let last = match details.subject() {
-        Some(record) => format!("Delete {}", record.type_name),
-        None => format!("Delete {}", details.count()),
+        Some(record) if is_concept(record) => t!("details.delete-concept").into(),
+        Some(_) => t!("details.delete-relation").into(),
+        None => t!("details.delete-several", what = details.count()),
     };
     let in_project = nesso.explorer.open.is_some();
     if in_project && details.concept().is_some() {
-        let connect = item(&icons::ARROW_RIGHT, "Connect to…", search::connect_to);
+        let connect = item(&icons::ARROW_RIGHT, t!("connect-to"), search::connect_to);
         menu = menu.item(connect.shortcut(shortcut('L')));
     }
     let hold = |icon, label: &str, key, act: fn(&mut Nesso, &mut Tx) -> bool| {
@@ -574,12 +580,16 @@ fn menu(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
         })
     };
     if in_project && details.selected_concepts().next().is_some() {
-        menu = menu.item(hold(&icons::SCISSORS, "Cut", 'X', clipboard::cut));
+        menu = menu.item(hold(&icons::SCISSORS, t!("cut"), 'X', clipboard::cut));
     }
-    menu = menu.item(hold(&icons::COPY, "Copy", 'C', clipboard::copy));
+    menu = menu.item(hold(&icons::COPY, t!("copy"), 'C', clipboard::copy));
     if in_project && details.selected_relations().next().is_none() {
         let leave = |nesso: &mut Nesso| remove(nesso, false);
-        menu = menu.item(item(&icons::FOLDER_MINUS, "Remove from project", leave));
+        menu = menu.item(item(
+            &icons::FOLDER_MINUS,
+            t!("details.remove-from-project"),
+            leave,
+        ));
     }
     menu.separator()
         .item(item(&icons::TRASH, &last, ask_to_delete))

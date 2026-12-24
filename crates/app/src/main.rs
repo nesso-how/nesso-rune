@@ -20,8 +20,9 @@ mod window;
 
 use nesso_host::storage::{data_folder, previous_folder};
 use nesso_ui::components::panel_header;
-use nesso_ui::{FAMILIES, FONTS};
+use nesso_ui::{FAMILIES, FONTS, language};
 use rune::{App, AppSpec, Titlebar, tooling::Args};
+use std::env;
 use window::Nesso;
 
 fn app() -> App<Nesso> {
@@ -45,10 +46,17 @@ fn app() -> App<Nesso> {
 }
 
 fn main() {
-    let mut app = app();
     let args = Args::parse();
     // A scene brings its own document.
-    if args.scene.is_none() && !args.headless() {
+    let is_real = args.scene.is_none() && !args.headless();
+    match env::var("NESSO_LANGUAGE") {
+        Ok(chosen) => language::choose(&[chosen]),
+        Err(_) if is_real => language::choose(&language::system_languages()),
+        // The same on every computer.
+        Err(_) => {}
+    }
+    let mut app = app();
+    if is_real {
         let folder = data_folder();
         // Read here because the window needs its place before it exists, so nothing waits for it.
         let window = folder.as_deref().map(remembered::read).unwrap_or_default();

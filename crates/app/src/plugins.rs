@@ -11,7 +11,7 @@ use nesso_ui::components::scene::{
     Action, Camera, DragPhase, Layer, SceneEvent, Targets, scene, with_controls,
 };
 use nesso_ui::components::section::section;
-use nesso_ui::{PRESETS, Theme, chosen_color, icons, text_on, theme};
+use nesso_ui::{PRESETS, Theme, chosen_color, icons, t, text_on, theme};
 use rune::{Color, El, TextStyle, Tx};
 use rune_psychoscript::{Data, HostNode, NodeArgs, Press, ScriptOptions};
 use serde_json::json;
@@ -69,9 +69,6 @@ pub fn none(camera: Rc<Camera>, handlers: Handlers) -> Plugins {
     Plugins::new(options, on_event)
 }
 
-/// What the button over the map and the graph does.
-pub const SHOW_ALL: &str = "Show everything";
-
 /// The plugin that comes with the program. Nothing else tells it from the others.
 pub fn bundled() -> Sources {
     Sources::new()
@@ -120,9 +117,9 @@ pub fn draw(
     }
     Some(drawn.unwrap_or_else(|problem| {
         let id = id.to_owned();
-        let retry = Button::new("Try again")
+        let retry = Button::new(t!("plugin.try-again"))
             .on_press(move |nesso: &mut Nesso, _: &mut Tx| nesso.plugins.retry(&id));
-        let title = format!("{label} has stopped");
+        let title = t!("plugin.stopped", name = label);
         empty_state(theme, &title, &problem, Some(retry.build(theme)))
     }))
 }
@@ -166,7 +163,9 @@ fn button_node(handlers: Handlers) -> HostNode {
         let label = label.ok_or("ui.button: its label is the text that says what it does")?;
         let (label, pressed) = match args.data("pressed") {
             Some(Data::Bool(pressed)) => (label.to_owned(), Some(pressed)),
-            Some(Data::String(mixed)) if mixed == "mixed" => (format!("{label} (only some)"), None),
+            Some(Data::String(mixed)) if mixed == "mixed" => {
+                (t!("plugin.only-some", label = label), None)
+            }
             _ => return Err("ui.button: its pressed is true, false, or \"mixed\"".into()),
         };
         let letter = match args.data("shortcut") {
@@ -292,7 +291,7 @@ fn scene_node(camera: Rc<Camera>, handlers: Handlers) -> HostNode {
         let theme = theme(args.dark());
         let scene = scene(theme, &camera, layers, fit, reveal, None, on_event);
         let buttons = mem::take(&mut args.children);
-        let scene = with_controls(theme, &camera, SHOW_ALL, show_all, buttons, scene);
+        let scene = with_controls(theme, &camera, t!("show-all"), show_all, buttons, scene);
         Ok(match args.press_later("onPaste").map(Rc::new) {
             Some(paste) => handles(&handlers, Handled::Paste, &paste, scene),
             None => scene,

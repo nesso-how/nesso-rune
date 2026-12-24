@@ -1,10 +1,10 @@
 use rune::{Cursor, El, Live, TextEdit, Tx, el, icon, row};
 use rune_kit::headless::{RadioGroup, RadioItem, RovingAxis};
-use rune_kit::{ColorPicker, Hsv, Placement, Popover, TextInput};
+use rune_kit::{ColorPicker, ColorPickerLabel, Hsv, Placement, Popover, TextInput};
 
 use super::button::{Button, ButtonVariant};
 use crate::theme::PRESETS;
-use crate::{Theme, chosen_color, icons};
+use crate::{Theme, chosen_color, icons, t};
 
 /// The color of things that have different ones.
 pub const MIXED: &str = "mixed";
@@ -119,7 +119,7 @@ pub fn color_button<S: 'static>(
     Button::new(&name)
         .variant(ButtonVariant::Outline)
         .leading(swatch(theme, color, 16.0))
-        .help(format!("{label}: {name}"))
+        .help(t!("color.of", label = label, color = name))
         .on_press(move |state: &mut S| open(state, button.get()))
         .build(theme)
         .drawn_rect_into(&drawn)
@@ -153,7 +153,7 @@ pub fn color_picker<S: 'static>(
             .visual(swatch)
     });
     let presets = RadioGroup::new("presets")
-        .label("Presets")
+        .label(t!("color.presets"))
         .axis(RovingAxis::Horizontal)
         // Each choice is an undo step.
         .no_focus_follows()
@@ -165,7 +165,7 @@ pub fn color_picker<S: 'static>(
         });
 
     let code = TextInput::new(&state.code)
-        .label("Code")
+        .label(t!("color.code"))
         .placeholder("#rrggbb")
         .width(None)
         .height(28.0)
@@ -191,6 +191,21 @@ pub fn color_picker<S: 'static>(
     let code = code.build(theme).grow(1.0).min_w(0.0);
     // Its own field takes `#ffd` for a color, and an empty one for the color in the square.
     let picker = ColorPicker::new(shown)
+        .labels(|label| {
+            Some(match label {
+                ColorPickerLabel::Square => t!("color.square").into(),
+                ColorPickerLabel::SquareValue {
+                    saturation,
+                    brightness,
+                } => t!(
+                    "color.square-value",
+                    saturation = saturation,
+                    brightness = brightness
+                ),
+                ColorPickerLabel::Hue => t!("color.hue").into(),
+                _ => return None,
+            })
+        })
         .on_change(move |s: &mut S, to, tx| {
             let change = access(s).drag(to);
             on_change(s, change, tx);
@@ -229,9 +244,20 @@ pub fn color_picker<S: 'static>(
 }
 
 fn color_name(color: Option<&str>) -> String {
-    let name = color.unwrap_or("no color");
-    let (first, rest) = name.split_at(1);
-    first.to_uppercase() + rest
+    let name = match color {
+        None => t!("color.none"),
+        Some(MIXED) => t!("color.mixed"),
+        Some("neutral") => t!("color.neutral"),
+        Some("sand") => t!("color.sand"),
+        Some("peach") => t!("color.peach"),
+        Some("rose") => t!("color.rose"),
+        Some("sage") => t!("color.sage"),
+        Some("mint") => t!("color.mint"),
+        Some("sky") => t!("color.sky"),
+        Some("lavender") => t!("color.lavender"),
+        Some(code) => code,
+    };
+    name.into()
 }
 
 fn swatch(theme: &Theme, color: Option<&str>, size: f32) -> El {
