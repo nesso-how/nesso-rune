@@ -45,6 +45,11 @@ pub fn choose(languages: &[String]) {
     rune::set_labels(label);
 }
 
+/// The one the texts are in, like `en`.
+pub fn current() -> &'static str {
+    TEXTS.info().id()
+}
+
 /// These as one text, like "a and b".
 pub fn list(items: &[String]) -> String {
     TEXTS.list(items)

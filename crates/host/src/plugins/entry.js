@@ -1,8 +1,10 @@
 // The module the host starts, around the plugin's `init.js`. It completes `require("nesso")`, where
-// the host has put only `call`, which takes JSON to the host and brings the answer back.
+// the host has put only `call`, which takes JSON to the host and brings the answer back, and the
+// `language` of the interface.
 const nesso = require("nesso");
-const { call } = nesso;
+const { call, language } = nesso;
 delete nesso.call;
+delete nesso.language;
 
 // Code that a command leaves for later still runs before the host has the answer.
 let running = false;
@@ -23,6 +25,16 @@ for (const name of ["get", "list", "apply", "run", "select", "measure"]) {
     return JSON.parse(call(name, args, problem, running));
   };
 }
+
+// As the host reads a label in the manifest.
+nesso.text = (text) => {
+  const texts = typeof text === "string" ? { en: text } : (text ?? {});
+  const valid = Object.values(texts).every((text) => typeof text === "string");
+  if (texts.en === undefined || !valid) {
+    throw new TypeError('text needs a text, or one by language with English, like { en: "Start" }');
+  }
+  return texts[language] ?? texts.en;
+};
 
 // Rune passes only so many values to a scene, and stops at the last one without saying so. As bytes
 // the points of a layer count as one, and `whole` is missing if something was cut.

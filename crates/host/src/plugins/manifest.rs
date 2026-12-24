@@ -23,7 +23,8 @@ pub struct Manifest {
 }
 
 impl Manifest {
-    pub fn read(package: &str) -> Result<Self, String> {
+    /// The labels are read in this language.
+    pub fn read(package: &str, language: &str) -> Result<Self, String> {
         let package: Json = serde_json::from_str(package).map_err(|error| error.to_string())?;
         let nesso = object("nesso", package.get("nesso"))?;
         // First, because another version can have other properties.
@@ -82,7 +83,7 @@ impl Manifest {
             only(&at, &json, &["label", "params"])?;
             commands.push(Command {
                 id: full(name),
-                label: label(&at, &json)?,
+                label: label(&at, &json, language)?,
                 params: fields(&format!("{at}.params"), json.get("params"), &known)?,
                 action: Action::Plugin,
             });
@@ -94,7 +95,7 @@ impl Manifest {
             let json = object(&at, Some(json))?;
             only(&at, &json, &["label"])?;
             let id = full(&format!("views.{name}"));
-            let label = label(&at, &json)?;
+            let label = label(&at, &json, language)?;
             views.push(View { id, label });
         }
         let mut sections = Vec::new();
@@ -116,7 +117,7 @@ impl Manifest {
             let several = json.get("several").map_or(Some(false), Json::as_bool);
             sections.push(Section {
                 id: full(&format!("sections.{name}")),
-                label: label(&at, &json)?,
+                label: label(&at, &json, language)?,
                 record_type: record_type.into(),
                 view: view.transpose()?,
                 several: several.ok_or_else(|| format!("{at}.several must be true or false"))?,
@@ -157,9 +158,19 @@ fn only(at: &str, object: &Map<String, Json>, known: &[&str]) -> Result<(), Stri
     }
 }
 
-fn label(at: &str, json: &Map<String, Json>) -> Result<String, String> {
-    let label = json.get("label").and_then(Json::as_str);
-    let label = label.ok_or_else(|| format!("{at}.label must be the text people read"))?;
+/// Plain, or by language.
+fn label(at: &str, json: &Map<String, Json>, language: &str) -> Result<String, String> {
+    let label = match json.get("label") {
+        Some(Json::Object(texts)) if texts.values().all(Json::is_string) => {
+            texts.get(language).or(texts.get("en"))
+        }
+        label => label,
+    };
+    let label = label.and_then(Json::as_str).ok_or_else(|| {
+        format!(
+            r#"{at}.label must be the text people read, or one by language with English, like {{ "en": "Map" }}"#
+        )
+    })?;
     Ok(label.into())
 }
 

@@ -35,11 +35,11 @@
     "write": ["concept", "membership", "relation"],
     "commands": {
       "move": {
-        "label": "Move concept on the map",
+        "label": { "en": "Move concept on the map", "it": "Sposta concetto sulla mappa" },
         "params": { "membership": { "ref": "membership" }, "x": "number", "y": "number" }
       },
       "style": {
-        "label": "Style concept on the map",
+        "label": { "en": "Style concept on the map", "it": "Cambia stile del concetto sulla mappa" },
         "params": {
           "membership": { "ref": "membership" },
           "color": { "type": "text", "optional": true },
@@ -49,7 +49,7 @@
         }
       },
       "create-concept": {
-        "label": "Create concept on the map",
+        "label": { "en": "Create concept on the map", "it": "Crea concetto sulla mappa" },
         "params": {
           "project": { "ref": "project" },
           "id": { "type": "text", "optional": true },
@@ -59,7 +59,7 @@
         }
       },
       "paste-concept": {
-        "label": "Paste concept on the map",
+        "label": { "en": "Paste concept on the map", "it": "Incolla concetto sulla mappa" },
         "params": {
           "project": { "ref": "project" },
           "concept": { "ref": "concept" },
@@ -74,7 +74,7 @@
         }
       },
       "connect": {
-        "label": "Connect concepts on the map",
+        "label": { "en": "Connect concepts on the map", "it": "Collega concetti sulla mappa" },
         "params": {
           "id": { "type": "text", "optional": true },
           "source": { "ref": "concept" },
@@ -83,7 +83,7 @@
         }
       },
       "move-end": {
-        "label": "Move end of relation on the map",
+        "label": { "en": "Move end of relation on the map", "it": "Sposta estremo della relazione sulla mappa" },
         "params": {
           "relation": { "ref": "relation" },
           "source": { "ref": "concept", "optional": true },
@@ -91,7 +91,7 @@
         }
       },
       "bend": {
-        "label": "Bend relation on the map",
+        "label": { "en": "Bend relation on the map", "it": "Curva relazione sulla mappa" },
         "params": {
           "project": { "ref": "project" },
           "relation": { "ref": "relation" },
@@ -99,9 +99,9 @@
         }
       }
     },
-    "views": { "map": { "label": "Map" } },
+    "views": { "map": { "label": { "en": "Map", "it": "Mappa" } } },
     "sections": {
-      "style": { "for": "concept", "label": "Style on the map", "view": "map", "several": true }
+      "style": { "for": "concept", "label": { "en": "Style on the map", "it": "Stile sulla mappa" }, "view": "map", "several": true }
     }
   }
 }

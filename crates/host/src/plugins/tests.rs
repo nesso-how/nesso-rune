@@ -48,12 +48,13 @@ struct Nesso {
     asked: Result<Asked, String>,
 }
 
-fn plugins() -> Plugins {
-    Plugins::new(ScriptOptions::new(), |plugin, nesso, _, run| {
+fn plugins(language: &'static str) -> Plugins {
+    let around: Around = |plugin, nesso, _, run| {
         let nesso = nesso.downcast_mut::<Nesso>().unwrap();
         let plugins = &nesso.plugins;
         nesso.asked = plugins.event(plugin, &nesso.storage, || run(None));
-    })
+    };
+    Plugins::new(ScriptOptions::new(), around, language)
 }
 
 fn package(nesso: &Json) -> String {
@@ -65,7 +66,7 @@ impl Nesso {
         let folder = Folder::new();
         let mut nesso = Self {
             storage: folder.open().unwrap(),
-            plugins: plugins(),
+            plugins: plugins("en"),
             folder,
             asked: Ok(Asked::default()),
         };
@@ -533,6 +534,17 @@ fn a_wrong_manifest_says_what_to_fix() {
             "nesso.views.map.label must be",
         ),
         (
+            changed("/views", json!({ "map": { "label": { "it": "Mappa" } } })),
+            "nesso.views.map.label must be",
+        ),
+        (
+            changed(
+                "/views",
+                json!({ "map": { "label": { "en": "Map", "it": 1 } } }),
+            ),
+            "nesso.views.map.label must be",
+        ),
+        (
             section("label", Json::Null),
             "nesso.sections.studies.label must be",
         ),
@@ -566,6 +578,34 @@ fn a_wrong_manifest_says_what_to_fix() {
         let error = nesso.add(&manifest, "").unwrap_err();
         assert!(error.message.contains(problem), "{error}");
         assert_eq!(nesso.plugins.commands().len(), commands().len());
+    }
+}
+
+#[test]
+fn a_plugin_speaks_the_language_of_the_window_or_english() {
+    let code = r#"
+        const nesso = require("nesso");
+        const start = nesso.text({ en: "Start", it: "Inizia" });
+        const wrong = [undefined, 1, ["a"], { it: "Inizia" }, { en: "Start", it: 1 }];
+        const refused = (text) => {
+          try { nesso.text(text); } catch (error) { return error.message.includes("English"); }
+        };
+        const test = () => [start, nesso.text("FSRS"), wrong.every(refused)];
+        module.exports = { commands: { test } };
+    "#;
+    for (language, label, start) in [
+        ("en", "Test", "Start"),
+        ("it", "Prova", "Inizia"),
+        ("zh-CN", "Test", "Start"),
+    ] {
+        let mut nesso = Nesso::new();
+        nesso.plugins = plugins(language);
+        let mut manifest = manifest();
+        manifest["commands"] = json!({ "test": { "label": { "en": "Test", "it": "Prova" } } });
+        nesso.add(&manifest, code).unwrap();
+        assert_eq!(nesso.plugins.commands().last().unwrap().label, label);
+        let answer = nesso.run("tally.test", json!({})).unwrap();
+        assert_eq!(answer, json!([start, "FSRS", true]));
     }
 }
 
@@ -631,7 +671,7 @@ fn records_outlive_their_plugin() {
     // Without the plugin, the document opens with its records.
     let mut nesso = Nesso {
         storage: folder.open().unwrap(),
-        plugins: plugins(),
+        plugins: plugins("en"),
         folder,
         asked: Ok(Asked::default()),
     };
@@ -669,7 +709,7 @@ fn a_refused_plugin_changes_no_declaration() {
     nesso.run("tally.test", json!({})).unwrap();
 
     // Only `count` has records, but undo can bring back one of `another`.
-    nesso.plugins = plugins();
+    nesso.plugins = plugins("en");
     for name in ["another", "count"] {
         manifest["types"][name]["version"] = json!(2);
     }
