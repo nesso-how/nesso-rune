@@ -277,7 +277,7 @@ The sections still to build, for example:
 | Excerpt | | Reading: text, source, create concept |
 | Nothing | | Reading: project sources |
 
-Each "…" menu acts on what it sits next to. Still to build is the one of the right panel when nothing is selected, for the open project or for the graph, with plugin commands only. The current Nesso has it in the navbar; here it is next to the name of what it acts on, where the menu of a concept already is, and the navbar stays lighter.
+Each "…" menu acts on what it sits next to. Still to build is the one of the right panel when nothing is selected, for the open project or for the graph, with plugin commands only. The current Nesso has it in the navbar; here it is next to the name of what it acts on, where the menu of a concept already is, and the navbar stays lighter. With the panel hidden or a concept selected it takes one more step, which is fine for something done rarely; if it annoys, those commands also go in the search, under "Commands".
 
 The right panel can shrink to 200 px, as today, and every section has to fit.
 
