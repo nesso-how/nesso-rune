@@ -6,9 +6,8 @@ use nesso_ui::components::confirmation::confirmation;
 use nesso_ui::components::dialog::dialog;
 use nesso_ui::components::empty_state::empty_state;
 use nesso_ui::components::link::link;
-use nesso_ui::components::notice::notice;
 use nesso_ui::components::search::{Fold, ResultGroup, Search, SearchResult, open, search};
-use nesso_ui::components::toast::{toast, toasts};
+use nesso_ui::components::toast::{Tone, toast, toasts};
 use nesso_ui::{Theme, icons};
 use rune::{El, TextEdit, col, row};
 use rune_kit::State;
@@ -133,14 +132,45 @@ pub fn choose_file(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>) -
     open_message(theme, "Import")
 }
 
-pub fn notification(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
-    let undo = Button::new("Undo")
-        .variant(ButtonVariant::Outline)
-        .on_press(|g: &mut Gallery| g.message = false);
-    let message = "Imported 3 projects and 24 concepts";
-    let shown = g.message.then(|| toast(theme, "imported", message, undo));
-    overlays.push(toasts(theme, shown));
-    open_message(theme, "Import")
+pub fn notifications(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
+    let close = |g: &mut Gallery| g.message = false;
+    let button = |name| {
+        let button = Button::new(name).variant(ButtonVariant::Outline);
+        button.on_press(close)
+    };
+    let full = "The disk is full; free some space, then try again";
+    let asks =
+        "It would see your whole document, and what it reads can reach the service it runs on.";
+    let shown = [
+        toast(
+            theme,
+            "save",
+            Tone::Warning,
+            "The last changes aren't saved",
+            Some(full),
+            [button("Retry")],
+        ),
+        toast(
+            theme,
+            "agent",
+            Tone::Question,
+            "claude wants to use Nesso",
+            Some(asks),
+            ["Don't allow", "Allow"].map(button),
+        ),
+        toast(
+            theme,
+            "imported",
+            Tone::Info,
+            "Imported 3 projects and 24 concepts",
+            None,
+            [button("Undo")],
+        )
+        .on_close(close)
+        .progress(0.6),
+    ];
+    overlays.push(toasts(theme, shown.into_iter().filter(|_| g.message)));
+    open_message(theme, "Notify")
 }
 
 fn open_message(theme: &'static Theme, label: &str) -> El {
@@ -148,18 +178,6 @@ fn open_message(theme: &'static Theme, label: &str) -> El {
         .variant(ButtonVariant::Outline)
         .on_press(|g: &mut Gallery| g.message = true);
     row().child(button.build(theme).key("open-message"))
-}
-
-pub fn problem(_: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
-    let reason = "The disk is full; free some space, then try again";
-    let retry = Button::new("Retry").variant(ButtonVariant::Outline);
-    notice(
-        theme,
-        "save",
-        "The last changes aren't saved",
-        reason,
-        retry,
-    )
 }
 
 pub fn empty(_: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {

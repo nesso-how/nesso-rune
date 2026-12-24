@@ -470,7 +470,7 @@ fn a_refused_change_is_shown() {
     window.update(|nesso| {
         nesso.run("project.update", json!({ "id": "x" }));
     });
-    window.click("Dismiss");
+    window.click("Close");
     assert_eq!(window.ui.state.refused, None);
 }
 

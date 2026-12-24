@@ -764,7 +764,7 @@ fn a_failed_event_gives_up_the_drag_in_progress() {
     window.frame();
     assert!(window.ui.state.refused.is_some());
     window.release((x + 60.0, y));
-    window.click("Dismiss");
+    window.click("Close");
     let are_at = |window: &Window, places: [(f32, f32); 3]| {
         let mut both = names.into_iter().zip(places);
         both.all(|(name, place)| near(window.place(name), place))

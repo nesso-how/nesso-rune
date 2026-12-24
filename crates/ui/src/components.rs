@@ -13,7 +13,6 @@ pub mod link;
 pub mod list_row;
 pub mod note_editor;
 pub mod note_view;
-pub mod notice;
 pub mod panel_header;
 pub mod progress;
 pub mod scene;

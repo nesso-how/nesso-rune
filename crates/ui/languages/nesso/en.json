@@ -137,7 +137,6 @@
   "notice.save": "The last changes aren't saved",
   "notice.backup": "Today's backup is missing",
   "notice.refused": "That didn't work",
-  "notice.dismiss": "Dismiss",
 
   "import": "Import",
   "import.name": "Import from Nesso",
