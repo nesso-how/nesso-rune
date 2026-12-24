@@ -22,7 +22,9 @@ mod search;
 mod window;
 mod zoom;
 
+use messages::{About, explain};
 use nesso_host::{
+    chosen_theme,
     cli::unknown_option,
     storage::{data_folder, previous_folder},
 };
@@ -70,9 +72,22 @@ fn main() -> ExitCode {
         // The same on every computer.
         Err(_) => {}
     }
+    let folder = data_folder();
+    let chosen = match &folder {
+        _ if !is_real => Ok(env::var("NESSO_THEME").ok()),
+        Ok(folder) => chosen_theme(folder).map_err(|error| explain(&error, About::Document)),
+        // The window says why.
+        Err(_) => Ok(None),
+    };
+    // The one that is there without a choice is Kernel.
+    let theme = chosen.and_then(|id| id.map_or(Ok(()), |id| plugins::use_theme(&id)));
     let mut app = app();
-    if is_real {
-        let folder = data_folder();
+    if !is_real {
+        if theme.is_err() {
+            eprintln!("NESSO_THEME must be the id of a theme, such as mist");
+            return ExitCode::FAILURE;
+        }
+    } else {
         // Read here because the window needs its place before it exists, so nothing waits for it.
         let window = folder.as_deref().map(remembered::read).unwrap_or_default();
         if let Some(place) = remembered::place(&window) {
@@ -80,10 +95,11 @@ fn main() -> ExitCode {
         }
         let handle = app.handle();
         app = app.on_ready(move |_| {
-            let (folder, window) = (folder.clone(), window.clone());
+            let (folder, window, theme) = (folder.clone(), window.clone(), theme.clone());
             handle.update(move |nesso, _| {
                 nesso.import.previous = previous_folder().ok();
                 nesso.open(folder, &window);
+                nesso.refused = theme.err();
             });
         });
     }

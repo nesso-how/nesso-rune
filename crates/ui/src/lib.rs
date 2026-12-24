@@ -11,5 +11,5 @@ mod theme;
 pub use rune_kit::{Kit as Theme, ScrollBar, root};
 pub use theme::{
     FAMILIES, FONTS, OUTLINES, PRESETS, chosen_color, outline_color, text_on, theme, theme_on,
-    tooltips,
+    tooltips, use_theme,
 };

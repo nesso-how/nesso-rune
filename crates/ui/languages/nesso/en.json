@@ -175,6 +175,8 @@
   "error.backup-newer": "This backup comes from a newer version than this Nesso can read; update this Nesso",
   "error.backup-older": "This backup has an old format; update your current Nesso, restore the backup there if its content is no longer in it, and make a new one",
   "error.backup-unknown": "The settings of your current Nesso don't say where its backups are; choose a backup file",
+  "error.settings": "Your settings can't be read ({{reason}}); correct settings.json, then open Nesso again",
+  "error.no-theme": "There is no theme named {{name}}, only {{themes}}; correct settings.json, then open Nesso again",
   "error.no-file-chooser": "The system can't show its files ({{reason}}); try again",
   "error.clipboard": "The clipboard is empty or can't be read; copy the concepts again",
   "error.paste-stopped": "{{name}} has stopped; try it again, then paste",

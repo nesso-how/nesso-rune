@@ -3,6 +3,7 @@
 
 mod functions;
 mod manifest;
+mod theme;
 
 use crate::{
     Caller, Command, Error, ErrorCode, Transaction,
@@ -25,6 +26,7 @@ use std::{
     hash::{DefaultHasher, Hash, Hasher},
     rc::Rc,
 };
+pub use theme::Theme;
 
 const ENTRY: &str = "nesso/entry.js";
 
@@ -160,6 +162,10 @@ impl Plugins {
         };
         if self.enabled.contains_key(&id) {
             return Err(refuse("another one with this id is already enabled".into()));
+        }
+        if manifest.theme.is_some() {
+            let problem = "a theme is only data, so it isn't enabled; choose it in settings.json";
+            return Err(refuse(problem.into()));
         }
         let init = files.entry_path().to_owned();
         if files.get(&init).is_none() {

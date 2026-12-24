@@ -1,14 +1,12 @@
 //! Who uses Nesso from outside its window, and what the person lets them do.
 
-use crate::{Caller, Error, ErrorCode, plugins::is_plain};
+use crate::{Caller, Error, ErrorCode, plugins::is_plain, settings};
 use nesso_core::{Author, ErrorCode as Core, Permissions};
 use serde_json::{Value as Json, json};
-use std::{fs, io, path::Path};
+use std::path::Path;
 
 /// The name of whoever doesn't say one.
 pub const NAMELESS: &str = "Terminal";
-
-const FILE: &str = "settings.json";
 
 /// The most characters a name can have.
 const LONGEST: usize = 30;
@@ -87,12 +85,12 @@ fn check_name(name: &str) -> Result<(), Error> {
 /// change by them counts at once.
 pub fn access(folder: &Path, name: &str) -> Result<Option<Access>, Error> {
     check_name(name)?;
-    let settings = settings(folder)?;
+    let settings = settings::read(folder)?;
     match settings["agents"].get(name).map(Json::as_str) {
         None => Ok(None),
         Some(Some("read")) => Ok(Some(Access::Read)),
         Some(Some("edit")) => Ok(Some(Access::Edit)),
-        Some(_) => Err(unreadable(&format!(
+        Some(_) => Err(settings::unreadable(&format!(
             r#"agents.{name} must be "read" or "edit""#
         ))),
     }
@@ -101,38 +99,12 @@ pub fn access(folder: &Path, name: &str) -> Result<Option<Access>, Error> {
 /// The person lets this agent do so much, from now on. Only for who has the document open, and one
 /// at a time: two together would lose a permission.
 pub fn allow(folder: &Path, name: &str, access: Access) -> Result<(), Error> {
-    let mut settings = settings(folder)?;
+    let mut settings = settings::read(folder)?;
     settings["agents"][name] = json!(match access {
         Access::Read => "read",
         Access::Edit => "edit",
     });
-    // Under another name first, so stopping halfway leaves the last ones whole.
-    let part = folder.join("settings.json.part");
-    fs::write(&part, format!("{settings:#}\n"))?;
-    Ok(fs::rename(part, folder.join(FILE))?)
-}
-
-/// An object, whose `agents` is one too if it is there.
-fn settings(folder: &Path) -> Result<Json, Error> {
-    let text = match fs::read(folder.join(FILE)) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(json!({})),
-        text => text?,
-    };
-    let settings: Json =
-        serde_json::from_slice(&text).map_err(|error| unreadable(&error.to_string()))?;
-    if !settings.is_object() {
-        return Err(unreadable("they must be an object"));
-    }
-    if settings.get("agents").is_some_and(|it| !it.is_object()) {
-        return Err(unreadable("agents must be an object"));
-    }
-    Ok(settings)
-}
-
-fn unreadable(reason: &str) -> Error {
-    Error::because(ErrorCode::InvalidSettings, reason, |reason| {
-        format!("Nesso's settings can't be read ({reason}); ask the person to correct them")
-    })
+    settings::write(folder, &settings)
 }
 
 #[cfg(test)]

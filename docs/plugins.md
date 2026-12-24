@@ -2,7 +2,7 @@
 
 How a plugin is made today, for people and agents. The API is at version 0.1 and can change until this app replaces the current Nesso; what is still to build is in [PLAN.md](../PLAN.md). For now only the plugins that come with the program run. [Maps](../plugins/maps) is one, and uses nothing that others can't.
 
-A plugin is a folder with a `package.json` and an `init.tsx`, plus any other files that it imports. It can add record types, commands, views in the center of the window, and sections in the right panel.
+A plugin is a folder with a `package.json` and an `init.tsx`, plus any other files that it imports. It can add record types, commands, views in the center of the window, and sections in the right panel. Or it is a [theme](#themes), which is only a `package.json`.
 
 ## Manifest
 
@@ -185,7 +185,7 @@ Only `layers` is required. Each layer is over those before it. `id` is `null` on
 - **`drag: false`** is for what can only be clicked: a drag that starts there moves the plane.
 - **`opacity`**, from 0 to 1, is for any layer. It fades each shape on its own, so where two overlap both show.
 - **Rectangles without a `color`** aren't drawn but still react, to make something small easier to grab.
-- **`color: { on: color }`**, only for texts, is light or dark, whichever is easier to read on that color, so a plugin doesn't compute contrast. With a preset it is the same as `text`.
+- **`color: { on: color }`**, only for texts, is light or dark, whichever is easier to read on that color, so a plugin doesn't compute contrast. With a preset it is `text`, unless the theme makes that hard to read there.
 - **`border`** is optional, and drawn inside the rectangle. It is never thinner than a pixel, so it shows on all sides at any zoom, while a larger rectangle under another can lose some. With `dashed: true` it is dashed; a plugin can't choose the lengths.
 - **What is left over** is ignored: points after the last whole shape, and ids without a shape.
 - **Size.** Rune passes at most 65,536 values to a scene, counting every number, text, list, and object. All the points of a layer count as one, because the host's `entry.js` turns them into bytes, which a plugin doesn't see. A scene that is too large stops the view with an error that says so, instead of losing what is over.
@@ -207,3 +207,32 @@ If `from` is the open project and they weren't cut, it makes copies. What it doe
 - **If a view fails while it is drawn,** the reason takes its place, with "Try again". It is never tried again by itself, or a slow view would block the window at every change. The rest of the plugin still works.
 - **If an event fails,** nothing of what it asked for is done, and a notice says why.
 - **If the plugin can't be enabled,** the error says what to fix, and its records stay as they were. This also happens when a declaration changes and there are records of the old one: converting them isn't built yet.
+
+## Themes
+
+A theme is a plugin that is only data: the colors of the interface, light and dark. Its manifest has `id`, `api`, and `theme`, and nothing else. [Mist](../plugins/mist) is one:
+
+```json
+{
+  "id": "mist",
+  "api": "0.1",
+  "theme": {
+    "label": "Mist",
+    "light": {
+      "background": "#fbfdff",
+      "surface": "#eaf0f6",
+      "text": "#22303f",
+      "muted": "#52677c",
+      "border": "#d2dde8",
+      "line": "#7f96ac",
+      "primary": "#2f5d8a"
+    },
+    "dark": { … }
+  }
+}
+```
+
+- All seven are required, in both, as `#rrggbb`. They are the names that views use, see "Colors" in "Views and sections". `surface` is behind the Explorer, `muted` is for less important text, and `primary` is for the main button and what is selected. Nesso works out the others from these, the dark presets too.
+- `text` and `muted` must be darker than `background` and `surface` in `light`, and lighter in `dark`, with a contrast of at least 4.5:1, as WCAG asks. Otherwise the theme is refused, and the error says which one to make lighter or darker.
+- There are no fonts, sizes, or shadows.
+- The person chooses one by its id, in `settings.json`: `{ "theme": "mist" }`. Without a choice it is Kernel.

@@ -1,5 +1,6 @@
 //! The manifest: the `nesso` field of a plugin's `package.json`.
 
+use super::theme::Theme;
 use crate::{
     Command, Error, ErrorCode, Section, Sources, View,
     commands::{Action, commands},
@@ -20,6 +21,7 @@ pub struct Manifest {
     pub commands: Vec<Command>,
     pub views: Vec<View>,
     pub sections: Vec<Section>,
+    pub theme: Option<Theme>,
 }
 
 impl Manifest {
@@ -44,7 +46,7 @@ impl Manifest {
             ));
         }
         let known = [
-            "api", "commands", "id", "read", "sections", "types", "views", "write",
+            "api", "commands", "id", "read", "sections", "theme", "types", "views", "write",
         ];
         only("nesso", &nesso, &known)?;
 
@@ -55,6 +57,8 @@ impl Manifest {
         if own || commands().iter().any(|command| owner(&command.id) == id) {
             return Err(format!("nesso.id can't be {id:?}, which is Nesso's"));
         }
+        let is_theme = nesso.contains_key("theme");
+        let theme = is_theme.then(|| Theme::read(id, &nesso, language));
         let full = |name: &str| format!("{id}.{name}");
 
         let declared = object("nesso.types", nesso.get("types"))?;
@@ -137,6 +141,7 @@ impl Manifest {
             commands,
             views,
             sections,
+            theme: theme.transpose()?,
         })
     }
 }
@@ -165,7 +170,7 @@ fn each<T>(
 }
 
 /// Empty if it isn't there.
-fn object(at: &str, json: Option<&Json>) -> Result<Map<String, Json>, String> {
+pub fn object(at: &str, json: Option<&Json>) -> Result<Map<String, Json>, String> {
     match json {
         None => Ok(Map::new()),
         Some(Json::Object(object)) => Ok(object.clone()),
@@ -173,7 +178,7 @@ fn object(at: &str, json: Option<&Json>) -> Result<Map<String, Json>, String> {
     }
 }
 
-fn only(at: &str, object: &Map<String, Json>, known: &[&str]) -> Result<(), String> {
+pub fn only(at: &str, object: &Map<String, Json>, known: &[&str]) -> Result<(), String> {
     match object.keys().find(|name| !known.contains(&name.as_str())) {
         Some(name) => Err(format!(
             "remove {at}.{name}; {at} can have {}",
@@ -184,7 +189,7 @@ fn only(at: &str, object: &Map<String, Json>, known: &[&str]) -> Result<(), Stri
 }
 
 /// Plain, or by language.
-fn label(at: &str, json: &Map<String, Json>, language: &str) -> Result<String, String> {
+pub fn label(at: &str, json: &Map<String, Json>, language: &str) -> Result<String, String> {
     let label = match json.get("label") {
         Some(Json::Object(texts)) if texts.values().all(Json::is_string) => {
             texts.get(language).or(texts.get("en"))

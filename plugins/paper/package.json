@@ -1,0 +1,30 @@
+{
+  "name": "nesso-plugin-paper",
+  "version": "0.1.0",
+  "private": true,
+  "nesso": {
+    "api": "0.1",
+    "id": "paper",
+    "theme": {
+      "label": "Paper",
+      "light": {
+        "background": "#fffdf8",
+        "surface": "#f5f0e8",
+        "text": "#342e29",
+        "muted": "#74685e",
+        "border": "#ddd3c5",
+        "line": "#9d8773",
+        "primary": "#934a35"
+      },
+      "dark": {
+        "background": "#221e1a",
+        "surface": "#28231e",
+        "text": "#ebe3d9",
+        "muted": "#a89a8c",
+        "border": "#3b342d",
+        "line": "#7c6d5e",
+        "primary": "#e0907a"
+      }
+    }
+  }
+}

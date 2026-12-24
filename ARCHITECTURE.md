@@ -243,7 +243,10 @@ A declaration is written as in a plugin's manifest, always in the shortest form:
 
 `crates/ui` holds everything that gives Nesso its look. It is not a port of `@nesso-how/ui`: Rune Kit already has most components, so the crate gives them our look and adds only what they lack. It knows neither the core nor the host: it receives values and reports events. Each component has a file in `src/components`, which says how it differs from Rune Kit's, and scenes in the gallery.
 
-- **Theme.** `theme(dark)` is a Rune Kit theme with the current app's colors, sizes, and spacing. Only the values our components read are set; Rune derives the others.
+- **Theme.** `theme(dark)` is a Rune Kit theme with the colors of the theme in use, and the current app's sizes and spacing. Only the values our components read are set; Rune derives the others.
+  - **It gets seven colors,** light and dark, through `use_theme`, and doesn't know where they come from. The rest, such as what is under the pointer and the text of the primary button, is worked out from them, by amounts that give Kernel the colors it had when each was written by hand. So a theme can't forget one, and a new component asks nothing of the themes that are there.
+  - **The presets** are the same in every theme when light. When dark they are the background plus a fixed amount, as the current Nesso's themes choose them by hand, within 2 of 255 per channel.
+  - **Kernel's colors are there too,** the same as in its plugin, for the gallery and for when the chosen theme can't be used. A test compares them.
 - **Font.** Geist is the whole font, 169 KB, because the subset in Rune has no `ł`, `ż`, or Cyrillic.
 - **Scene,** the plane of the map and the graph, is ours because Rune Kit lacks it. The curves of a layer are a single element, because one each costs much more. Zooming and moving don't draw it again, so they stay smooth however much it holds.
 
@@ -279,6 +282,7 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 - **Errors** a person can meet are said in their language by `explain`, in `messages.rs`, from the code of the error. The others are for who writes plugins or shouldn't happen, and stay in English, as does the reason inside.
 - **Closing** first saves the text being written, then waits for the disk, and asks whether to close anyway if something can't be saved. When the system is logging out or shutting down the window blocks until it is saved, because asking to wait would cancel the logout.
 - **When the document doesn't open**, restoring a backup is never automatic, because it loses what changed after it.
+- **The theme** is read from `settings.json` before the window exists, so it never opens in one and changes to another. If the file can't be read or names no theme, the window opens in Kernel and says why. Themes are plugins, but run no code and need no document, so the host refuses to enable one. A scene reads no settings: `NESSO_THEME=mist` gives it a theme.
 - **Undo has two levels.** In a field it is the field's own. Outside, all that was written in one visit is one step; looking at another window doesn't end the visit. `finish_edit` saves what is left in a field before a change of selection, another command, or closing, so undo goes back in the order things were done. If saving is refused, the text stays in its field.
 - **`window.json`** keeps how the window was left, and is written on closing while the document is still locked, so two windows never write it at once. What can't be read there keeps its default, without an error: nothing in it is worth one. On Wayland, Rune reports neither position nor size.
 

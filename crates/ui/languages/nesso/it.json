@@ -175,6 +175,8 @@
   "error.backup-newer": "Questo backup viene da una versione più recente di quelle che questo Nesso legge; aggiorna questo Nesso",
   "error.backup-older": "Questo backup ha un formato vecchio; aggiorna il tuo Nesso attuale, ripristina lì il backup se il suo contenuto non c'è più, e creane uno nuovo",
   "error.backup-unknown": "Le impostazioni del tuo Nesso attuale non dicono dove sono i backup; scegli un file di backup",
+  "error.settings": "Le tue impostazioni non si leggono ({{reason}}); correggi settings.json, poi riapri Nesso",
+  "error.no-theme": "Non c'è un tema di nome {{name}}, solo {{themes}}; correggi settings.json, poi riapri Nesso",
   "error.no-file-chooser": "Il sistema non riesce a mostrare i file ({{reason}}); riprova",
   "error.clipboard": "Gli appunti sono vuoti o illeggibili; copia di nuovo i concetti",
   "error.paste-stopped": "{{name}} ha smesso di funzionare; riprova ad avviarlo, poi incolla",
