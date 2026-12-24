@@ -43,8 +43,6 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 - The dot at the end of a relation passes under the concepts while it is dragged.
 - The zoom at the bottom right follows two fingers on the map and on the graph, without a delay.
 - The window can't be made narrower than 780 points, or lower than 480.
-- On the map and on the graph, a click with Cmd, Ctrl, or Shift adds to the selection, and dragging with Shift draws a rectangle that follows the pointer. Ctrl+click must not open a menu instead.
-- Dragging one of several selected concepts moves them together, and Cmd+Z brings them all back.
 - In "Style on the map", the tooltips of the three buttons, and whether an edge is clear enough for a style that only some of the selected concepts have.
 - The color picker: dragging in it shows the color on the map without a delay, Esc during the drag brings back the old one, and a code can be pasted.
 - A click on the shared segment of an arrow, or on its type, selects all its relations, and dragging the dot at its end moves them together. Near the other concepts the arrow can split while it is dragged, and the dot then disappears; after the release it is there only if they still share one arrow.
