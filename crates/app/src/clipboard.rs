@@ -2,6 +2,7 @@
 //! are shared.
 
 use crate::{
+    center,
     details::{linked, run_each, select},
     explorer::name,
     plugins::{self, Handled},
@@ -235,12 +236,16 @@ fn add(nesso: &mut Nesso, copied: Copied, tx: &mut Tx) -> bool {
     concepts.retain(|id| document.get(id).is_some());
     let from = from.filter(|id| document.get(id).is_some());
     let project = &nesso.explorer.open;
+    let cut = cut && from != *project;
     if concepts.is_empty() {
         return true;
     }
-    if cut && from == *project {
-        select(nesso, concepts);
-        return true;
+    let view = center::shown(nesso);
+    if let Some(view) = view.filter(|view| nesso.plugins.is_stopped(&view.id)) {
+        // It can't say how it pastes, and after a cut what it kept about them would be lost.
+        let why = format!("{} has stopped; try it again, then paste", view.label);
+        nesso.refused = Some(why);
+        return false;
     }
     if let Some(on_paste) = plugins::handler(nesso, Handled::Paste) {
         let concepts = concepts.into_iter().map(Data::String).collect();

@@ -266,6 +266,11 @@ fn cut_concepts_move_as_they_are_on_the_map_in_one_step() {
     window.scroll_down();
     window.click("Bold");
     let from = window.opened();
+    let sleep = Fields::from([("concept".into(), Value::Ref(window.concept("Sleep").into()))]);
+    let sleep = window.document().list("membership", &sleep).unwrap()[0]
+        .id
+        .to_string();
+    window.run("maps.style", json!({ "membership": sleep, "color": "sky" }));
     let before = window.on_map(&from);
     let text = window.cut();
     assert_eq!(
@@ -342,6 +347,29 @@ fn a_group_without_space_goes_under_the_others_and_these_stay() {
 }
 
 #[test]
+fn what_is_pasted_is_in_view() {
+    let mut window = Window::scene("map");
+    window.shortcut('a');
+    let text = window.copy();
+    let paste = |window: &mut Window| {
+        window.paste(&text);
+        let (x, y) = window.place("Memory");
+        assert!(x > 260.0 && x < 600.0 && y > 0.0 && y < 640.0, "{x}, {y}");
+    };
+    // The second time it is in the same place of another map, and then again in that one.
+    for _ in 0..2 {
+        window.open_new_project();
+        let far = json!({ "project": window.opened(), "x": 5000, "y": 3000 });
+        window.run("maps.create-concept", far);
+        window.frame();
+        paste(&mut window);
+    }
+    undo(&mut window);
+    window.click("Show everything");
+    paste(&mut window);
+}
+
+#[test]
 fn a_cut_ends_with_escape_another_copy_or_another_program() {
     let mut window = Window::scene("map-concepts");
     let from = window.opened();
@@ -369,6 +397,29 @@ fn a_cut_ends_with_escape_another_copy_or_another_program() {
     window.paste(&text);
     assert_eq!((window.cut_here(), &*window.counted()), (0, "4 concepts"));
     assert_eq!(window.on_map(&from), before);
+    // Unless they have left it since.
+    window.cut();
+    for name in window.names("concept") {
+        let concept = window.concept(&name);
+        let gone = json!({ "project": from, "concept": concept });
+        window.run("project.remove-concept", gone);
+    }
+    assert_eq!(window.here(), 0);
+    window.paste(&text);
+    assert_eq!(window.here(), 4);
+}
+
+#[test]
+fn a_view_that_has_stopped_pastes_nothing() {
+    let mut window = with_view("throw new Error()");
+    window.shortcut('a');
+    let text = window.cut();
+    window.open_new_project();
+    window.paste(&text);
+    let refused = window.ui.state.refused.clone().unwrap();
+    assert!(refused.contains("has stopped"), "{refused}");
+    assert_eq!(window.here(), 0);
+    assert!(window.ask_to_paste().is_some());
 }
 
 #[test]

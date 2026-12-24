@@ -25,7 +25,8 @@ const REACH = 12;
 
 // Where the concepts without a record are, by membership.
 const places = new Map();
-// The last of them, or those pasted since, to have them in view.
+// Where the last of them is, or those pasted since, to have them in view: the project, one of the
+// concepts, and the rectangle.
 let placed;
 // The last event of the drag in progress.
 let drag;
@@ -69,7 +70,7 @@ function read(project, selection = []) {
     return { id, name, membership: membership.id, node: node?.id, x, y, w, h: HEIGHT, ...look };
   });
   const relations = connect(project, nodes);
-  place(nodes, relations, selection);
+  place(project, nodes, relations, selection);
   return { nodes, relations };
 }
 
@@ -108,7 +109,7 @@ function bendOf(curve, a, b) {
 // Puts those without a place in the first spot that is free: around a concept they are related to,
 // or on a grid under the others. If the selected relation is one of theirs, it decides: they joined
 // by being connected.
-function place(nodes, relations, selection) {
+function place(project, nodes, relations, selection) {
   const there = nodes.filter((n) => n.x !== undefined);
   if (there.length === nodes.length) return;
   // The spots of those that left are free again.
@@ -130,7 +131,7 @@ function place(nodes, relations, selection) {
     while (there.some((o) => overlap(n, o)));
     there.push(n);
     places.set(n.membership, [n.x, n.y]);
-    placed = [n.x, n.y, n.w, HEIGHT];
+    placed = { project, id: n.id, rect: [n.x, n.y, n.w, HEIGHT] };
   }
 }
 
@@ -345,7 +346,7 @@ function paste(project, { concepts, from, cut }) {
     const [left, top] = ["x", "y"].map((at) => Math.min(...added.map((n) => n[at])));
     const right = Math.max(...added.map((n) => n.x + n.w));
     const bottom = Math.max(...added.map((n) => n.y)) + HEIGHT;
-    placed = [left, top, right - left, bottom - top];
+    placed = { project, id: added[0].id, rect: [left, top, right - left, bottom - top] };
   }
   nesso.select(concepts);
 }
@@ -398,10 +399,12 @@ const views = {
       ...nodes.filter((n) => n.id === only).flatMap((n) => drawDot(CONNECT, [n.x + n.w, n.y])),
       ...connectHint(nodes, relations),
     ];
+    // Not on another map, nor once undone: the same place again would then not move the map.
+    const isThere = placed?.project === project && nodes.some(({ id }) => id === placed.id);
     const scene = {
       layers: nodes.length ? layers : [hint("Double-click to add the first concept", 0, 0)],
       fit: project,
-      reveal: nodes.length ? placed : [-150, -10, 300, 20],
+      reveal: nodes.length ? isThere && placed.rect : [-150, -10, 300, 20],
       onClick({ id, x, y, double }) {
         if (id === BEND) {
           if (double) nesso.run("maps.bend", { project, relation: only, bend: 0 });
