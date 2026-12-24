@@ -103,6 +103,9 @@ impl Explorer {
         let closed = roots.filter(|id| !self.rows.is_expanded(id));
         let closed: Vec<_> = closed.map(str::to_owned).collect();
         let cursor = self.rows.cursor().map(str::to_owned);
+        // An agent can change something while the person writes a name.
+        let row = self.rows.editing().map(str::to_owned);
+        let written = row.zip(self.rows.editor().cloned());
         self.rows.clear();
 
         let groups = ordered(document, "group");
@@ -155,6 +158,15 @@ impl Explorer {
         }
         if let Some(cursor) = cursor {
             self.rows.select(&cursor);
+        }
+        if let Some((row, name)) = written
+            && self.rows.begin_edit(&row, "")
+        {
+            // Its field is still there, and has the focus already.
+            self.rows.take_edit_focus_request();
+            if let Some(editor) = self.rows.editor_mut() {
+                *editor = name;
+            }
         }
         self.open.take_if(|id| document.get(id).is_none());
         self.concepts = records(document, "concept", None).len();

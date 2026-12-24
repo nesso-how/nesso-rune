@@ -116,9 +116,7 @@ impl Storage {
     }
 
     fn finish(&self) -> Result<(), Error> {
-        let (answer, saved) = channel();
-        self.send(Message::Finish(answer));
-        saved.recv().unwrap()
+        self.saved().recv().unwrap()
     }
 
     /// Runs on the thread that writes, after what it is doing.
@@ -133,7 +131,7 @@ impl Storage {
     }
 
     /// Lets the file grow by this many pages, as if the disk were almost full.
-    fn limit(&self, pages: i64) {
+    pub(crate) fn limit(&self, pages: i64) {
         self.run_on_writer(move |db| {
             let used: i64 = db
                 .pragma_query_value(None, "page_count", |row| row.get(0))
@@ -342,7 +340,7 @@ fn a_transaction_is_written_only_when_complete() {
     let queue = storage.queue.clone();
     let on_disk = move || {
         let (answer, saved) = channel();
-        queue.send(Message::Finish(answer)).unwrap();
+        queue.send(Message::Save(answer)).unwrap();
         saved.recv().unwrap().unwrap();
         let (answer, found) = channel();
         let read = move |db: &Connection| answer.send(names(&database::read(db).unwrap())).unwrap();

@@ -6,7 +6,7 @@ use crate::messages::{About, Question, explain};
 use crate::search;
 use crate::window::{Nesso, Phase, Start, load, now};
 use crate::zoom::Zoom;
-use crate::{clipboard, connections, details};
+use crate::{agents, clipboard, connections, details};
 use nesso_host::{Error, ErrorCode, Sources, import::read, ordered, records, storage::Storage};
 use rune::{PointerPress, TextEdit};
 use serde_json::{Value as Json, json};
@@ -251,6 +251,15 @@ pub const SCENES: &[(&str, Scene)] = &[
         n.problems.backup = Some(full_disk());
         n.refused = Some("project.update: name must be text, not null".into());
     }),
+    ("agent", |n| {
+        concept(n);
+        ask(n);
+    }),
+    ("agent-below", |n| {
+        concept(n);
+        n.problems.save = Some(full_disk());
+        ask(n);
+    }),
     ("unsaved", |n| {
         sample(n);
         let why = explain(&full_disk(), About::Document);
@@ -279,6 +288,12 @@ pub const SCENES: &[(&str, Scene)] = &[
         reload(n, &folder);
     }),
 ];
+
+/// Shows the request of an agent, whose command has waited too long.
+pub fn ask(nesso: &mut Nesso) {
+    let request = ("claude".into(), agents::Phase::Asked(Vec::new()));
+    nesso.agents.requests.push(request);
+}
 
 /// What plugins can be made of, in a view and in a section.
 fn components(nesso: &mut Nesso) {

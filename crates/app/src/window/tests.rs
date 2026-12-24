@@ -9,6 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod agents;
 mod boxes;
 mod clipboard;
 mod colors;

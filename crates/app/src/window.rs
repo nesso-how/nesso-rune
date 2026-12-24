@@ -1,6 +1,7 @@
 //! The state of the window, and the document from opening to closing.
 
 use crate::{
+    agents::{self, Agents},
     center,
     clipboard::{self, Clipboard},
     colors::{self, Picker},
@@ -17,7 +18,8 @@ use crate::{
 use nesso_core::{Author, Document, Permissions};
 use nesso_host::{
     Caller, Error, Plugins,
-    storage::{Problems, Recovery, Storage, recovery, restore, start_from_empty},
+    cli::listen,
+    storage::{Problems, Recovery, Storage, recovery, restore, start_from_empty, when_free},
 };
 use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::panel_header::{HEIGHT, after_button, window_header};
@@ -50,6 +52,7 @@ pub struct Nesso {
     pub picker: Picker,
     pub search: Search,
     pub import: Importing,
+    pub agents: Agents,
     pub clipboard: Clipboard,
     pub problems: Problems,
     /// Those of the open document. Shared, because a command of theirs changes the rest of this.
@@ -58,7 +61,7 @@ pub struct Nesso {
     /// Why the last change wasn't made.
     pub refused: Option<String>,
     /// Where to remember the window. None in a scene, which leaves no trace.
-    folder: Option<PathBuf>,
+    pub folder: Option<PathBuf>,
     /// The folder of a scene.
     pub scene: Option<PathBuf>,
     /// Where the window is, or was before full screen.
@@ -147,6 +150,7 @@ impl Nesso {
             picker: Picker::default(),
             search: Search::default(),
             import: Importing::default(),
+            agents: Agents::default(),
             clipboard: Clipboard::default(),
             problems: Problems::default(),
             plugins: Rc::new(plugins::none(camera.clone(), handlers.clone())),
@@ -200,13 +204,24 @@ impl Nesso {
 
     fn load(&self, folder: Result<PathBuf, Error>, start: Start) {
         let handle = self.handle.clone();
+        let agents = self.handle.clone();
         let open = move || {
             let on_problems = move |problems: &Problems| {
                 let problems = problems.clone();
                 handle.update(|nesso, _| nesso.problems = problems);
             };
             let folder = folder.map_err(|error| (error, None));
-            Event::Opened(folder.and_then(|folder| load(&folder, start, on_problems)))
+            Event::Opened(folder.and_then(|folder| {
+                let storage = load(&folder, start, on_problems)?;
+                let arrived = move |command, access| {
+                    agents.update(move |nesso, tx| agents::run(nesso, command, access, tx));
+                };
+                if let Err(error) = listen(&folder, arrived) {
+                    // The window works all the same.
+                    eprintln!("agents can't reach Nesso: {error}");
+                }
+                Ok(storage)
+            }))
         };
         self.work("open document", open, Self::handle);
     }
@@ -361,14 +376,19 @@ impl Nesso {
 pub fn load(
     folder: &Path,
     start: Start,
-    on_problems: impl Fn(&Problems) + Send + 'static,
+    on_problems: impl Fn(&Problems) + Clone + Send + 'static,
 ) -> Result<Box<Storage>, NotOpen> {
-    let replaced = match start {
-        Start::Document => Ok(()),
-        Start::Backup(backup) => restore(folder, &backup, now()),
-        Start::Empty => start_from_empty(folder, now()),
-    };
-    match Storage::open(folder, now, on_problems) {
+    // A command in a terminal can have the document for a moment.
+    let mut replaced = Ok(());
+    let opened = when_free(|| {
+        replaced = match &start {
+            Start::Document => Ok(()),
+            Start::Backup(backup) => restore(folder, backup, now()),
+            Start::Empty => start_from_empty(folder, now()),
+        };
+        Storage::open(folder, now, on_problems.clone())
+    });
+    match opened {
         Ok(storage) => Ok(Box::new(storage)),
         Err(error) => Err(match recovery(folder, &error) {
             Ok(recovery) => (replaced.err().unwrap_or(error), recovery),

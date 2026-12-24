@@ -2,11 +2,13 @@
 
 use crate::{Caller, Error, ErrorCode, plugins::is_plain};
 use nesso_core::{Author, ErrorCode as Core, Permissions};
-use serde_json::Value as Json;
+use serde_json::{Value as Json, json};
 use std::{fs, io, path::Path};
 
 /// The name of whoever doesn't say one.
 pub const NAMELESS: &str = "Terminal";
+
+const FILE: &str = "settings.json";
 
 /// The most characters a name can have.
 const LONGEST: usize = 30;
@@ -23,22 +25,42 @@ const TAKEN: [&str; 7] = [
     "you",
 ];
 
-/// The agent with this name, with the permission it has now: it is read again each time, so a change
-/// by the person counts at once.
-pub fn caller(folder: &Path, name: &str) -> Result<Caller, Error> {
-    check_name(name)?;
-    let permissions = permissions(folder, name)?.ok_or_else(|| {
-        let message = format!(
-            "{name} has no permission yet; ask the person to open Nesso, then try again, and Nesso \
-             asks them for it"
-        );
-        Error::new(ErrorCode::Core(Core::PermissionDenied), message)
-    })?;
-    Ok(Caller {
+/// What the person lets an agent do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Access {
+    /// Everything, but nothing to change.
+    Read,
+    /// It can also read.
+    Edit,
+}
+
+pub fn caller(name: &str, access: Access) -> Caller {
+    Caller {
         author: Author::Agent(name.into()),
-        permissions,
+        permissions: match access {
+            Access::Read => Permissions::Read,
+            Access::Edit => Permissions::All,
+        },
         visit: None,
-    })
+    }
+}
+
+/// With the window closed, which could ask for it.
+pub fn no_permission(name: &str) -> Error {
+    let message = format!(
+        "{name} has no permission yet; ask the person to open Nesso, then try again, and Nesso \
+         asks them for it"
+    );
+    Error::new(ErrorCode::Core(Core::PermissionDenied), message)
+}
+
+/// For a change, once the person has chosen that it only reads.
+pub fn read_only(name: &str) -> Error {
+    let message = format!(
+        "The person lets {name} only read, so nothing has changed; don't try again unless they tell \
+         you that it can edit"
+    );
+    Error::new(ErrorCode::Core(Core::PermissionDenied), message)
 }
 
 /// Lowercase only, so no two names differ by their case alone.
@@ -61,34 +83,56 @@ fn check_name(name: &str) -> Result<(), Error> {
     Err(Error::new(ErrorCode::InvalidParameter, message))
 }
 
-/// What `settings.json` says of this agent, if anything.
-fn permissions(folder: &Path, name: &str) -> Result<Option<Permissions>, Error> {
-    let text = match fs::read(folder.join("settings.json")) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        text => text?,
-    };
-    let unreadable = |reason: String| {
-        Error::because(ErrorCode::InvalidSettings, reason, |reason| {
-            format!("Nesso's settings can't be read ({reason}); ask the person to correct them")
-        })
-    };
-    let settings: Json =
-        serde_json::from_slice(&text).map_err(|error| unreadable(error.to_string()))?;
-    let settings = settings.as_object();
-    let settings = settings.ok_or_else(|| unreadable("they must be an object".into()))?;
-    let Some(agents) = settings.get("agents") else {
-        return Ok(None);
-    };
-    let agents = agents.as_object();
-    let agents = agents.ok_or_else(|| unreadable("agents must be an object".into()))?;
-    match agents.get(name).map(Json::as_str) {
+/// What the person lets this agent do now, if they have said it. It is read again each time, so a
+/// change by them counts at once.
+pub fn access(folder: &Path, name: &str) -> Result<Option<Access>, Error> {
+    check_name(name)?;
+    let settings = settings(folder)?;
+    match settings["agents"].get(name).map(Json::as_str) {
         None => Ok(None),
-        Some(Some("read")) => Ok(Some(Permissions::Read)),
-        Some(Some("edit")) => Ok(Some(Permissions::All)),
-        Some(_) => Err(unreadable(format!(
+        Some(Some("read")) => Ok(Some(Access::Read)),
+        Some(Some("edit")) => Ok(Some(Access::Edit)),
+        Some(_) => Err(unreadable(&format!(
             r#"agents.{name} must be "read" or "edit""#
         ))),
     }
+}
+
+/// The person lets this agent do so much, from now on. Only for who has the document open, and one
+/// at a time: two together would lose a permission.
+pub fn allow(folder: &Path, name: &str, access: Access) -> Result<(), Error> {
+    let mut settings = settings(folder)?;
+    settings["agents"][name] = json!(match access {
+        Access::Read => "read",
+        Access::Edit => "edit",
+    });
+    // Under another name first, so stopping halfway leaves the last ones whole.
+    let part = folder.join("settings.json.part");
+    fs::write(&part, format!("{settings:#}\n"))?;
+    Ok(fs::rename(part, folder.join(FILE))?)
+}
+
+/// An object, whose `agents` is one too if it is there.
+fn settings(folder: &Path) -> Result<Json, Error> {
+    let text = match fs::read(folder.join(FILE)) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(json!({})),
+        text => text?,
+    };
+    let settings: Json =
+        serde_json::from_slice(&text).map_err(|error| unreadable(&error.to_string()))?;
+    if !settings.is_object() {
+        return Err(unreadable("they must be an object"));
+    }
+    if settings.get("agents").is_some_and(|it| !it.is_object()) {
+        return Err(unreadable("agents must be an object"));
+    }
+    Ok(settings)
+}
+
+fn unreadable(reason: &str) -> Error {
+    Error::because(ErrorCode::InvalidSettings, reason, |reason| {
+        format!("Nesso's settings can't be read ({reason}); ask the person to correct them")
+    })
 }
 
 #[cfg(test)]

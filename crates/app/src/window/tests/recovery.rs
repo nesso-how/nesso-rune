@@ -56,13 +56,19 @@ fn a_document_open_elsewhere_is_not_replaced() {
     let storage = folder.open().unwrap();
     let mut window = Window::new();
     window.ui.state.open(Ok(folder.0.clone()), &Json::Null);
+    // Also if the other window opened it after this one offered to replace it. All together,
+    // because each waits to see if it closes.
+    let replace = |start| {
+        let folder = folder.0.clone();
+        thread::spawn(move || load(&folder, start, |_| {}).err().unwrap())
+    };
+    let replaced = [Start::Empty, Start::Backup(PathBuf::new())].map(replace);
     window.wait(|nesso| matches!(nesso.phase, Phase::NotOpen(_)));
     window.frame();
     assert!(window.shows("Quit", BUTTONS));
     assert!(!window.shows("Restore", BUTTONS) && !window.shows("Start from empty", BUTTONS));
-    // Also if the other window opened it after this one offered to replace it.
-    for start in [Start::Empty, Start::Backup(PathBuf::new())] {
-        let (error, recovery) = load(&folder.0, start, |_| {}).err().unwrap();
+    for replaced in replaced {
+        let (error, recovery) = replaced.join().unwrap();
         assert_eq!((error.code, recovery), (ErrorCode::InUse, None));
     }
     storage.close().map_err(|(_, error)| error).unwrap();

@@ -4,7 +4,7 @@ use nesso_core::{Author, ErrorCode as Core};
 use rune_psychoscript::ScriptOptions;
 
 /// With one command, `test`, that gives back its parameters.
-fn plugin(id: &str, code: &str) -> Sources {
+pub(super) fn plugin(id: &str, code: &str) -> Sources {
     let fields = json!({ "times": { "type": "number", "optional": true } });
     let nesso = json!({
         "id": id,
@@ -16,15 +16,15 @@ fn plugin(id: &str, code: &str) -> Sources {
     Sources::single(code).with("package.json", package)
 }
 
-const CODE: &str = r#"module.exports = { commands: { test: (params) => {
+pub(super) const CODE: &str = r#"module.exports = { commands: { test: (params) => {
     require("nesso").run("project.create", { name: "From a plugin" });
     return params;
 } } };"#;
 
-struct Terminal(Folder);
+pub(super) struct Terminal(pub(super) Folder);
 
 impl Terminal {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let folder = Folder::new();
         let settings = json!({ "agents": {
             "claude": "edit", "reader": "read", "tally": "edit"
@@ -33,11 +33,21 @@ impl Terminal {
         Self(folder)
     }
 
-    fn run_with(&self, args: &[&str], input: &str, plugin: Sources) -> Result<String, Error> {
+    pub(super) fn answer(
+        &self,
+        args: &[&str],
+        input: &str,
+        plugin: Sources,
+    ) -> Result<Answer, Error> {
         let args = args.iter().map(|&arg| arg.into()).collect();
         let plugins = Plugins::new(ScriptOptions::new(), |_, _, _, _| {}, "en", || 0);
         let folder = || Ok(self.0.0.clone());
-        run(args, input.as_bytes(), folder, plugins, [plugin])
+        answer(args, input.as_bytes(), folder, plugins, [plugin])
+    }
+
+    fn run_with(&self, args: &[&str], input: &str, plugin: Sources) -> Result<String, Error> {
+        let answer = self.answer(args, input, plugin)?;
+        Ok(answer.expect("only a window answers with an error"))
     }
 
     fn run(&self, args: &[&str]) -> Result<Json, Error> {
@@ -213,13 +223,8 @@ fn help_needs_no_document() {
         let args = args.iter().map(|&arg| arg.into()).collect();
         let plugins = Plugins::new(ScriptOptions::new(), |_, _, _, _| {}, "en", || 0);
         let folder = || unreachable!("it was asked for the folder");
-        run(
-            args,
-            "".as_bytes(),
-            folder,
-            plugins,
-            [plugin("tally", CODE)],
-        )
+        let files = [plugin("tally", CODE)];
+        answer(args, "".as_bytes(), folder, plugins, files).map(Result::unwrap)
     };
     let all = ask(&[]).unwrap();
     for line in ["nesso run FILE", "concept create", "tally test", "Test it"] {

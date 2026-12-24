@@ -21,12 +21,11 @@ Out of the plan for now: mobile, web, real-time collaboration, automatic layout,
 The basic app and review are done. The next ones, in this order for now, each defined when its turn comes:
 
 3. **Agents,** in this order:
-   1. The CLI while the window is open, and the request for a permission.
-   2. The Export and Import plugins (see "Export and import"). They are small, and try the permissions and the commands of plugins before agents use them.
-   3. Settings: appearance, active plugins, backups, and the agents connected, with their permissions.
-   4. Themes as plugins, and the ready-made relation types.
-   5. Commands for writing plugins.
-   6. MCP.
+   1. The Export and Import plugins (see "Export and import"). They are small, and try the permissions and the commands of plugins before agents use them.
+   2. Settings: appearance, active plugins, backups, and the agents connected, with their permissions.
+   3. Themes as plugins, and the ready-made relation types.
+   4. Commands for writing plugins.
+   5. MCP.
 4. **Reading:** PDF, sources, excerpts.
 5. **Sync through a folder.** It comes before the release because the current Nesso has it, and whoever moves to this app would lose it.
 6. **Release:** installing external plugins, publishing, Windows and Linux, updates.
@@ -40,6 +39,7 @@ What needs gestures or a real window is merged after its tests and listed here. 
 
 - On a system in Italian, the installed app opens in Italian, with the menu bar and the dialog to choose a file.
 - Writing a name on the map with an input method such as Japanese, by someone who uses one: where the system's window of suggestions opens. Accents went well.
+- While you write in the window, an agent in a terminal asks to use the document: the request appears without taking the keyboard, and the command goes on after the answer.
 
 ### Technical trials
 
@@ -205,7 +205,7 @@ The navbar stays as in the current Nesso. Neither it nor the Explorer is extensi
 
 **Settings** is a dialog. It takes the light and dark switch from the bottom of the Explorer, and adds going back to following the system.
 
-What the person chooses there, such as the theme, shortcuts, active plugins, and language, goes in `settings.json`, which stays on this computer and is included in the backup. `window.json` keeps only how the window was left. They are apart because losing the width of a panel doesn't matter, while losing one's shortcuts does: if `settings.json` can't be read, Nesso says so and never overwrites it. It is a file and not part of the database so that it can be read before the document opens, even a damaged one, and corrected by hand. So far it has only the permissions of agents, and Nesso only reads it. With the dialog it takes the theme from `window.json`.
+What the person chooses there, such as the theme, shortcuts, active plugins, and language, goes in `settings.json`, which stays on this computer and is included in the backup. `window.json` keeps only how the window was left. They are apart because losing the width of a panel doesn't matter, while losing one's shortcuts does: if `settings.json` can't be read, Nesso says so and never overwrites it. It is a file and not part of the database so that it can be read before the document opens, even a damaged one, and corrected by hand. So far it has only the permissions of agents. With the dialog it takes the theme from `window.json`.
 
 **Backups in the settings:** restoring any of the backups, also when the document opens, after saving the current one; saving a copy anywhere; and choosing the folder they go in, for example on another disk.
 
@@ -255,12 +255,10 @@ Still to build:
 
 ### Agents
 
-The CLI, scripts, and the two permissions, read or read and edit, are in `ARCHITECTURE.md`. For now the CLI works only with the window closed, where it can only read. Still to build:
+The CLI, scripts, and the two permissions, read or read and edit, are in `ARCHITECTURE.md`, with how the window asks for them. Still to build:
 
 - **MCP** is a thin adapter (`nesso mcp`) for clients without a terminal, such as Claude Desktop and ChatGPT. It needs very few tools: run a script, read the documentation, work on a plugin.
-- The first time an agent connects, the person gives it one of the **permissions**, and can change or revoke it in the settings. The request says that the agent sees everything, and that what it reads can reach the service it runs on. Leaving out single projects can come later.
-- **The request** appears in the window, and the command waits a minute for the answer, so that the agent can go on by itself. After that it gets an error that says to ask the person to answer in Nesso and then try again: the request stays, and the answer counts from the next try. An agent refused can't ask again until Nesso is reopened.
-- **The request to edit:** when an agent that can only read tries to change something, the window asks again: "claude also wants to edit", with "Allow" and "Keep read only". It follows the same rules, and after a no reading goes on working.
+- The person can change or revoke the **permissions** of an agent in the settings. Leaving out single projects can come later.
 - Installing a plugin, widening permissions, and publishing always need a person's confirmation.
 - Limit: a program running under the user's account can still read Nesso's files. Permissions prevent mistakes and abuse through Nesso, not a hostile program.
 

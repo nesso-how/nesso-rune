@@ -33,7 +33,7 @@ pub fn run(args: Vec<String>) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(error) => {
-            writeln!(io::stderr(), "{}", cli::failure(&error)).ok();
+            writeln!(io::stderr(), "{error}").ok();
             ExitCode::FAILURE
         }
     }
