@@ -5,8 +5,8 @@ This repo is a redesign of [Nesso](https://github.com/nesso-how/nesso), the desk
 The basic app works, and we are now opening it to agents. There is no release to download yet: to use Nesso, get the [current app](https://github.com/nesso-how/nesso).
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/app-dark.gif">
-  <img src=".github/app-light.gif" alt="A project about learning: a note written in Markdown, a new relation on the map, a review, and the graph of every concept.">
+  <source media="(prefers-color-scheme: dark)" srcset=".github/app-dark.webp">
+  <img src=".github/app-light.webp" alt="A project about learning: a note written in Markdown, a new relation on the map, a review, and the graph of every concept.">
 </picture>
 
 ## What changes
@@ -30,6 +30,14 @@ Nesso today is built around concepts and maps. The redesign covers the whole pat
 ## Roadmap
 
 [![Roadmap: basic app (done), review (done), agents (now), reading, folder sync, release, server](.github/roadmap.svg)](PLAN.md#2-milestones)
+
+1. **Basic app:** projects, concepts, notes, maps, and the graph.
+2. **Review:** questions about each concept, when you are about to forget it.
+3. **Agents:** a command line and MCP with permissions, export and import, settings, themes, and commands for writing plugins.
+4. **Reading:** PDFs and other sources, with excerpts to keep.
+5. **Folder sync:** the same document on all your computers, through a folder they already share.
+6. **Release:** plugins made by others, Windows and Linux, and updates. From here on it can replace the current Nesso.
+7. **Server:** sync through a server that can't read your data.
 
 ## Try it
 
