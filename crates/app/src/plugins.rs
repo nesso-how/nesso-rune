@@ -342,6 +342,7 @@ fn layer(args: &NodeArgs, layer: &Data) -> Option<Layer> {
                     args.palette(border.get("color").as_str()?)?.alpha(opacity),
                 )),
             },
+            dashed: false,
         },
         "curves" => Layer::Curves {
             curves: points.as_chunks().0.to_vec(),

@@ -7,10 +7,7 @@ use nesso_ui::components::scene::{
 };
 use nesso_ui::{Theme, outline_color};
 use rune::El;
-use std::{
-    f32::consts::{FRAC_PI_2, TAU},
-    rc::Rc,
-};
+use std::{f32::consts::FRAC_PI_2, rc::Rc};
 
 pub struct Plane {
     camera: Rc<Camera>,
@@ -80,6 +77,7 @@ pub fn view(g: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
             radius: 8.0,
             color: Some(theme.c.bg_base),
             border: Some((1.0, border)),
+            dashed: false,
         };
         let text = Layer::Texts {
             points: vec![[x + w / 2.0, y + h / 2.0]],
@@ -112,16 +110,17 @@ pub fn view(g: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
             triangles: vec![[290.0, 90.0, 286.0, 82.0, 294.0, 82.0]],
             color,
         },
-        Layer::Arcs {
-            arcs: vec![[400.0, 22.0, 18.0, 0.0, TAU]],
-            width: 1.0,
-            dash: Some([3.0, 2.0]),
-            color,
+        Layer::Rects {
+            rects: vec![[382.0, 4.0, 36.0, 36.0]],
+            targets: Targets::default(),
+            radius: 18.0,
+            color: Some(theme.c.bg_base),
+            border: Some((1.0, color)),
+            dashed: true,
         },
         Layer::Arcs {
             arcs: vec![[400.0, 22.0, 24.0, -FRAC_PI_2, FRAC_PI_2]],
             width: 6.0,
-            dash: None,
             color: outline_color(0),
         },
     ];
