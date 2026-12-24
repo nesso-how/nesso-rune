@@ -16,7 +16,7 @@ use nesso_ui::components::list_row::ListRow;
 use nesso_ui::components::note_editor::{Note, TextArea, note_editor};
 use nesso_ui::components::panel_header::{back, title, window_header};
 use nesso_ui::components::split_view::{PaneState, pane};
-use nesso_ui::components::text_field::{TextInput, characters_left, field, text_field};
+use nesso_ui::components::text_field::{TextInput, characters_left_beside, field, text_field};
 use nesso_ui::{ScrollBar, Theme, icons, language, plural, t};
 use rune::{El, Key, PointerPress, ScrollSpec, TextEdit, Tx, col, el, icon, text};
 use serde_json::{Map, Value as Json, json};
@@ -26,7 +26,7 @@ use std::{
     sync::Arc,
 };
 
-const NAME: &str = "details-name";
+pub const NAME: &str = "details-name";
 pub const NAME_ON_VIEW: &str = "view-name";
 pub const MENU: &str = "details-more";
 
@@ -535,7 +535,8 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<E
 fn texts(details: &Details, theme: &'static Theme) -> Vec<El> {
     // Two fields of one text would both have its cursor.
     let copy = details.on_view.then(|| TextEdit::new(&*details.name.text));
-    let name = name_input(details, copy.as_ref().unwrap_or(&details.name));
+    let name = copy.as_ref().unwrap_or(&details.name);
+    let left = characters_left_beside(theme, name, details.name_limit());
     let note = TextArea::new(&details.note.edit)
         .placeholder(match details.concept() {
             Some(_) => t!("details.concept-note"),
@@ -550,13 +551,9 @@ fn texts(details: &Details, theme: &'static Theme) -> Vec<El> {
         save(nesso);
     };
     vec![
-        text_field(theme, t!("name"), name)
+        text_field(theme, t!("name"), name_input(details, name))
             .key(NAME)
-            .children(characters_left(
-                theme,
-                &details.name.text,
-                details.name_limit(),
-            )),
+            .children(left),
         note_editor(
             theme,
             t!("note"),

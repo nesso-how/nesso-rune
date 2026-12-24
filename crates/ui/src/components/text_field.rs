@@ -1,4 +1,4 @@
-use rune::{Align, El, Side, col, text};
+use rune::{Align, El, Side, TextEdit, col, text};
 
 pub use rune_kit::TextInput;
 
@@ -28,6 +28,13 @@ pub fn characters_left(theme: &Theme, written: &str, limit: usize) -> Option<El>
     };
     let words = text(words).font(theme.ty.small).color(ink).wrap();
     Some(words.role("status"))
+}
+
+/// The same at the end of the line of the label, only while someone writes. It moves nothing: a
+/// click elsewhere takes it away, and what is clicked must stay where it is.
+pub fn characters_left_beside(theme: &Theme, edit: &TextEdit, limit: usize) -> Option<El> {
+    let words = characters_left(theme, &edit.text, limit).filter(|_| edit.focused)?;
+    Some(words.pin(None, Some(0.0), Some(2.0), None))
 }
 
 /// The same in a box of its own, for a field with nothing under it to move: goes in the overlays.

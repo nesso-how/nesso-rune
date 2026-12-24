@@ -5,7 +5,7 @@ use crate::import::{self, Phase as ImportPhase};
 use crate::messages::{About, Question, explain};
 use crate::search;
 use crate::window::{Nesso, Phase, Start, load};
-use crate::{clipboard, details};
+use crate::{clipboard, connections, details};
 use nesso_host::{Error, ErrorCode, Sources, import::read, ordered, records, storage::Storage};
 use rune::{PointerPress, TextEdit};
 use serde_json::{Value as Json, json};
@@ -59,16 +59,15 @@ pub const SCENES: &[(&str, Scene)] = &[
         relation(n);
         n.details.pane.set_width(200.0);
     }),
-    ("limit", limit),
-    ("limit-narrow", |n| {
+    ("limit", |n| {
         limit(n);
-        n.details.pane.set_width(200.0);
+        n.handle
+            .update(|n, tx| details::write_in(n, details::NAME, tx));
     }),
-    ("limit-relation", |n| {
-        let relation = connected(n);
-        let kind = json!({ "id": relation, "type": "slows down for longer than" });
-        n.run("relation.update", kind);
-        details::select(n, Some(relation));
+    ("limit-relation", limit_type),
+    ("limit-relation-narrow", |n| {
+        limit_type(n);
+        n.details.pane.set_width(200.0);
     }),
     ("limit-map", |n| {
         limit(n);
@@ -306,6 +305,16 @@ fn limit(nesso: &mut Nesso) {
     let name = "The curve of what we forget in the days after a lesson";
     nesso.run("concept.update", json!({ "id": id, "name": name }));
     details::select(nesso, Some(id));
+}
+
+/// Writes the type of a relation, which can't have more characters.
+fn limit_type(nesso: &mut Nesso) {
+    let relation = connected(nesso);
+    let kind = json!({ "id": relation, "type": "is slowed down for longer than" });
+    nesso.run("relation.update", kind);
+    details::select(nesso, Some(relation));
+    let write = |nesso: &mut Nesso, tx: &mut _| details::write_in(nesso, connections::TYPE, tx);
+    nesso.handle.update(write);
 }
 
 /// The same without one of the panels, or both.

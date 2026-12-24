@@ -29,7 +29,7 @@
   "key.space": "Spazio",
   "limit.left.one": "{{count}} carattere rimasto",
   "limit.left.other": "{{count}} caratteri rimasti",
-  "limit.reached": "Limite raggiunto ({{limit}} caratteri)",
+  "limit.reached": "Massimo {{limit}} caratteri",
   "count.concepts.one": "{{count}} concetto",
   "count.concepts.other": "{{count}} concetti",
   "count.maps.one": "{{count}} mappa",
