@@ -13,7 +13,7 @@ let running = false;
 const finite = (_, value) =>
   typeof value === "number" && !Number.isFinite(value) ? { notFinite: String(value) } : value;
 
-for (const name of ["get", "list", "apply", "run", "select", "measure"]) {
+for (const name of ["get", "list", "apply", "run", "select", "measure", "now", "fromNow"]) {
   nesso[name] = (a, b, c) => {
     let args = "";
     let problem = "";
@@ -60,13 +60,17 @@ const COMPONENTS = {
   Column: ["gap", "padding", "align"],
   Row: ["gap", "padding", "align", "wrap"],
   Text: ["size", "color"],
-  Button: ["variant", "disabled", "onPress"],
+  Button: ["variant", "disabled", "detail", "shortcut", "onPress"],
+  Item: ["color", "detail", "selected", "onPress"],
+  Group: ["title", "detail", "open", "onToggle"],
+  Note: [],
+  Progress: ["label", "value"],
 };
 for (const [name, known] of Object.entries(COMPONENTS)) {
   nesso[name] = ({ children, key, ...props }) => {
     const wrong = Object.keys(props).find((prop) => !known.includes(prop));
-    if (wrong) throw new TypeError(`${name} has no ${wrong}; it has ${known.join(", ")}`);
-    if (name === "Column" || name === "Row") {
+    if (wrong) throw new TypeError(`${name} has no ${wrong}; it has ${known.join(", ") || "only text"}`);
+    if (["Column", "Row", "Group"].includes(name)) {
       const loose = [children].flat(Infinity).find((it) => ["string", "number"].includes(typeof it));
       if (loose !== undefined) throw new TypeError(`${name}: put ${JSON.stringify(loose)} in a Text`);
     }

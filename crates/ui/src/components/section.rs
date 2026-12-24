@@ -1,4 +1,4 @@
-use rune::{El, col, text};
+use rune::{El, Tx, col, text};
 use rune_kit::{Collapsible, ControlSize};
 
 use crate::{Theme, icons};
@@ -10,7 +10,7 @@ pub fn section<S: 'static>(
     title: &str,
     detail: &str,
     open: bool,
-    on_toggle: impl Fn(&mut S) + 'static,
+    on_toggle: impl Fn(&mut S, &mut Tx) + 'static,
     content: impl IntoIterator<Item = El>,
 ) -> El {
     let detail = text(detail.to_owned())
@@ -24,7 +24,7 @@ pub fn section<S: 'static>(
         .arrow_always()
         .arrow_glyph(&icons::CHEVRON_RIGHT)
         .trailing(detail)
-        .on_toggle(on_toggle)
+        .on_toggle_tx(on_toggle)
         .child(col().w_full().children(content))
         .build(theme);
     col()

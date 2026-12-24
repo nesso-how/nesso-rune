@@ -26,6 +26,7 @@
   "connect-to": "Connect to…",
   "not-in-this-project": "Not in this project",
   "create-name": "Create “{{name}}”",
+  "key.space": "Space",
   "count.concepts.one": "{{count}} concept",
   "count.concepts.other": "{{count}} concepts",
   "count.maps.one": "{{count}} map",

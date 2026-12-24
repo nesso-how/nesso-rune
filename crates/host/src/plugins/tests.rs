@@ -5,6 +5,10 @@ use std::sync::Arc;
 
 mod views;
 
+thread_local! {
+    static NOW: Cell<i64> = const { Cell::new(0) };
+}
+
 /// Counts how many times a concept was studied. It can read concepts and write projects.
 fn manifest() -> Json {
     json!({
@@ -54,7 +58,7 @@ fn plugins(language: &'static str) -> Plugins {
         let plugins = &nesso.plugins;
         nesso.asked = plugins.event(plugin, &nesso.storage, || run(None));
     };
-    Plugins::new(ScriptOptions::new(), around, language)
+    Plugins::new(ScriptOptions::new(), around, language, || NOW.get())
 }
 
 fn package(nesso: &Json) -> String {
@@ -582,6 +586,35 @@ fn a_wrong_manifest_says_what_to_fix() {
 }
 
 #[test]
+fn a_date_is_as_far_as_its_largest_unit_says() {
+    const HOUR: i64 = 60 * MINUTE;
+    const DAY: i64 = 24 * HOUR;
+    NOW.set(1_000 * DAY);
+    for (away, text) in [
+        (0, "1 minute ago"),
+        (1, "in 1 minute"),
+        (10 * MINUTE, "in 10 minutes"),
+        (HOUR - 1, "in 1 hour"),
+        (-2 * HOUR, "2 hours ago"),
+        (DAY - 1, "in 1 day"),
+        (13 * DAY, "in 13 days"),
+        (-14 * DAY, "2 weeks ago"),
+        (59 * DAY, "in 8 weeks"),
+        (60 * DAY, "in 2 months"),
+        (699 * DAY, "in 23 months"),
+        (731 * DAY, "in 2 years"),
+    ] {
+        let body = format!("return nesso.fromNow(nesso.now() + {away});");
+        let answer = Nesso::with(&body).run("tally.test", json!({})).unwrap();
+        assert_eq!(answer, text);
+    }
+    for wrong in ["", "'tomorrow'", "NaN"] {
+        let error = Nesso::with(&format!("nesso.fromNow({wrong});")).refused();
+        assert!(error.message.contains("needs a date"), "{error}");
+    }
+}
+
+#[test]
 fn a_plugin_speaks_the_language_of_the_window_or_english() {
     let code = r#"
         const nesso = require("nesso");
@@ -590,13 +623,14 @@ fn a_plugin_speaks_the_language_of_the_window_or_english() {
         const refused = (text) => {
           try { nesso.text(text); } catch (error) { return error.message.includes("English"); }
         };
-        const test = () => [start, nesso.text("FSRS"), wrong.every(refused)];
+        const later = () => nesso.fromNow(nesso.now() + 3 * 24 * 60 * 60 * 1000);
+        const test = () => [start, nesso.text("FSRS"), wrong.every(refused), later()];
         module.exports = { commands: { test } };
     "#;
-    for (language, label, start) in [
-        ("en", "Test", "Start"),
-        ("it", "Prova", "Inizia"),
-        ("zh-CN", "Test", "Start"),
+    for (language, label, start, later) in [
+        ("en", "Test", "Start", "in 3 days"),
+        ("it", "Prova", "Inizia", "tra 3 giorni"),
+        ("de", "Test", "Start", "in 3 Tagen"),
     ] {
         let mut nesso = Nesso::new();
         nesso.plugins = plugins(language);
@@ -605,7 +639,7 @@ fn a_plugin_speaks_the_language_of_the_window_or_english() {
         nesso.add(&manifest, code).unwrap();
         assert_eq!(nesso.plugins.commands().last().unwrap().label, label);
         let answer = nesso.run("tally.test", json!({})).unwrap();
-        assert_eq!(answer, json!([start, "FSRS", true]));
+        assert_eq!(answer, json!([start, "FSRS", true, later]));
     }
 }
 

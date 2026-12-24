@@ -136,6 +136,21 @@ fn a_view_is_drawn_again_only_when_what_it_read_changes() {
 }
 
 #[test]
+fn a_view_that_shows_the_time_is_drawn_again_every_minute() {
+    let nothing = ("concept.update", json!({ "id": CONCEPT, "note": "" }));
+    for (code, times) in [("nesso.now()", 2), ("nesso.fromNow(0)", 2), ("0", 1)] {
+        NOW.set(5 * MINUTE + 1);
+        let mut window = Window::new(code, "");
+        let next = (times == 2).then_some(6 * MINUTE);
+        assert_eq!(window.0.state.plugins.next_draw(), next, "{code}");
+        NOW.set(6 * MINUTE - 1);
+        assert_eq!(window.drawn(nothing.0, nothing.1.clone()), 1, "{code}");
+        NOW.set(6 * MINUTE);
+        assert_eq!(window.frame(), times, "{code}");
+    }
+}
+
+#[test]
 fn an_event_reads_at_once_and_asks_for_the_rest() {
     let mut window = Window::new(
         "",

@@ -2,7 +2,8 @@
 //! are made of and where they go, and what their events do.
 
 use crate::{
-    center, clipboard, colors, components, details, window::Nesso, window::Phase, window::show_all,
+    center, clipboard, colors, components, details, window::Nesso, window::Phase, window::now,
+    window::show_all,
 };
 use nesso_host::{Caller, Plugins, Sources, storage::Storage};
 use nesso_ui::components::button::Button;
@@ -31,18 +32,21 @@ pub type Handlers = Rc<RefCell<BTreeMap<Handled, Weak<Press>>>>;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Handled {
-    /// The key that also presses a button.
-    Letter(char),
+    /// The key that also presses a button: a capital letter, a digit, [`SPACE`], or [`ESCAPE`].
+    Key(char),
     /// In the scene.
     Paste,
 }
+
+pub const SPACE: char = ' ';
+pub const ESCAPE: char = '\u{1b}';
 
 pub fn handler(nesso: &Nesso, of: Handled) -> Option<Rc<Press>> {
     nesso.handlers.borrow().get(&of)?.upgrade()
 }
 
 /// Has this do it as long as the element is on screen.
-fn handles(handlers: &Handlers, of: Handled, press: &Rc<Press>, el: El) -> El {
+pub fn handles(handlers: &Handlers, of: Handled, press: &Rc<Press>, el: El) -> El {
     // When it is drawn again, and when it comes back as it was, without a call to this function.
     let last = Rc::downgrade(press);
     handlers.borrow_mut().insert(of, last.clone());
@@ -63,14 +67,14 @@ fn handles(handlers: &Handlers, of: Handled, press: &Rc<Press>, el: El) -> El {
 
 /// None enabled yet. All their scenes share one camera, because only one is shown at a time.
 pub fn none(camera: Rc<Camera>, handlers: Handlers) -> Plugins {
-    let options = components::all()
+    let options = components::all(&handlers)
         .into_iter()
         .fold(ScriptOptions::new(), ScriptOptions::node)
         .palette(Rc::new(color))
         .node(scene_node(camera, handlers.clone()))
         .node(button_node(handlers))
         .node(color_node());
-    Plugins::new(options, on_event, language::current())
+    Plugins::new(options, on_event, language::current(), now)
 }
 
 /// The plugin that comes with the program. Nothing else tells it from the others.
@@ -142,7 +146,7 @@ pub fn sections(nesso: &Nesso, theme: &'static Theme) -> impl Iterator<Item = El
         let open = !nesso.details.closed.contains(&it.id);
         let content = open.then(|| draw(nesso, theme, &it.id, &it.label, &selected));
         let id = it.id.clone();
-        let toggle = move |nesso: &mut Nesso| {
+        let toggle = move |nesso: &mut Nesso, _: &mut Tx| {
             let closed = &mut nesso.details.closed;
             if !closed.remove(&id) {
                 closed.insert(id.clone());
@@ -194,9 +198,7 @@ fn button_node(handlers: Handlers) -> HostNode {
         });
         let button = button.build(theme(args.dark()));
         Ok(match (letter, press) {
-            (Some(letter), Some(press)) => {
-                handles(&handlers, Handled::Letter(letter), &press, button)
-            }
+            (Some(letter), Some(press)) => handles(&handlers, Handled::Key(letter), &press, button),
             _ => button,
         })
     })

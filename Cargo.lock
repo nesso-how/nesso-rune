@@ -434,6 +434,7 @@ dependencies = [
  "nesso-core",
  "proptest",
  "rune",
+ "rune-i18n",
  "rune-psychoscript",
  "rusqlite",
  "serde_json",
@@ -1229,6 +1230,7 @@ dependencies = [
  "rune",
  "rune-core",
  "rune-headless",
+ "rune-markdown",
  "rune-motion",
  "rune-unicode",
 ]

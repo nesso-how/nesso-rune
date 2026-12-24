@@ -118,7 +118,7 @@ pub fn projects(g: &Gallery, theme: &'static Theme) -> El {
         "Projects",
         "2",
         !g.right.closed,
-        |g: &mut Gallery| g.right.closed = !g.right.closed,
+        |g: &mut Gallery, _| g.right.closed = !g.right.closed,
         [
             line("Biology"),
             line("Photosynthesis and cellular respiration"),
