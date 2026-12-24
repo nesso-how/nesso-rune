@@ -28,13 +28,8 @@ impl Window {
     /// The colors that these concepts have in the document.
     fn colors<const N: usize>(&self, names: [&str; N]) -> [Option<&str>; N] {
         names.map(|name| {
-            let nodes = self.document().list("maps.node", &Fields::new()).unwrap();
-            let name_of = |node: &Record| {
-                let membership = self.document().get(node.reference("membership")?)?;
-                let concept = self.document().get(membership.reference("concept")?)?;
-                Some(concept.text("name")? == name)
-            };
-            let node = nodes.iter().find(|node| name_of(node) == Some(true));
+            let nodes = self.records("maps.node", None);
+            let node = nodes.iter().find(|node| self.name_of(node) == name);
             let node = self.document().get(&node?.id)?;
             node.text("color")
         })

@@ -3,7 +3,7 @@
 
 use crate::{
     center,
-    details::{linked, run_each, select},
+    details::{ends, linked, run_each, select},
     explorer::name,
     plugins::{self, Handled},
     window::Nesso,
@@ -149,9 +149,8 @@ fn handle(nesso: &mut Nesso, event: Event, tx: &mut Tx) {
 
 /// Copies the selected concepts, and those of the selected relations. False if there are none.
 pub fn copy(nesso: &mut Nesso, tx: &mut Tx) -> bool {
-    let relations = nesso.details.selected_relations();
-    let ends = relations.flat_map(|it| ["source", "target"].map(|end| it.reference(end)));
-    let ends = ends.flatten().map(|id| id.to_string()).collect();
+    let ends = nesso.details.selected_relations().flat_map(|it| ends(it));
+    let ends = ends.map(|id| id.to_string()).collect();
     hold(nesso, ends, false, tx)
 }
 
@@ -164,7 +163,7 @@ pub fn cut(nesso: &mut Nesso, tx: &mut Tx) -> bool {
 /// The selected concepts and these others.
 fn hold(nesso: &mut Nesso, mut ids: BTreeSet<String>, cut: bool, tx: &mut Tx) -> bool {
     let details = &nesso.details;
-    ids.extend(details.of_type("concept").map(|it| it.id.to_string()));
+    ids.extend(details.selected_concepts().map(|it| it.id.to_string()));
     let concepts = details.concepts.iter().filter(|it| ids.contains(&*it.id));
     let (concepts, names): (Vec<_>, Vec<_>) =
         concepts.map(|it| (it.id.to_string(), name(it))).unzip();

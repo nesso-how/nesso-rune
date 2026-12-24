@@ -1,11 +1,12 @@
 //! The connections of the selected concept, and the details of a relation.
 
 use crate::{
-    details::{list, run_each, select},
+    details::{ends, list, run_each, select},
     explorer::name,
     window::Nesso,
 };
-use nesso_core::{Document, Fields, Id, Record, Value};
+use nesso_core::{Document, Id, Record};
+use nesso_host::records;
 use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::choice::{Choice, ComboboxState, choice};
 use nesso_ui::components::icon_button::icon_button;
@@ -42,23 +43,19 @@ struct Connection {
 }
 
 impl Connections {
-    /// `concepts` are those of the open project, and `changed` is whether the subjects are others.
+    /// `here` are the concepts of the open project, and `changed` is whether the subjects are
+    /// others.
     pub fn show(
         &mut self,
         document: &Document,
         subjects: &[Arc<Record>],
-        concepts: &[Arc<Record>],
+        here: &BTreeSet<&Id>,
         changed: bool,
     ) {
         if changed {
             self.choice = ComboboxState::default();
         }
-        let here: BTreeSet<&Id> = concepts.iter().map(|concept| &concept.id).collect();
-        let relations = |filter| {
-            let relations = document.list("relation", &filter);
-            relations.expect("the core declares relations with these fields")
-        };
-        let every = relations(Fields::new());
+        let every = records(document, "relation", None);
         let kinds: BTreeSet<_> = every.iter().map(|each| kind(document, each)).collect();
         self.kinds = kinds.into_iter().filter(|kind| !kind.is_empty()).collect();
         let first = subjects.first();
@@ -69,13 +66,10 @@ impl Connections {
         let first = first.filter(|_| subjects.iter().all(same));
         self.kind = first.map(|relation| kind(document, relation));
         self.all.clear();
-        let concept = match subjects {
-            [subject] if *subject.type_name == *"concept" => Some(subject),
-            _ => None,
-        };
         for (end, far) in [("source", "target"), ("target", "source")] {
-            let Some(concept) = concept else { break };
-            for relation in relations([(end.into(), Value::Ref(concept.id.clone()))].into()) {
+            // Nothing ends at a project or at a relation, so they have none.
+            let [subject] = subjects else { break };
+            for relation in records(document, "relation", Some((end, &subject.id))) {
                 let other = relation.reference(far).and_then(|id| document.get(id));
                 self.all.extend(other.map(|other| Connection {
                     relation: relation.id.to_string(),
@@ -206,8 +200,8 @@ pub fn relations(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -
     );
     let invert = |nesso: &mut Nesso| {
         update(nesso, |relation| {
-            let [source, target] = ends(relation);
-            json!({ "source": target, "target": source })
+            let end = |end| relation.reference(end).map(|id| &**id);
+            json!({ "source": end("target"), "target": end("source") })
         });
     };
     let mut selected = nesso.details.selected_relations();
@@ -218,8 +212,8 @@ pub fn relations(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -
     let rows = ["From", "To"].into_iter().zip(ends(relation));
     let rows = rows.filter_map(|(end, id)| {
         let mut concepts = nesso.details.concepts.iter();
-        let concept = name(concepts.find(|concept| Some(&*concept.id) == id)?);
-        let (shown, id) = (concept.to_owned(), id.map(str::to_owned));
+        let concept = name(concepts.find(|concept| concept.id == *id)?);
+        let (shown, id) = (concept.to_owned(), id.to_string());
         let end_name = text(end)
             .font(theme.ty.ui)
             .color(theme.c.text_muted)
@@ -229,7 +223,7 @@ pub fn relations(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -
             .leading(end_name)
             .title_with(move |_, ink| text(shown).font(theme.ty.ui_medium).color(ink).wrap())
             .on_press(move |nesso: &mut Nesso| {
-                select(nesso, id.clone());
+                select(nesso, Some(id.clone()));
             });
         Some(row.build(theme).key(end).px(10.0))
     });
@@ -253,8 +247,4 @@ fn update(nesso: &mut Nesso, fields: impl Fn(&Record) -> Json) {
         ("relation.update", fields)
     });
     run_each(nesso, commands.collect());
-}
-
-fn ends(relation: &Record) -> [Option<&str>; 2] {
-    ["source", "target"].map(|end| relation.reference(end).map(|id| &**id))
 }

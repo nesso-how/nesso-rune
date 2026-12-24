@@ -9,7 +9,8 @@ use crate::{
     search,
     window::Nesso,
 };
-use nesso_core::{Document, Fields, Id, Record};
+use nesso_core::{Document, Id, Record};
+use nesso_host::records;
 use nesso_ui::Theme;
 use nesso_ui::components::scene::{
     Action, Camera, DragPhase, Layer, SceneEvent, Targets, scene, with_controls,
@@ -80,17 +81,13 @@ impl Graph {
     }
 
     fn update(&mut self, document: &Document, concepts: &[Arc<Record>]) {
-        let list = |record_type| {
-            let records = document.list(record_type, &Fields::new());
-            records.expect("the core declares it")
-        };
         let mut concepts: Vec<_> = concepts.iter().collect();
         concepts.sort_unstable_by(|a, b| a.id.cmp(&b.id));
         self.names = concepts.iter().map(|it| name(it).to_owned()).collect();
         let ids: Vec<Id> = concepts.iter().map(|it| it.id.clone()).collect();
         let index = |record: &Record, end| ids.binary_search(record.reference(end)?).ok();
         self.relations.clear();
-        for relation in list("relation") {
+        for relation in records(document, "relation", None) {
             let ends = (index(&relation, "source"), index(&relation, "target"));
             // A line can't show one from a concept to itself.
             if let (Some(source), Some(target)) = ends
@@ -104,7 +101,7 @@ impl Graph {
             }
         }
         let mut groups = BTreeMap::<Id, Vec<usize>>::new();
-        for membership in list("membership") {
+        for membership in records(document, "membership", None) {
             let project = membership.reference("project").cloned();
             if let (Some(project), Some(concept)) = (project, index(&membership, "concept")) {
                 groups.entry(project).or_default().push(concept);

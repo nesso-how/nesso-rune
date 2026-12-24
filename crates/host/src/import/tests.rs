@@ -76,20 +76,8 @@ fn read_json(folder: &Folder, backup: &Json) -> Result<Import, Error> {
 /// A new document with the Maps plugin.
 fn open(folder: &Folder) -> Storage {
     let mut storage = folder.open().unwrap();
-    let files = Sources::new()
-        .with(
-            "package.json",
-            include_str!("../../../../plugins/maps/package.json"),
-        )
-        .with("init.js", include_str!("../../../../plugins/maps/init.js"))
-        .with(
-            "boxes.js",
-            include_str!("../../../../plugins/maps/boxes.js"),
-        )
-        .with(
-            "curves.js",
-            include_str!("../../../../plugins/maps/curves.js"),
-        );
+    let files = concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/maps");
+    let files = Sources::from_dir(files).unwrap();
     let mut plugins = Plugins::new(ScriptOptions::new(), |_, _, _, _| {});
     plugins.enable(files, &mut storage).unwrap();
     storage

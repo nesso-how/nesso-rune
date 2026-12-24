@@ -9,8 +9,8 @@ use crate::{
     plugins, search,
     window::{Nesso, shortcut},
 };
-use nesso_core::{Document, Fields, Id, Record, Value, Visit};
-use nesso_host::{Caller, ordered};
+use nesso_core::{Document, Id, Record, Visit};
+use nesso_host::{Caller, ordered, records};
 use nesso_ui::components::context_menu::{MenuItem, context_menu, menu_button};
 use nesso_ui::components::list_row::ListRow;
 use nesso_ui::components::note_editor::{Note, TextArea, note_editor};
@@ -108,7 +108,7 @@ impl Details {
         };
         self.subjects = subjects;
         self.connections
-            .show(document, &self.subjects, &self.concepts, !same);
+            .show(document, &self.subjects, &here, !same);
         let subject = self.subject().cloned();
         for (field, edit) in [("name", &mut self.name), ("note", &mut self.note.edit)] {
             let text = subject.as_ref().and_then(|record| record.text(field));
@@ -139,7 +139,7 @@ impl Details {
         subjects.filter(move |record| *record.type_name == *type_name)
     }
 
-    fn selected_concepts(&self) -> impl Iterator<Item = &Arc<Record>> {
+    pub fn selected_concepts(&self) -> impl Iterator<Item = &Arc<Record>> {
         self.of_type("concept")
     }
 
@@ -162,7 +162,7 @@ fn is_concept(record: &Record) -> bool {
 }
 
 /// The concepts of a relation.
-fn ends(record: &Record) -> impl Iterator<Item = &Id> {
+pub fn ends(record: &Record) -> impl Iterator<Item = &Id> {
     let ends = ["source", "target"].into_iter();
     ends.filter_map(|end| record.reference(end))
 }
@@ -177,9 +177,7 @@ pub fn linked(document: &Document, end: &str, id: Option<&str>, other: &str) -> 
 }
 
 fn linked_ids(document: &Document, end: &str, id: &str, other: &str) -> BTreeSet<Id> {
-    let filter = Fields::from([(end.into(), Value::Ref(id.into()))]);
-    let memberships = document.list("membership", &filter);
-    let memberships = memberships.expect("the core declares memberships with these fields");
+    let memberships = records(document, "membership", Some((end, id)));
     let others = memberships.iter().filter_map(|m| m.reference(other));
     others.cloned().collect()
 }
@@ -261,8 +259,7 @@ pub fn select_with_relations(nesso: &mut Nesso, ids: Vec<String>) {
     let concepts = &nesso.details.concepts;
     let ids: BTreeSet<_> = ids.into_iter().collect();
     let concepts = concepts.iter().filter(|concept| ids.contains(&*concept.id));
-    let relations = document.list("relation", &Fields::new());
-    let relations = relations.expect("the core declares relations");
+    let relations = records(document, "relation", None);
     let between = |it: &&Arc<Record>| ends(it).all(|id| ids.contains(&**id));
     let records = concepts.chain(relations.iter().filter(between));
     let records: Vec<_> = records.map(|record| record.id.to_string()).collect();

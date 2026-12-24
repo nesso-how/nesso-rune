@@ -7,7 +7,7 @@ use nesso_core::{
 };
 use rusqlite::Connection;
 use serde_json::{Value as Json, json};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 #[derive(Clone)]
 pub struct Command {
@@ -134,13 +134,17 @@ pub fn commands() -> Vec<Command> {
     commands
 }
 
+/// The records of a type, by id: all of them, or those whose reference `by` is to this id. The type
+/// and the reference must be declared.
+pub fn records(document: &Document, type_name: &str, by: Option<(&str, &str)>) -> Vec<Arc<Record>> {
+    let by = by.map(|(field, id)| (field.into(), Value::Ref(id.into())));
+    let found = document.list(type_name, &by.into_iter().collect());
+    found.expect("the type and the reference are declared")
+}
+
 /// The concepts that are in this project only, which `delete-orphans` deletes.
 pub fn orphans(document: &Document, project: &str) -> Vec<Id> {
-    let memberships = |field: &str, id: &str| {
-        let filter = Fields::from([(field.into(), Value::Ref(id.into()))]);
-        let found = document.list("membership", &filter);
-        found.expect("the core declares memberships with these fields")
-    };
+    let memberships = |field, id| records(document, "membership", Some((field, id)));
     memberships("project", project)
         .iter()
         .filter_map(|membership| membership.reference("concept"))

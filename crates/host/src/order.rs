@@ -1,13 +1,13 @@
 //! The order a person gives to groups, and to the projects inside each.
 
-use nesso_core::{Document, Fields, Id, Operation, Record, Value};
+use crate::records;
+use nesso_core::{Document, Id, Operation, Record, Value};
 use std::sync::Arc;
 
 /// Groups, or projects, in their order; those without one come last, by name. The order of a
 /// project only counts among those of its group.
 pub fn ordered(document: &Document, type_name: &str) -> Vec<Arc<Record>> {
-    let records = document.list(type_name, &Fields::new());
-    let mut records = records.expect("the core declares Nesso's types");
+    let mut records = records(document, type_name, None);
     records.sort_by_cached_key(|record| record.text("name").map(str::to_lowercase));
     records.sort_by(|a, b| order(a).total_cmp(&order(b)));
     records

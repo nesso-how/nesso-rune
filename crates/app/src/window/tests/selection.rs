@@ -155,10 +155,7 @@ fn a_drag_moves_all_the_selected_concepts_in_one_step() {
 #[test]
 fn delete_takes_away_all_the_selected_in_one_step() {
     let mut window = Window::scene("map-both");
-    let count = |window: &Window| {
-        let relations = window.document().list("relation", &Fields::new());
-        (window.names("concept").len(), relations.unwrap().len())
-    };
+    let count = |window: &Window| (window.count("concept"), window.count("relation"));
     let before = count(&window);
     assert_eq!(before, (8, 9));
     window.press(Key::Delete);
@@ -238,15 +235,7 @@ fn relations_of_one_type_are_renamed_and_inverted_together() {
     assert_eq!(includes(&window, "includes"), (3, 0));
 
     // If one can't be inverted, none is.
-    let concepts = &window.ui.state.details.concepts;
-    let id = |name| {
-        &*concepts
-            .iter()
-            .find(|it| it.text("name") == Some(name))
-            .unwrap()
-            .id
-    };
-    let [source, target] = ["Semantic memory", "Memory"].map(id);
+    let [source, target] = ["Semantic memory", "Memory"].map(|name| window.concept(name));
     let twin = json!({ "source": source, "target": target, "type": "includes" });
     window.run("relation.create", twin);
     window.click("Invert");
