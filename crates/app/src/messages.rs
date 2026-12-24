@@ -3,6 +3,7 @@
 use crate::{
     details,
     explorer::name,
+    import,
     window::{Event, Nesso, NotOpen, Phase, Start},
 };
 use nesso_core::Id;
@@ -11,7 +12,7 @@ use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::checkbox::Checkbox;
 use nesso_ui::components::confirmation::confirmation;
 use nesso_ui::components::empty_state::empty_state;
-use nesso_ui::components::notice::notice;
+use nesso_ui::components::toast::{self, Tone, toast};
 use nesso_ui::{Theme, language::date, plural, t};
 use rune::{El, Tx, row};
 use serde_json::json;
@@ -170,33 +171,32 @@ fn confirm(nesso: &mut Nesso, tx: &mut Tx) {
     }
 }
 
-pub fn notices(nesso: &Nesso, theme: &'static Theme) -> impl Iterator<Item = El> {
+/// What went wrong stays until it is solved or closed.
+pub fn toasts(nesso: &Nesso, theme: &'static Theme) -> El {
     let retry = |nesso: &mut Nesso| {
         if let Phase::Open(storage) = &nesso.phase {
             storage.retry();
         }
     };
-    let problem = |key, title, error: &Error| {
-        let button = Button::new(t!("retry"))
+    let problem = |key, title, error: &Option<Error>| {
+        let why = explain(error.as_ref()?, About::Document);
+        let retry = Button::new(t!("retry"))
             .variant(ButtonVariant::Outline)
             .on_press(retry);
-        notice(theme, key, title, &explain(error, About::Document), button)
+        Some(toast(theme, key, Tone::Warning, title, Some(&why), [retry]))
     };
-    let save = nesso.problems.save.as_ref();
-    let backup = nesso.problems.backup.as_ref();
-    let refused = nesso.refused.as_ref().map(|reason| {
-        let dismiss = Button::new(t!("notice.dismiss"))
-            .variant(ButtonVariant::Outline)
-            .on_press(|nesso: &mut Nesso| nesso.refused = None);
-        notice(theme, "refused", t!("notice.refused"), reason, dismiss)
+    let refused = nesso.refused.as_deref().map(|why| {
+        let title = t!("notice.refused");
+        let toast = toast(theme, "refused", Tone::Warning, title, Some(why), []);
+        toast.on_close(|nesso: &mut Nesso| nesso.refused = None)
     });
-    [
-        save.map(|error| problem("save", t!("notice.save"), error)),
-        backup.map(|error| problem("backup", t!("notice.backup"), error)),
+    let shown = [
+        problem("save", t!("notice.save"), &nesso.problems.save),
+        problem("backup", t!("notice.backup"), &nesso.problems.backup),
         refused,
-    ]
-    .into_iter()
-    .flatten()
+        import::done_toast(nesso, theme),
+    ];
+    toast::toasts(theme, shown.into_iter().flatten())
 }
 
 pub fn not_open(theme: &'static Theme, (error, recovery): &NotOpen) -> El {

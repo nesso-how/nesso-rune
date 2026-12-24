@@ -13,7 +13,7 @@ use nesso_host::{
 use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::dialog::dialog;
 use nesso_ui::components::link::link;
-use nesso_ui::components::toast::{toast, toasts};
+use nesso_ui::components::toast::{Toast, ToastTimer, Tone, toast};
 use nesso_ui::{Theme, icons, language::date, plural, t};
 use rune::machine::{Attempt, Effects, Seq};
 use rune::{El, FileDialogOptions, Tx, col, icon, row, text};
@@ -24,6 +24,8 @@ use std::{mem, path::PathBuf};
 pub const KEY: &str = "import";
 /// How long the toast stays, in seconds.
 const TOAST: f64 = 10.0;
+/// The toast stays, with all its time left.
+pub const HELD: ToastTimer = ToastTimer::Paused { left: TOAST };
 
 #[derive(Default)]
 pub struct Importing {
@@ -32,7 +34,7 @@ pub struct Importing {
     /// Where the previous Nesso keeps its settings.
     pub previous: Option<PathBuf>,
     /// What was imported, and when to stop saying it.
-    pub toast: Option<(String, f64)>,
+    pub toast: Option<(String, ToastTimer)>,
 }
 
 /// `file` is None for the latest backup.
@@ -141,9 +143,8 @@ fn add(nesso: &mut Nesso, import: Import, tx: &mut Tx) {
     if added.is_some() {
         nesso.graph.camera.refit();
         details::go(nesso, None, None);
-        let until = tx.clock() + TOAST;
-        tx.wake_at(until);
-        nesso.import.toast = Some((said, until));
+        nesso.import.toast = Some((said, HELD));
+        hold(nesso, false, tx);
     }
 }
 
@@ -157,7 +158,36 @@ pub fn done(projects: usize, concepts: usize) -> String {
 /// Closes the toast when its time is over.
 pub fn poll(nesso: &mut Nesso, now: f64) -> bool {
     let toast = &mut nesso.import.toast;
-    toast.take_if(|(_, until)| *until <= now).is_some()
+    let over = |timer: &ToastTimer| matches!(timer, ToastTimer::Running { due } if *due <= now);
+    toast.take_if(|(_, timer)| over(timer)).is_some()
+}
+
+/// The time of the toast starts again when the pointer leaves it.
+fn hold(nesso: &mut Nesso, over: bool, tx: &mut Tx) {
+    if let Some((_, timer)) = &mut nesso.import.toast {
+        *timer = HELD;
+        if !over {
+            let due = tx.clock() + TOAST;
+            tx.wake_at(due);
+            *timer = ToastTimer::Running { due };
+        }
+    }
+}
+
+pub fn done_toast(nesso: &Nesso, theme: &'static Theme) -> Option<Toast> {
+    let (message, timer) = nesso.import.toast.as_ref()?;
+    let undo = Button::new(t!("undo"))
+        .variant(ButtonVariant::Outline)
+        .on_press(undo);
+    let start = match timer {
+        ToastTimer::Running { due } => due - TOAST,
+        _ => 0.0,
+    };
+    let toast = toast(theme, "imported", Tone::Info, message, None, [undo])
+        .on_close(|nesso: &mut Nesso| nesso.import.toast = None)
+        .on_hover_change(hold)
+        .countdown(*timer, TOAST, start);
+    Some(toast)
 }
 
 fn undo(nesso: &mut Nesso) {
@@ -181,15 +211,6 @@ fn choose(_: &mut Nesso, tx: &mut Tx) {
 }
 
 pub fn view(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
-    let undo = Button::new(t!("undo"))
-        .variant(ButtonVariant::Outline)
-        .on_press(undo);
-    let shown = nesso.import.toast.as_ref();
-    overlays.push(toasts(
-        theme,
-        shown.map(|(message, _)| toast(theme, "imported", message, undo)),
-    ));
-
     let name = |file: &Option<PathBuf>| match file {
         None => t!("import.latest").into(),
         Some(file) => {

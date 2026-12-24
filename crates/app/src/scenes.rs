@@ -211,7 +211,7 @@ pub const SCENES: &[(&str, Scene)] = &[
     ("imported", |n| {
         sample(n);
         details::go(n, None, None);
-        n.import.toast = Some((import::done(2, 3), f64::INFINITY));
+        n.import.toast = Some((import::done(2, 3), import::HELD));
     }),
     ("concept-alone", |n| {
         sample(n);

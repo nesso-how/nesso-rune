@@ -509,13 +509,13 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
             // Between two wide panels there can be less room than the header needs.
             .clip_rounded(0.0)
             .child(window_header(theme, (start, end), title, actions))
-            .children(messages::notices(nesso, theme))
             .children(content.map(|content| {
                 // The lines beside the panels are under it, so it leaves them room.
                 let content = col().px(1.0).child(content.grow(1.0));
                 content.key(key).w_full().grow(1.0).min_h(0.0)
             }))
     };
+    overlays.push(messages::toasts(nesso, theme));
     messages::question(nesso, theme, &mut overlays);
     let window = match &nesso.phase {
         Phase::Opening => main((system.leading, system.trailing), el(), Vec::new(), None),
