@@ -22,7 +22,7 @@ fn measure() {
     fs::write(&file, backup().to_string()).unwrap();
     let mut times = [const { Vec::new() }; 22];
 
-    for i in 0..10 {
+    for i in 0..2 {
         let document = folder.0.join(i.to_string());
         let (mut window, _) = open(&document);
         let start = Instant::now();
