@@ -37,7 +37,7 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 1. Filters and outlines on the graph.
 2. Trying by hand what is listed below, then an installed app and the trial week.
 
-**To try by hand on a Mac.** The maintainer isn't always at a computer, so what needs gestures or a real window is merged after its tests and listed here. Remove each once tried.
+**To try by hand.** What needs gestures or a real window is merged after its tests and listed here. Remove each once tried.
 
 - After "Connect to…", the cursor goes in the type of the relation, with the list of types open.
 - The dot at the end of a relation passes under the concepts while it is dragged.
@@ -325,7 +325,7 @@ Prefer configuration of existing tools over scripts of our own.
 | What | When |
 |---|---|
 | `nesso plugin check` on bundled plugins | with the CLI |
-| An app to install, made on the maintainer's Mac with `rune bundle`, not signed by Apple. Not tried yet | for the trial week |
+| An app to install, made by hand with `rune bundle`, not signed by Apple. Not tried yet | for the trial week |
 | A release workflow for macOS, started by a `v*` tag: `rune bundle` signs the app and has Apple approve it. Updates wait for milestone 5 | after the trial week, if we go on |
 | A skill for writing plugins, for our agents and external ones. Other topics become skills, loaded only when needed, instead of making `AGENTS.md` longer | milestone 2 |
 | `retro`, a skill that looks at past sessions for repeated corrections | when there are enough sessions to learn from |
