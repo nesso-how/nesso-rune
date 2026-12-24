@@ -141,7 +141,7 @@ export const commands = {
 - **The command gets the text of the file,** not its path nor its name. One that isn't UTF-8 text is refused. A command can take one file.
 - Only a `boolean` can have a label for now.
 - **A command that returns a file** gives `{ name, contents }`, both texts. The name is only a proposal, without folders.
-- **Where a command shows in the window:** in the "…" menu of the right panel when nothing is selected, for the open project or for the graph, and only if Nesso can fill all its required parameters. It can fill three kinds: a reference to a `project`, with the open one, a file, and what has a label. So:
+- **Where a command shows in the window:** in the "…" menu at the top of the window, which acts on the open project or on the graph, whatever is selected, and only if Nesso can fill all its required parameters. It can fill three kinds: a reference to a `project`, with the open one, a file, and what has a label. So:
   - a command that requires a project isn't in the menu of the graph, and one where it is optional is in both, and runs without it from the graph;
   - a command that requires anything else, such as a concept, isn't in the menu, and is for views, sections, and the terminal;
   - an optional parameter of any other kind doesn't hide the command, which runs without it.

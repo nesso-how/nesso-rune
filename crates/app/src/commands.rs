@@ -1,7 +1,6 @@
-//! The commands of plugins in the "…" menu of the project or of the graph, from what they ask to
-//! the file they give.
+//! The commands of plugins in the "…" menu of the header, from what they ask to the file they give.
 
-use crate::{details, messages, remembered::write_whole, window::Nesso};
+use crate::{explorer, messages, remembered::write_whole, window::Nesso};
 use nesso_core::FieldKind;
 use nesso_host::{Command, file, read_file};
 use nesso_ui::components::button::{Button, ButtonVariant};
@@ -10,9 +9,19 @@ use nesso_ui::components::context_menu::{MenuItem, context_menu, menu_button};
 use nesso_ui::components::dialog::dialog;
 use nesso_ui::{Theme, t};
 use rune::machine::Effects;
-use rune::{El, FileDialogOptions, Tx, col};
+use rune::{El, FileDialogOptions, PointerPress, Tx, col};
 use serde_json::{Map, Value as Json, json};
 use std::{mem, path::PathBuf};
+
+/// The button of the menu.
+const MENU: &str = "commands-more";
+
+#[derive(Default)]
+pub struct Commands {
+    /// Where the menu is open.
+    pub menu: Option<PointerPress>,
+    pub phase: Phase,
+}
 
 /// One command at a time, whose dialogs and files each have one answer, so a late one can't be
 /// taken for another.
@@ -126,7 +135,7 @@ pub fn step(phase: &mut Phase, event: Event) -> Effects<Effect> {
 }
 
 pub fn handle(nesso: &mut Nesso, event: Event, tx: &mut Tx) {
-    for effect in step(&mut nesso.command, event) {
+    for effect in step(&mut nesso.commands.phase, event) {
         match effect {
             Effect::Choose(extensions) => {
                 let extensions: Vec<_> = extensions.iter().map(String::as_str).collect();
@@ -203,29 +212,31 @@ pub fn requests(nesso: &Nesso) -> impl Iterator<Item = Request> {
     })
 }
 
-/// The button of the menu, and the menu when it is open. Nothing without commands.
+/// The button of the menu, about the open project or the graph, and the menu when it is open.
+/// Nothing without commands.
 pub fn menu(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -> Option<El> {
     let mut requests = requests(nesso).peekable();
     requests.peek()?;
-    let menu = context_menu("commands", nesso.details.menu, details::MENU);
+    let menu = context_menu("commands", nesso.commands.menu, MENU);
     let menu = requests.fold(menu, |menu, request| {
         menu.item(MenuItem::new(&request.command.label).on_select_tx(start(request)))
     });
-    menu.on_close(|nesso: &mut Nesso| nesso.details.menu = None)
+    menu.on_close(|nesso: &mut Nesso| nesso.commands.menu = None)
         .build_overlay(theme, overlays);
-    let button = menu_button(theme, |nesso: &mut Nesso, at| nesso.details.menu = Some(at));
-    Some(button.key(details::MENU))
+    let label = t!("actions-for", name = explorer::title(nesso));
+    let open = |nesso: &mut Nesso, at| nesso.commands.menu = Some(at);
+    Some(menu_button(theme, &label, open).key(MENU))
 }
 
 fn start(request: Request) -> impl Fn(&mut Nesso, &mut Tx) {
     move |nesso, tx| {
-        nesso.details.menu = None;
+        nesso.commands.menu = None;
         handle(nesso, Event::Start(request.clone()), tx);
     }
 }
 
 pub fn view(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
-    let Phase::Asking(Request { command, params }) = &nesso.command else {
+    let Phase::Asking(Request { command, params }) = &nesso.commands.phase else {
         return;
     };
     let boxes = command.dialogs.labels.iter().map(|(name, label)| {
@@ -249,7 +260,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
     let body = col().w_full().gap(10.0).children(boxes);
     dialog("command", &command.label, body, buttons)
         .open(true)
-        .focus_return(details::MENU)
+        .focus_return(MENU)
         .on_close_tx(close)
         .build(theme, overlays);
 }

@@ -1,7 +1,7 @@
 //! What is selected, and the panel on the right with its details.
 
 use crate::{
-    center, clipboard, commands,
+    center, clipboard,
     connections::{self, Connections},
     explorer::{self, name},
     filter_panel,
@@ -502,7 +502,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<E
         return Some(el());
     }
     if details.subjects.is_empty() {
-        return Some(filter_panel::view(nesso, theme, end, overlays));
+        return Some(filter_panel::view(nesso, theme, end));
     }
     let has_relations = details.selected_relations().next().is_some();
     let several = details.subject().is_none();
@@ -517,8 +517,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<E
         };
         (heading, Some(more))
     } else {
-        let more = commands::menu(nesso, theme, overlays);
-        (title(theme, t!("project")), more)
+        (title(theme, t!("project")), None)
     };
     let actions = more.into_iter().chain([panel_toggle(nesso, theme)]);
     let mut sections = Vec::new();
@@ -688,5 +687,8 @@ fn menu(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
         .item(item(&icons::TRASH, &last, ask_to_delete))
         .on_close(|nesso: &mut Nesso| nesso.details.menu = None)
         .build_overlay(theme, overlays);
-    menu_button(theme, |nesso: &mut Nesso, at| nesso.details.menu = Some(at)).key(MENU)
+    menu_button(theme, t!("more"), |nesso: &mut Nesso, at| {
+        nesso.details.menu = Some(at)
+    })
+    .key(MENU)
 }

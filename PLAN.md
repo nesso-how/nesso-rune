@@ -40,6 +40,10 @@ What needs gestures or a real window is merged after its tests and listed here. 
 - Writing a name on the map with an input method such as Japanese, by someone who uses one: where the system's window of suggestions opens. Accents went well.
 - With `{ "theme": "mist" }` in `settings.json`, the installed app opens in Mist, light and dark. With a name that isn't a theme it opens in Kernel and says so, and the file stays as it was.
 - While you write in the window, an agent in a terminal asks to use the document: the request appears without taking the keyboard, and the command goes on after the answer.
+- In the "…" menu at the top of the window, with a project open, "Export as JSON": the system's dialog proposes the project's name, and the file is where you saved it. Save it there a second time, over the first.
+- In the same menu, "Import JSON": the system's dialog lets you choose only JSON files, and that file comes back as a second project, which "Undo" takes away.
+- With an empty document, "Import JSON" from the same menu does the same.
+- Cancel both dialogs of the system: nothing changes, no message appears, and the menu works again.
 
 ### Technical trials
 
@@ -140,7 +144,7 @@ How they work is in [the README of Maps](plugins/maps/README.md); still to build
 **Controls of the map**
 
 - **Cmd+B, Cmd+I, and Cmd+Shift+X** for the style of the selected concepts, as today, once plugins can declare shortcuts with Cmd.
-- **In the header,** a plugin has only the tab of its view, so it doesn't compete for room with the buttons there.
+- **In the header,** a plugin has only the tab of its view and its commands in the "…" menu, so it doesn't compete for room with the buttons there.
 - No lock for the map, which the current Nesso has.
 
 **Writing a view**
@@ -187,10 +191,11 @@ A normal `npm publish` from the author's account, with no registry or package ma
 
 ### Interface
 
-The navbar stays as in the current Nesso. Neither it nor the Explorer is extensible, apart from view tabs. A plugin extends the window in two places:
+The navbar stays as in the current Nesso. A plugin adds nothing to the Explorer, and extends the window in three places:
 
 - **View:** fills the central content. With several, each has a tab in the navbar. A view's controls live in the view.
 - **Section:** a block in the right panel. Still to build is reordering and hiding them, once there are at least two.
+- **Commands:** in the "…" menu of the navbar.
 
 **Settings** is a dialog. It chooses the theme, and takes the light and dark switch from the bottom of the Explorer, adding a way back to following the system. When the theme changes, the views of plugins have to be drawn again: they are kept until light or dark changes, or what they read.
 
@@ -210,7 +215,7 @@ The sections still to build, for example:
 | Excerpt | | Reading: text, source, create concept |
 | Nothing | | Reading: project sources |
 
-If it annoys that the commands of plugins, in the "…" menu of the right panel, take one more step with the panel hidden or a concept selected, they also go in the search, under "Commands".
+Each "…" menu acts on what it sits next to: that of the right panel on what is selected, those of the Explorer on a group or a project. That of the navbar has only commands of plugins, and acts on the open project or on the graph, whatever is selected. It is there because the navbar is the one place that is always there, also with nothing in the document, with the panel hidden, or with a concept selected.
 
 The right panel can shrink to 200 px, as today, and every section has to fit.
 
@@ -225,7 +230,7 @@ Still to build:
 
 **First launch**
 
-- The navbar appears once there is something to show.
+- The navbar has only the "…" menu, to import a file. Undo, redo, and the rest appear once there is something to show.
 - **No guided introduction:** one short hint appears on the map when it helps. Those for the first concept and for connecting two are there. The current Nesso has a four-step introduction with an example graph; hints are less to build and leave no example to delete. We add one only if people get stuck with the hints alone.
 
 ### Components

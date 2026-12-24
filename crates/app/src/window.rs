@@ -5,7 +5,7 @@ use crate::{
     center,
     clipboard::{self, Clipboard},
     colors::{self, Picker},
-    commands,
+    commands::{self, Commands},
     details::{self, Details},
     explorer::{self, Explorer},
     graph::{self, Graph},
@@ -53,8 +53,7 @@ pub struct Nesso {
     pub picker: Picker,
     pub search: Search,
     pub import: Importing,
-    /// The one of a plugin that the person is running.
-    pub command: commands::Phase,
+    pub commands: Commands,
     pub done: Option<Done>,
     pub agents: Agents,
     pub clipboard: Clipboard,
@@ -154,7 +153,7 @@ impl Nesso {
             picker: Picker::default(),
             search: Search::default(),
             import: Importing::default(),
-            command: commands::Phase::default(),
+            commands: Commands::default(),
             done: None,
             agents: Agents::default(),
             clipboard: Clipboard::default(),
@@ -195,11 +194,12 @@ impl Nesso {
             || self.picker.is_open()
             || self.search.list.is_open()
             || self.import.phase.is_open()
-            || matches!(self.command, commands::Phase::Asking(_))
+            || matches!(self.commands.phase, commands::Phase::Asking(_))
     }
 
     pub fn has_menu(&self) -> bool {
-        self.details.menu.is_some() || self.explorer.menu.is_some()
+        let menus = [self.details.menu, self.commands.menu];
+        menus.iter().any(Option::is_some) || self.explorer.menu.is_some()
     }
 
     /// `window` is what it remembers.
@@ -582,6 +582,7 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
                 let graph = graph::view(nesso, theme);
                 (center::actions(nesso, theme), Some(graph))
             };
+            actions.extend(commands::menu(nesso, theme, &mut overlays));
             // In a row, the tabs stay as wide as their names. Without room, they are cut.
             let mut title = row().clip_x().children(center::tabs(nesso, theme));
             // Next to a hidden panel the header reaches the edge of the window.

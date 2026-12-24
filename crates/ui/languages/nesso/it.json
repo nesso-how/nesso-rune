@@ -186,6 +186,7 @@
   "error.clipboard": "Gli appunti sono vuoti o illeggibili; copia di nuovo i concetti",
   "error.paste-stopped": "{{name}} ha smesso di funzionare; riprova ad avviarlo, poi incolla",
 
+  "actions-for": "Azioni per {{name}}",
   "more": "Altro",
   "color.none": "Nessun colore",
   "color.mixed": "Vari",

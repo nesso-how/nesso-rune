@@ -5,7 +5,8 @@ const PERSONAL: &str = "Include personal data, such as your reviews";
 
 impl Window {
     fn choose_command(&mut self, name: &str) {
-        self.click("More");
+        let of = explorer::title(&self.ui.state);
+        self.click(&format!("Actions for {of}"));
         self.click_in_menu(name);
     }
 
@@ -13,7 +14,7 @@ impl Window {
     fn choose_file(&mut self, file: Option<&Path>) {
         let file = file.map(Path::to_owned);
         self.ui.resolve_file_dialog(file).unwrap();
-        self.wait(|nesso| matches!(nesso.command, Command::Idle));
+        self.wait(|nesso| matches!(nesso.commands.phase, Command::Idle));
         self.frame();
     }
 
@@ -60,13 +61,36 @@ fn a_project_goes_to_a_file_and_comes_back_as_a_copy() {
     assert!(window.ui.state.done.is_none());
 }
 
+/// The menu is there in an empty document, in a graph without concepts, and whatever is selected.
+#[test]
+fn the_menu_is_always_there() {
+    let mut from = Window::scene("hidden-details");
+    assert!(from.selected().is_some());
+    let file = from.ui.state.scene.as_ref().unwrap().join("Memory.json");
+    from.choose_command("Export as JSON");
+    from.click("Continue");
+    from.choose_file(Some(&file));
+
+    let mut window = Window::scene("first-launch");
+    assert!(!window.shows("Undo", BUTTONS));
+    window.choose_command("Import JSON");
+    window.choose_file(Some(&file));
+    assert_eq!(window.names("project"), ["Memory"]);
+
+    let mut window = Window::scene("first-launch");
+    window.run("project.create", json!({ "name": "Sky" }));
+    assert_eq!(window.ui.state.explorer.open, None);
+    window.choose_command("Import JSON");
+    window.choose_file(None);
+}
+
 #[test]
 fn giving_up_changes_nothing_and_a_problem_says_why() {
     let mut window = Window::scene("explorer");
     let before = window.document().next_undo().unwrap().command.clone();
     window.choose_command("Export as JSON");
     window.click("Cancel");
-    assert!(matches!(window.ui.state.command, Command::Idle));
+    assert!(matches!(window.ui.state.commands.phase, Command::Idle));
     window.choose_command("Export as JSON");
     window.click("Continue");
     window.choose_file(None);

@@ -47,20 +47,14 @@ pub const SCENES: &[(&str, Scene)] = &[
         concept(n);
         n.details.menu = Some(PointerPress { x: 1050.0, y: 28.0 });
     }),
-    ("project-menu", project_menu),
-    ("project-menu-narrow", |n| {
-        project_menu(n);
-        n.details.pane.set_width(200.0);
-    }),
-    ("graph-menu", |n| {
-        project_menu(n);
-        n.explorer.open = None;
-        n.show_details();
+    ("commands", |n| {
+        sample(n);
+        n.commands.menu = Some(PointerPress { x: 760.0, y: 28.0 });
     }),
     ("command", |n| {
         sample(n);
         let export = commands::requests(n).find(|it| it.command.id == "export.json");
-        n.command = commands::Phase::Asking(export.expect("it comes with the program"));
+        n.commands.phase = commands::Phase::Asking(export.expect("it comes with the program"));
     }),
     ("command-failed", |n| {
         sample(n);
@@ -348,11 +342,6 @@ fn components(nesso: &mut Nesso) {
 fn concept(nesso: &mut Nesso) {
     sample(nesso);
     select(nesso, "Forgetting curve");
-}
-
-fn project_menu(nesso: &mut Nesso) {
-    sample(nesso);
-    nesso.details.menu = Some(PointerPress { x: 1050.0, y: 28.0 });
 }
 
 /// Selects a concept whose name can't have many more characters.

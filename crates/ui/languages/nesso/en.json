@@ -186,6 +186,7 @@
   "error.clipboard": "The clipboard is empty or can't be read; copy the concepts again",
   "error.paste-stopped": "{{name}} has stopped; try it again, then paste",
 
+  "actions-for": "Actions for {{name}}",
   "more": "More",
   "color.none": "No color",
   "color.mixed": "Mixed",

@@ -290,7 +290,7 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 - **The theme** is read from `settings.json` before the window exists, so it never opens in one and changes to another. If the file can't be read or names no theme, the window opens in Kernel and says why. Themes are plugins, but run no code and need no document, so the host refuses to enable one. A scene reads no settings: `NESSO_THEME=mist` gives it a theme.
 - **Undo has two levels.** In a field it is the field's own. Outside, all that was written in one visit is one step; looking at another window doesn't end the visit. `finish_edit` saves what is left in a field before a change of selection, another command, or closing, so undo goes back in the order things were done. If saving is refused, the text stays in its field.
 - **`window.json`** keeps how the window was left, and is written on closing while the document is still locked, so two windows never write it at once. What can't be read there keeps its default, without an error: nothing in it is worth one. On Wayland, Rune reports neither position nor size.
-- **A plugin's command from the "…" menu** goes through the phases in `commands.rs`: what it asks, the file it takes, the file it gives. Only one goes on at a time. Files are read and written off the UI thread, and a file is replaced only once the new one is whole.
+- **A plugin's command from the "…" menu** of the header goes through the phases in `commands.rs`: what it asks, the file it takes, the file it gives. Only one goes on at a time. Files are read and written off the UI thread, and a file is replaced only once the new one is whole.
 
 ### Project, selection, and clipboard
 
