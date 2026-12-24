@@ -31,6 +31,44 @@ fn a_connection_opens_the_other_concept() {
 }
 
 #[test]
+fn a_connection_outside_the_project_does_not_open() {
+    let mut window = Window::scene("connections");
+    window.click_on("list-item", "is measured with Savings method");
+    assert_eq!(window.selected(), Some("Forgetting curve"));
+}
+
+#[test]
+fn only_one_concept_alone_shows_its_connections() {
+    let mut window = Window::scene("map");
+    let shown = |window: &Window| window.shows("Connections", &["list"]);
+    assert!(!shown(&window));
+    window.click_on("label", "Memory");
+    assert!(shown(&window));
+    window.shift_click("Sleep");
+    assert!(!shown(&window));
+}
+
+#[test]
+fn a_relation_shows_its_concepts_and_the_projects_with_both() {
+    for (end, name) in [("From", "Spaced repetition"), ("To", "Forgetting curve")] {
+        let mut window = Window::scene("relation");
+        window.click_on("list-item", &format!("{end} {name}"));
+        assert_eq!(window.selected(), Some(name));
+    }
+
+    let mut window = Window::scene("relation");
+    let shown = |window: &Window| window.shows(METHODS, &["list-item"]);
+    assert!(shown(&window));
+    let details = &window.ui.state.details;
+    let [spaced, methods] = [&details.concepts[1], &details.projects[1].0].map(|it| &*it.id);
+    let leaves = json!({ "project": methods, "concept": spaced });
+    window.run("project.remove-concept", leaves);
+    assert!(!shown(&window));
+    window.click("Invert");
+    assert!(!shown(&window));
+}
+
+#[test]
 fn a_relation_is_inverted_and_deleted() {
     let mut window = Window::scene("relation");
     window.click("Invert");
