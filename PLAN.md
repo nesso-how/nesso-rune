@@ -251,8 +251,6 @@ The navbar stays as in the current Nesso. Neither it nor the Explorer is extensi
 
 **Hiding the panels.** A button hides or shows the Explorer, and another the right panel. The window remembers it.
 
-The row of the graph in the Explorer shows how many concepts there are, as today.
-
 **Settings** is a dialog. It takes the light and dark switch from the bottom of the Explorer, and adds going back to following the system.
 
 What the person chooses there, such as the theme, shortcuts, active plugins, and language, goes in `settings.json`, which stays on this computer and is included in the backup. `window.json` keeps only how the window was left. They are apart because losing the width of a panel doesn't matter, while losing one's shortcuts does: if `settings.json` can't be read, Nesso says so and never overwrites it. It is a file and not part of the database so that it can be read before the document opens, even a damaged one, and corrected by hand. It arrives with the dialog, and takes the theme from `window.json`.

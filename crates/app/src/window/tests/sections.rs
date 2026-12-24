@@ -135,7 +135,7 @@ fn a_section_gets_only_the_records_it_is_about() {
     assert!(window.stopped().is_empty());
 
     // The graph isn't the view that the first goes with.
-    window.click_on("list-item", "Graph");
+    window.open_graph();
     window.select(&concepts[2..3]);
     assert_eq!(window.parts("1 anywhere"), ["Any"]);
 }

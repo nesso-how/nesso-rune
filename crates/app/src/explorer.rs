@@ -3,13 +3,13 @@
 use crate::{
     details,
     filter::Filter,
-    import,
+    import::{self, count},
     messages::Question,
     search,
     window::{Nesso, shortcut},
 };
 use nesso_core::{Document, Record, Value};
-use nesso_host::{ordered, orphans};
+use nesso_host::{ordered, orphans, records};
 use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::context_menu::{MenuEntry, MenuItem, context_menu, menu_button};
 use nesso_ui::components::empty_state::empty_state;
@@ -38,6 +38,8 @@ pub struct Explorer {
     pub groups_open: bool,
     /// The row being dragged, and where it would go.
     drag: Option<(String, Option<Place>)>,
+    /// How many there are, also in no project.
+    concepts: usize,
     /// No projects and no concepts, as at the first launch.
     pub empty: bool,
 }
@@ -88,6 +90,7 @@ impl Explorer {
             menu: None,
             groups_open: false,
             drag: None,
+            concepts: 0,
             empty: false,
         }
     }
@@ -150,8 +153,8 @@ impl Explorer {
             self.rows.select(&cursor);
         }
         self.open.take_if(|id| document.get(id).is_none());
-        let is_empty = |type_name| ordered(document, type_name).is_empty();
-        self.empty = is_empty("project") && is_empty("concept");
+        self.concepts = records(document, "concept", None).len();
+        self.empty = projects.is_empty() && self.concepts == 0;
     }
 
     pub fn rename(&mut self, row: &str, tx: &mut Tx) {
@@ -353,15 +356,19 @@ pub fn view(nesso: &Nesso, dark: bool, start: f32, overlays: &mut Vec<El>) -> El
         icon_button(&icons::PLUS, "New project").on_press(new_project),
     ];
     let actions = actions.map(|button| button.build(theme));
-    let shortcut = text(shortcut('K'))
-        .font(theme.ty.small_medium)
-        .color(theme.c.text_muted);
+    let muted = |detail: String| {
+        let detail = text(detail).font(theme.ty.small_medium);
+        detail.color(theme.c.text_muted)
+    };
     let search = ListRow::new("Search")
         .key(search::KEY)
         .leading(icon(&icons::SEARCH, 16.0).color(theme.c.icon_muted))
-        .trailing_accessory(shortcut)
+        .trailing_accessory(muted(shortcut('K')))
         .on_press(search::open);
-    let graph = ListRow::new("Graph")
+    let concepts = nesso.explorer.concepts;
+    let graph = ListRow::new(format!("Graph, {}", count(concepts, "concept")))
+        .title_with(|font, ink| text("Graph").font(font).color(ink))
+        .trailing_accessory(muted(concepts.to_string()))
         .leading(icon(&icons::WAYPOINTS, 16.0).color(theme.c.icon_muted))
         .selected(nesso.explorer.open.is_none() && !nesso.explorer.empty)
         .on_press(|nesso: &mut Nesso| details::go(nesso, None, None));
