@@ -1,6 +1,6 @@
 # Nesso on Rune: plan
 
-Where we want to go, and why. Current phase: **building milestone 1**.
+Where we want to go, and why. Current phase: **building milestone 1**. The image in the README, `.github/roadmap.svg`, shows it too: update both together.
 
 How to read it: what is written here is decided, unless it is marked **Proposal**. The mark on a section covers all of it. When something is built, its description moves to [ARCHITECTURE.md](ARCHITECTURE.md), along with the reason when the choice isn't obvious. So this file gets shorter over time; past versions are in Git.
 
