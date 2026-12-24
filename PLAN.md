@@ -176,9 +176,10 @@ How they work is in `ARCHITECTURE.md`; still to build:
 
 The first components are there (see "Components" in [docs/plugins.md](docs/plugins.md)). What remains:
 
-- **The components are ours,** also for layout and text, and never those of `@rune/ui`: Rune is at 0.0.1, and a change there would break plugins with our API unchanged. Maps still uses those of Rune: once it is moved, plugins can't reach `@rune/ui` any more.
+- **The components are ours,** also for layout and text, and never those of `@rune/ui`: Rune is at 0.0.1, and a change there would break plugins with our API unchanged. Maps still uses those of Rune. Once it is moved, Nesso refuses them to every plugin, with an error that says to use the components of `nesso`: both `require("@rune/ui")` and Rune's own tags in TSX, such as `<row>`. So no check of the repo is needed, and it holds for the plugins of others too.
+- **For Maps** there are three more: `Button` also takes `icon` and `pressed`, and with an icon its text is the tooltip; `ColorPicker`, with `label`, `color`, and `onChange`; and `Scene`, with what `ui.scene` takes and its buttons inside.
+- **`Scene` is always the whole view:** inside another component it is an error. The field that writes a name over a concept expects it, and allowing more later breaks nothing.
 - We offer those that Maps and Review use, and add one when a plugin needs it, because each has to be kept for a long time. Before others start writing plugins there are at least a text field, a checkbox, and a menu: a plugin can draw other controls by itself, but not a text field, which has to keep its cursor and text.
-- The field that writes a name over a concept expects the scene to be as large as the view. Before the scene can be next to other components, its place has to count too.
 - By then a wrong kind of value is always an error, as it is in the components: in the elements Maps uses, an `onChange` that isn't a function counts as missing.
 - **Types** for an editor or `tsc` come with the single definition of the API (see "Agents"), so that nobody keeps a second copy by hand. TSX is the form of the examples and of new plugins because of them: they tell an agent what each function and component takes, and find mistakes before the code runs.
 
