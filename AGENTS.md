@@ -48,7 +48,7 @@ Dependencies point one way: app → host → core, and app → ui. Plugins reach
 
 ## Compatibility
 
-- Until the trial week of milestone 1 starts, change the stored format in place, with no new version or migration.
+- Until this app replaces the current Nesso, after milestone 6, change the stored format in place, with no new version or migration.
 - App, plugin API, record type, and file format versions are independent, except that the file format version also goes up when a Nesso record type changes. Migrate by format version, never by app version.
 - Each owner keeps its migrations in one `migrations.rs`, apart from the current-format parser. Create it with the first migration.
 - Never overwrite data that can't be read; report it. Save a backup before upgrading stored data.
