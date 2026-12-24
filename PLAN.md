@@ -210,6 +210,8 @@ Each "…" menu acts on what it sits next to. Still to build is the one in the n
 
 The right panel can shrink to 200 px, as today, and every section has to fit.
 
+A concept's connections become two lists, "Connects to" and "Connected from", so that the title gives the direction and every row reads the same way: the other concept, then the type in gray, which goes under it if it doesn't fit beside it. The arrows go away. A click still opens the other concept; a relation is opened from the map or the graph.
+
 **Selection**
 
 Selecting concepts and relations, also several, is in `ARCHITECTURE.md`; still to build:
