@@ -87,7 +87,6 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 **Projects**
 
 - Whether a project is pinned is data, so it syncs.
-- The command of the import, for the CLI and agents, comes with the CLI, on top of the same two functions the window uses.
 
 **Relation types**
 
@@ -285,7 +284,18 @@ Still to build:
 - Installing a plugin, widening permissions, and publishing always need a person's confirmation.
 - Limit: a program running under the user's account can still read Nesso's files. Permissions prevent mistakes and abuse through Nesso, not a hostile program.
 
-**One API for plugins and agents.** An agent writes small scripts with the same `nesso.list`, `nesso.apply`, and `nesso.run` as plugins, instead of making many calls. There is one API to learn and keep stable, a script is one undo step, and one that works can become the command of a plugin. MCP then needs very few tools: run a script, read the documentation, work on a plugin. For simple things the CLI also runs commands directly, such as `nesso concept create`.
+**One API for plugins and agents.** An agent writes small scripts with the same `nesso.list`, `nesso.apply`, and `nesso.run` as plugins, instead of making many calls. There is one API to learn and keep stable, a script is one undo step, and one that works can become the command of a plugin. MCP then needs very few tools: run a script, read the documentation, work on a plugin.
+
+**The CLI, to start with.** Results are JSON.
+
+| Command | What it does |
+|---|---|
+| `nesso help` | explains the CLI and lists every command, those of plugins included; with a command, its parameters |
+| `nesso concept create --name Sleep` | runs one command |
+| `nesso run script.js` | runs a script from a file; with `-e`, one written on the command line; without either, from standard input, which avoids trouble with quotes |
+
+- **Reading is only through scripts.** There is one way to learn, the same as in plugins, and a script gives back only what is needed, where a full list would make an agent read hundreds of concepts. Ready-made commands such as `nesso concept list` can be added later without breaking anything.
+- **Importing from the current Nesso** stays in the window: a person does it, once, and its code goes away after the replacement.
 
 **Trying a plugin while it is written.** `nesso plugin dev` loads it from its folder in the Nesso that is open, on the real document, and reloads it on every save, so the person tries it while the agent writes it.
 
