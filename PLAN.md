@@ -133,7 +133,7 @@ Agents and sync will write operations in the same shape as `apply`.
 
 - There is no `watch`.
 - View state, such as the current card of a review, stays in the plugin. For an animation the plugin uses a timer, which also causes a redraw.
-- Layout uses `@rune/ui` as it is; controls such as buttons come from Nesso's components (see "Components").
+- Until 1.0, layout uses `@rune/ui` as it is (see "Compatibility"); controls such as buttons come from Nesso's components (see "Components").
 - The rows of a `ui.virtualList` can't read the document yet. The first plugin with a long list adds it, with the `around_read` of `rune-psychoscript`.
 - Files, images, notifications, and network are capabilities to declare, added when a plugin really uses them.
 - No API for device state, such as zoom, until a plugin needs to keep it. To revisit if it annoys, during the trial week, that a map always opens showing everything.
@@ -290,6 +290,15 @@ Five contracts can't change freely once something rests on them. Data, operation
 | JSON-LD format | import, export, backup | its own, with migrations |
 
 Declare the plugin API 1.0 only when Maps, Reading, and Review all work on it.
+
+**From 1.0 on,** so that plugins written by others keep working:
+
+- **A 1.x version only adds.** Names, parameters, and meanings stay, also those of the commands that plugins run.
+- **A plugin declares the lowest version it needs,** and works on every later one with the same major. Today Nesso accepts only the identical version; this changes before 1.0.
+- **A breaking change makes a 2.0,** and for a while Nesso accepts version 1 too. Its `entry.js`, which nearly every call goes through, translates the old calls into the new ones.
+- **A small sample plugin for each published version,** never changed afterwards, runs in the tests.
+- **A wrong value is always an error.** If it were ignored, plugins could come to rely on it, and it couldn't get a meaning later.
+- **Nesso offers the components for layout and text itself.** Today plugins take them straight from `@rune/ui`, so a change in Rune, which is at 0.0.1, would break them with our API unchanged. This too comes before 1.0.
 
 ## 4. Repo
 
