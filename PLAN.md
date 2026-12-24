@@ -35,7 +35,8 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 **Order**, for what is left:
 
 1. What the maintainer missed while trying: renaming on the map.
-2. Trying by hand what is listed below, then an installed app and the trial.
+2. Moving Maps to the components of `nesso` and to TSX (see "Writing a view"), so that both plugins use the same API.
+3. Trying by hand what is listed below, then an installed app and the trial. It doesn't wait for 2, which changes nothing a person sees.
 
 **To try by hand.** What needs gestures or a real window is merged after its tests and listed here. Remove each once tried.
 
