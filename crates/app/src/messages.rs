@@ -5,6 +5,7 @@ use crate::{
     explorer::name,
     window::{Event, Nesso, NotOpen, Phase, Start},
 };
+use nesso_core::Id;
 use nesso_host::{Error, storage::Recovery};
 use nesso_ui::Theme;
 use nesso_ui::components::button::{Button, ButtonVariant};
@@ -30,8 +31,15 @@ pub enum Question {
         id: String,
         name: String,
     },
-    /// Only if some of the selected concepts, this many, are in several projects.
-    DeleteSelected(usize),
+    /// Only if some of the selected concepts are in several projects, or are all a project has.
+    DeleteSelected {
+        /// How many of them are in several projects.
+        shared: usize,
+        /// The projects left without concepts.
+        emptied: Vec<Id>,
+        /// Whether to delete those projects too.
+        also: bool,
+    },
     /// Closing failed, for this reason.
     Unsaved(String),
     /// There is a backup to restore, made at this time.
@@ -43,7 +51,8 @@ pub fn question(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
         return;
     };
     let close = |nesso: &mut Nesso| nesso.question = None;
-    let mut keep_them = None;
+    // Whether it is on, and what it says.
+    let mut choice = None;
     let (mut no, mut yes) = ("Cancel", "Delete");
     let (title, text) = match question {
         Question::DeleteProject {
@@ -57,13 +66,7 @@ pub fn question(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
                     1 => "Keep the concept that is only in this project".into(),
                     n => format!("Keep the {n} concepts that are only in this project"),
                 };
-                let toggle = |nesso: &mut Nesso| {
-                    if let Some(Question::DeleteProject { keep, .. }) = &mut nesso.question {
-                        *keep = !*keep;
-                    }
-                };
-                let checkbox = Checkbox::new(*keep).label(label).wrap().on_toggle(toggle);
-                keep_them = Some(checkbox.build(theme));
+                choice = Some((*keep, label));
             }
             (
                 format!("Delete “{name}”?"),
@@ -76,18 +79,31 @@ pub fn question(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
             format!("Delete the group “{name}”?"),
             "Its projects stay, without a group. You can undo this.".into(),
         ),
-        Question::DeleteSelected(shared) => match nesso.details.concept() {
-            Some(concept) => (
-                format!("Delete “{}”?", name(concept)),
-                format!(
+        Question::DeleteSelected {
+            shared,
+            emptied,
+            also,
+        } => {
+            let label = match emptied.len() {
+                0 => None,
+                1 => Some("Also delete the project that is left empty".into()),
+                n => Some(format!("Also delete the {n} projects that are left empty")),
+            };
+            choice = label.map(|label| (*also, label));
+            let concept = nesso.details.concept();
+            let what = concept.map_or_else(
+                || nesso.details.count(),
+                |concept| format!("“{}”", name(concept)),
+            );
+            let text = match (concept, shared) {
+                (Some(_), 0) => "Its relations are deleted too. You can undo this.".into(),
+                (Some(_), _) => format!(
                     "It is in {} projects, and is deleted from all of them, with its relations. \
                      You can undo this.",
                     nesso.details.projects.len()
                 ),
-            ),
-            None => (
-                format!("Delete {}?", nesso.details.count()),
-                format!(
+                (None, 0) => "Concepts are deleted with their relations. You can undo this.".into(),
+                (None, _) => format!(
                     "{} in several projects. Concepts are deleted from all their projects, with \
                      their relations. You can undo this.",
                     match shared {
@@ -95,8 +111,9 @@ pub fn question(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
                         n => format!("{n} of the concepts are"),
                     }
                 ),
-            ),
-        },
+            };
+            (format!("Delete {what}?"), text)
+        }
         Question::Unsaved(reason) => {
             (no, yes) = ("Keep open", "Close without saving");
             (
@@ -116,6 +133,18 @@ pub fn question(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
             )
         }
     };
+    let toggle = |nesso: &mut Nesso| {
+        if let Some(
+            Question::DeleteProject { keep: on, .. } | Question::DeleteSelected { also: on, .. },
+        ) = &mut nesso.question
+        {
+            *on = !*on;
+        }
+    };
+    let choice = choice.map(|(on, label): (bool, String)| {
+        let checkbox = Checkbox::new(on).label(label).wrap();
+        checkbox.on_toggle(toggle).build(theme)
+    });
     let buttons = [
         Button::new(no)
             .variant(ButtonVariant::Outline)
@@ -126,10 +155,10 @@ pub fn question(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
             .on_press(confirm)
             .build(theme),
     ];
-    confirmation("question", &title, &text, keep_them, buttons)
+    confirmation("question", &title, &text, choice, buttons)
         .open(true)
         .focus_return(match question {
-            Question::DeleteSelected(_) => details::MENU,
+            Question::DeleteSelected { .. } => details::MENU,
             Question::StartFromEmpty(_) => START,
             _ => crate::explorer::KEY,
         })
@@ -148,7 +177,9 @@ fn confirm(nesso: &mut Nesso, tx: &mut Tx) {
         Some(Question::DeleteGroup { id, .. }) => {
             nesso.run("group.delete", json!({ "id": id }));
         }
-        Some(Question::DeleteSelected(_)) => details::delete(nesso),
+        Some(Question::DeleteSelected { emptied, also, .. }) => {
+            details::delete(nesso, if also { emptied } else { Vec::new() });
+        }
         Some(Question::Unsaved(_)) => tx.quit(),
         Some(Question::StartFromEmpty(_)) => nesso.handle(Event::Replace(Start::Empty), tx),
         None => {}

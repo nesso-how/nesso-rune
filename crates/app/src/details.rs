@@ -289,38 +289,64 @@ pub fn run_each(nesso: &mut Nesso, commands: Vec<(&str, Json)>) -> bool {
     done.is_some()
 }
 
-/// Deletes the selected relations, and runs this command on the selected concepts.
-fn clear(nesso: &mut Nesso, command: &str, params: impl Fn(&Id) -> Json) {
+/// Deletes these projects and the selected relations, and runs this command on the selected
+/// concepts.
+fn clear(nesso: &mut Nesso, projects: Vec<Id>, command: &str, params: impl Fn(&Id) -> Json) {
+    let projects = projects.iter();
+    let projects = projects.map(|id| ("project.delete", json!({ "id": **id })));
     let details = &nesso.details;
     let relations = details.selected_relations();
     let relations = relations.map(|it| ("relation.delete", json!({ "id": *it.id })));
     let concepts = details.selected_concepts();
     let concepts = concepts.map(|it| (command, params(&it.id)));
     // First, because deleting a concept deletes its relations.
-    run_each(nesso, relations.chain(concepts).collect());
+    run_each(nesso, projects.chain(relations).chain(concepts).collect());
 }
 
 fn remove(nesso: &mut Nesso, delete_orphans: bool) {
     let project = json!(nesso.explorer.open);
     let params =
         |id: &Id| json!({ "project": project, "concept": **id, "delete-orphans": delete_orphans });
-    clear(nesso, "project.remove-concept", params);
+    clear(nesso, Vec::new(), "project.remove-concept", params);
 }
 
-pub fn delete(nesso: &mut Nesso) {
-    clear(nesso, "concept.delete", |id| json!({ "id": **id }));
+/// Deletes what is selected, and these projects.
+pub fn delete(nesso: &mut Nesso, projects: Vec<Id>) {
+    clear(
+        nesso,
+        projects,
+        "concept.delete",
+        |id| json!({ "id": **id }),
+    );
 }
 
-/// Asks first if some of the concepts are in several projects.
-fn ask_to_delete(nesso: &mut Nesso) {
+/// Asks first if some of the concepts are in several projects, or are all a project has.
+pub fn ask_to_delete(nesso: &mut Nesso) {
     let Some(document) = nesso.document() else {
         return;
     };
-    let projects = |it: &&Arc<Record>| linked_ids(document, "concept", &it.id, "project").len();
-    let concepts = nesso.details.selected_concepts();
-    match concepts.filter(|it| projects(it) > 1).count() {
-        0 => delete(nesso),
-        shared => nesso.question = Some(Question::DeleteSelected(shared)),
+    let concepts: BTreeSet<_> = nesso.details.selected_concepts().map(|it| &it.id).collect();
+    let projects = concepts.iter();
+    let projects = projects.map(|id| linked_ids(document, "concept", id, "project"));
+    let projects: Vec<_> = projects.collect();
+    let shared = projects
+        .iter()
+        .filter(|projects| projects.len() > 1)
+        .count();
+    let projects: BTreeSet<_> = projects.into_iter().flatten().collect();
+    let is_emptied = |project: &Id| {
+        let all = linked_ids(document, "project", project, "concept");
+        all.iter().all(|id| concepts.contains(id))
+    };
+    let emptied: Vec<_> = projects.into_iter().filter(is_emptied).collect();
+    if shared == 0 && emptied.is_empty() {
+        delete(nesso, emptied);
+    } else {
+        nesso.question = Some(Question::DeleteSelected {
+            shared,
+            emptied,
+            also: false,
+        });
     }
 }
 
@@ -339,7 +365,7 @@ pub fn on_key(nesso: &mut Nesso, key: &Key) -> bool {
 pub fn view(nesso: &Nesso, theme: &'static Theme, end: f32, overlays: &mut Vec<El>) -> Option<El> {
     let details = &nesso.details;
     if details.subjects.is_empty() {
-        return (!nesso.explorer.empty).then(|| hint(theme, end));
+        return (!details.concepts.is_empty()).then(|| hint(theme, end));
     }
     let has_relations = details.selected_relations().next().is_some();
     let several = details.subject().is_none();

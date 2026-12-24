@@ -12,6 +12,7 @@ use crate::{
 use nesso_core::{Document, Id, Record};
 use nesso_host::records;
 use nesso_ui::Theme;
+use nesso_ui::components::empty_state::empty_state;
 use nesso_ui::components::scene::{
     Action, Camera, DragPhase, Layer, SceneEvent, Targets, scene, with_controls,
 };
@@ -169,6 +170,10 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
         relations,
         ..
     } = &nesso.graph;
+    if names.is_empty() {
+        let detail = "The concepts of all your projects appear here, with how they connect.";
+        return empty_state(theme, "No concepts yet", detail, None);
+    }
     let selected: BTreeSet<_> = nesso.details.selected.iter().collect();
     let hovered = nesso.graph.hovered.as_ref();
     let index = |id: &String| layout.index(id);

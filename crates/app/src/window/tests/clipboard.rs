@@ -151,9 +151,9 @@ fn a_late_answer_pastes_nothing_elsewhere() {
     window.click(OTHER);
     window.answer(request, &text);
     assert_eq!(window.here(), 2);
-    // A question is about what is selected.
+    // Nor behind a question.
     let request = window.ask_to_paste().unwrap();
-    window.update(|nesso| nesso.question = Some(messages::Question::DeleteSelected(1)));
+    window.update(|nesso| nesso.question = Some(messages::Question::Unsaved(String::new())));
     window.answer(request, &text);
     assert_eq!(window.here(), 2);
 }
