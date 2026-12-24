@@ -1,0 +1,34 @@
+  nesso run FILE       runs a script
+  nesso run -e CODE    runs this code
+  nesso run < FILE     runs what it gets as input
+
+A script is JavaScript or TypeScript, and is the way to read. Its answer is what it returns, or the
+value of its last expression: nesso run -e 'nesso.list("concept").length'. It has at most 250 ms, can't
+be async, and is one undo step: if one of its changes fails, none is made.
+
+  nesso.list(type, filter, fields)   the records of a type, as { id, type, fields }; the filter is the
+                                     fields they must have, and fields the names of those to give
+  nesso.get(id, fields)              one record, or null
+  nesso.apply(operations)            makes a list of { create: type, id, fields },
+                                     { update: id, fields }, and { delete: id }; ids are from
+                                     crypto.randomUUID(), and null clears a field
+  nesso.run(command, params)         runs one of Nesso's commands, such as "concept.create", and gives
+                                     its answer; those of plugins, undo, and redo run only on their own
+
+In filters and fields a reference is { "@id": id }; in the parameters of a command, a plain id.
+
+What follows is true for commands too.
+
+Permissions: add --as NAME to say who you are, such as --as claude; without a name you are "Terminal".
+Your changes carry the name. The first time, Nesso asks the person whether you can read, or read and
+edit, and waits up to a minute for the answer. With Nesso closed you can only read, because changes
+couldn't be undone.
+
+Answers are JSON. An error is { "error": { "code", "message" } } on the standard error, with exit code
+1, and nothing has changed unless the message says so.
+
+Parameters: a reference is the id of a record, a date is in milliseconds since 1970 UTC, and one that
+is true or false can be alone, for true: --delete-orphans. A value that starts with two hyphens is
+written --name=VALUE.
+
+Record types, with their fields:
