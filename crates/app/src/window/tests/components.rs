@@ -253,6 +253,10 @@ fn a_wrong_value_says_what_is_accepted() {
             "<ColorPicker label=\"A\" color=\"red\" onChange={press} />",
             "its color is neutral",
         ),
+        (
+            "<ColorPicker label=\"A\" onChange={press}>B</ColorPicker>",
+            "ColorPicker can't hold anything",
+        ),
         ("<Scene />", "its layers are a list"),
         (
             "<Scene layers={[]} reveal={[1]} />",

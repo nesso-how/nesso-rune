@@ -390,7 +390,7 @@ Prefer configuration of existing tools over scripts of our own.
 - **Search inside notes.**
 - **A row of formatting buttons above the note**, and **pasting from the web with its formatting**. At first the note editor has only Markdown and shortcuts, and pastes plain text.
 - **Images, tables, formulas, and code blocks in notes.** They show as they are written, as in the current Nesso.
-- **Heavy views:** a view is always drawn in full, as at every frame of a drag (times in [the README of Maps](plugins/maps/README.md)). If a real one is slow, use Rune's `view.Memo`, similar to React's `useMemo`. To check during the trial, on real maps and on a slower computer.
+- **Heavy views:** a view is always drawn in full, as at every frame of a drag (times in [the README of Maps](plugins/maps/README.md)). If a real one is slow, use Rune's `view.Memo`, similar to React's `useMemo`, for its parts. It can't hold a `Scene`: a map would keep the layers that don't change in variables of the plugin. To check during the trial, on real maps and on a slower computer.
 - **Replacing the current Nesso:** how its users move to this one, such as whether its own update installs this app, is decided at the end of milestone 6, when this app can take its place. The backend comes after. The import and its dialog are deleted a few months after that; whoever comes later can import with an earlier version and then update.
 - **Reading plugin:** highlighting creates an excerpt, which becomes a concept when you rewrite it in your own words. Agreed direction, to pick up when the plugin is designed. Sources and excerpts open inside the project and don't appear in the Explorer.
 - **Fixed content in the right panel**, such as a timer or a chat: only if a real plugin needs it.

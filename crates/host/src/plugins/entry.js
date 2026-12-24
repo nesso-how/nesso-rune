@@ -66,6 +66,9 @@ for (const [name, known] of Object.entries(COMPONENTS)) {
       const loose = content.find(isText);
       if (loose !== undefined) throw new TypeError(`${name}: put ${JSON.stringify(loose)} in a Text`);
     }
+    if (["ColorPicker", "Progress"].includes(name) && content.length) {
+      throw new TypeError(`${name} can't hold anything`);
+    }
     const given = { ...props, key };
     if (name === "Scene") {
       if (scene) throw misplaced();
