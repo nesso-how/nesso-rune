@@ -279,6 +279,7 @@ Still to build:
 
 - The **CLI** is the main entry point: JSON output, composable, natural for plugin authors. **MCP** is a thin adapter (`nesso mcp`) for clients without a terminal, such as Claude Desktop and ChatGPT.
 - The first time an agent connects, the person gives it one of two **permissions**, and can change or revoke it in the settings: **read** the whole document, or **read and edit**, which includes the commands of the plugins installed. Within them it works without confirmation; every change carries its name and can be undone.
+- **From the terminal nobody counts as the person,** because a command doesn't show who wrote it. An agent says its name, such as `--as claude`, which goes with its permission and its changes; without one it is "Terminal", which needs a permission too. So an agent that forgets its name can't act as the person. There is no secret for each agent: it would be in a file that other programs of the user can read as well.
 - Not by record type, as for plugins: a plugin declares the little it needs, while an agent is asked for something different each time. The request says that the agent sees everything, and that what it reads can reach the service it runs on. Leaving out single projects can come later.
 - Without a window only agents already allowed can work. A new one gets an error that says to open Nesso.
 - Installing a plugin, widening permissions, and publishing always need a person's confirmation.
