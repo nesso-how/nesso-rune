@@ -12,7 +12,7 @@ use nesso_core::{
 };
 use rune::TextStyle;
 use rune_i18n::{LocaleFormats, RelativeNumeric, RelativeUnit};
-use rune_psychoscript::{Host, JsResult};
+use rune_psychoscript::{Host, Val};
 use serde_json::{Value as Json, json};
 use std::{
     cell::RefCell,
@@ -77,13 +77,13 @@ impl Reads {
     }
 }
 
-/// Makes `require("nesso")` work.
+/// Makes `require("nesso")` work, and gives what it answers.
 pub fn register(
     host: &mut Host,
     lent: Rc<RefCell<Lent>>,
     language: &str,
     clock: fn() -> i64,
-) -> JsResult<()> {
+) -> Val {
     let formats = LocaleFormats::new(language);
     let time = move |name: &str, at: Json| match name {
         "now" => Ok(clock().to_string()),
@@ -131,7 +131,7 @@ pub fn register(
     }
     host.register_module("nesso", module);
     host.register_module("@rune/ui", none);
-    Ok(())
+    module
 }
 
 /// One of the functions of a plugin, with its arguments and its answer as JSON. If `entry.js`

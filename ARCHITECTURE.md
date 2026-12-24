@@ -69,7 +69,7 @@ Data changes only through `Document::transaction`, which makes one undo step of 
 - Changing, undoing, and redoing tell the ids of every record they touched, also through references: the host saves those. After a change that joins, they are those of that change only.
 - For each record type, a count grows when a record is created or deleted, and one per field when that field changes, also through undo and redo. So a view knows when to redraw.
 
-**Permissions** are the record types a caller can read and write, not single changes: whoever can rename a concept can also delete it. Writing includes reading, because the answer to a change already tells something about what is there, such as an identical relation. A batch needs them for the records its operations name; what a deletion takes with it through references is always allowed, whatever its type.
+**Permissions** are the record types a caller can read and write, not single changes: whoever can rename a concept can also delete it. Writing includes reading, because the answer to a change already tells something about what is there, such as an identical relation. A batch needs them for the records its operations name; what a deletion takes with it through references is always allowed, whatever its type. An agent instead reads every type, those declared later too, and writes all or none: a plugin declares the little it needs, while an agent is asked for something different each time.
 
 **Errors** have a stable code, in `ErrorCode`, and a message that says how to fix the problem: agents read them too. Invalid input never panics.
 
@@ -90,7 +90,7 @@ Whoever changes a document does it with a command, apart from importing, through
 - **`delete-orphans`**, which also deletes the concepts that are in no other project, is off unless given, so forgetting it loses nothing.
 - **A relation's `type` is a name:** it reuses the type with that name, whatever the spaces around it and the case, or creates it. No command renames or deletes a type. Giving a name needs permission to read relation types, or the answer would tell which ones exist.
 - **Names have a limit in the commands,** and not in the core: a longer one can come from an import, and a document that has it is valid. A command accepts it only if a record of that type already has it, so it can be saved as it is and copied, but any change must respect the limit. A plugin that creates a concept with `apply` runs no command, so nothing checks its name.
-- **Undo and redo:** a person can do it to any change; an agent or a plugin only to its own, so it can't take back by mistake what a person has just done. Permissions wouldn't be enough: deleting a concept also takes records of plugins the agent can't write, and it couldn't undo that.
+- **Undo and redo:** a person can do it to any change; an agent or a plugin only to its own, so it can't take back by mistake what a person has just done. Permissions wouldn't be enough: deleting a concept also takes records of plugins the agent can't write, and it couldn't undo that. For the same reason only who can edit everything can undo.
 
 Errors are like the core's, with more codes, all in the host's `ErrorCode`. They are in English, because the host doesn't know the language of the window.
 
@@ -106,6 +106,20 @@ Errors are like the core's, with more codes, all in the host's `ErrorCode`. They
 - **The elements of Rune are refused** to every plugin: Rune is at 0.0.1, and a change there would break plugins with our API unchanged. `register` puts in the place of `@rune/ui`, where TSX tags are looked up too, one that only fails, and gives the real one to `entry.js` alone. It happens when an element is used, because Rune has no way to refuse the `require` itself.
 - The storage lends the document to the script only for a call. If something held it longer, the next change would have to copy it all; it panics instead, so that a test finds it.
 - The sandbox, `rune-psychoscript`, brings about 130 other crates, most of Rune, though the host opens no window.
+
+### Agents and the CLI
+
+`nesso help` explains the CLI, for people and agents. `cli::run` does what was typed when nobody has the document open; otherwise it fails with `in-use`. The reasons behind it:
+
+- **From the terminal nobody counts as the person,** because a command doesn't show who wrote it. Whoever gives no name with `--as` is "Terminal", which needs a permission too, so an agent that forgets its name can't act as the person. There is no secret for each agent: it would be in a file that other programs of the user can read as well.
+- **A name is in lowercase,** so no two differ by their case alone, and can't be one that could be taken for the person, for "Terminal", or for a plugin.
+- **Permissions** are in `settings.json`, as `{ "agents": { "claude": "read", "Terminal": "edit" } }`, only on this computer. They are checked before the document is opened, so who has none leaves no trace. No error names that file to an agent, which could otherwise give itself a permission: it says to ask the person.
+- **With the window closed an agent can only read,** even one that can edit: undo steps are only in memory, so nobody could undo its changes. It gets `window-closed`, which says to ask the person to open Nesso. `only_reading`, in `cli.rs`, is the only place that knows this rule.
+- **A plugin's command keeps the plugin's permissions,** which could be wider than those of who runs it, so it takes an agent that can edit everything. The author is then the agent, which can so undo it.
+- **One API for plugins and agents.** A script has the same `nesso` as plugins, runs in the same sandbox with the same limits, and is one undo step. So there is one API to learn and keep stable, an agent doesn't need many calls, and a script that works can become the command of a plugin. On 2,000 concepts, reading all and changing 500 takes about 7 ms of the 250.
+- **Reading is only through scripts,** which give back only what is needed, where a full list would make an agent read hundreds of concepts.
+- **The words of a command are read by whoever has the document open,** because only it knows the parameters of the plugins. For the same reason no plugin can be called like a command of the CLI, nor have a parameter called `as`.
+- **Importing from the previous Nesso** stays in the window: a person does it, once.
 
 ### Importing from the previous Nesso
 
@@ -159,6 +173,7 @@ backups/nesso.part                            a copy in progress, never taken fo
 nesso-unreadable-2026-12-22T101500Z.db        set aside, with the files SQLite keeps next to it
 nesso-unreadable-2026-12-22T101500Z-backups/  set aside by starting from empty
 window.json                                   what the window remembers
+settings.json                                 what the person chose; Nesso only reads it
 ```
 
 The format version is SQLite's `user_version`, now 1. It also goes up when one of Nesso's record types is added or changes, because an older Nesso couldn't read it. So a document from a newer Nesso is recognized before reading it, instead of looking damaged. Until this app replaces the current Nesso it stays at 1, and the format changes in place. Two tables:
@@ -237,7 +252,7 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 
 ## App
 
-`crates/app` is the program, `nesso`. Today it is only the window; the CLI and MCP come later. `NESSO_DATA=/some/folder cargo run -p nesso-app` opens it on another document.
+`crates/app` is the program, `nesso`. Without arguments, or with Rune's, such as `--scene`, it opens the window; otherwise it is the CLI, which would be no lighter as a program of its own, since running plugins requires Rune. `NESSO_DATA=/some/folder cargo run -p nesso-app` opens it on another document.
 
 `rune bundle -p nesso-app` makes the app to install, `target/bundle/Nesso Next.app`. The name, the id, and the green icon, set in `crates/app/Cargo.toml`, keep it apart from the current Nesso, so both can be installed. It is signed only for the computer that makes it, not by Apple. It ignores `--scene` and opens the real document, so agents don't open it.
 

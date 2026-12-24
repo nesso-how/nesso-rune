@@ -177,6 +177,7 @@ impl Storage {
             }
         };
         found.read(params, self.document())?;
+        caller.permissions.check_all()?;
         self.travel(undo, &caller.author)
     }
 
@@ -473,7 +474,7 @@ impl Command {
     }
 }
 
-fn expected(kind: &FieldKind) -> String {
+pub(crate) fn expected(kind: &FieldKind) -> String {
     match kind {
         FieldKind::Ref(target) => format!("the id of an existing {target}"),
         kind => kind.to_string(),

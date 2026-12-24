@@ -7,6 +7,8 @@ use alloc::{collections::BTreeSet, format};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Permissions {
     All,
+    /// All of them, also those declared later, but nothing to write.
+    Read,
     Only {
         read: BTreeSet<Name>,
         write: BTreeSet<Name>,
@@ -25,14 +27,34 @@ impl Permissions {
         }
     }
 
+    /// For what isn't about some record types only, such as undoing.
+    pub fn check_all(&self) -> Result<(), Error> {
+        match self {
+            Self::All => Ok(()),
+            Self::Read => Err(read_only()),
+            Self::Only { .. } => Err(Error::new(
+                ErrorCode::PermissionDenied,
+                "This needs permission to edit everything; ask the person to do it".into(),
+            )),
+        }
+    }
+
     pub(crate) fn check_write(&self, type_name: &str) -> Result<(), Error> {
         match self {
+            Self::Read => Err(read_only()),
             Self::Only { write, .. } if !write.contains(type_name) => {
                 Err(denied("write", type_name))
             }
             _ => Ok(()),
         }
     }
+}
+
+fn read_only() -> Error {
+    Error::new(
+        ErrorCode::PermissionDenied,
+        "You can read but not edit; ask the person for permission to edit".into(),
+    )
 }
 
 fn denied(action: &str, type_name: &str) -> Error {

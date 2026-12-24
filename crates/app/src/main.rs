@@ -1,6 +1,7 @@
-//! The `nesso` program. Today it is only the window; the CLI and MCP come later.
+//! The `nesso` program: the window or, with a command, the CLI. MCP comes later.
 
 mod center;
+mod cli;
 mod clipboard;
 mod colors;
 mod components;
@@ -23,7 +24,7 @@ use nesso_host::storage::{data_folder, previous_folder};
 use nesso_ui::components::panel_header;
 use nesso_ui::{FAMILIES, FONTS, language};
 use rune::{App, AppSpec, Titlebar, tooling::Args};
-use std::env;
+use std::{env, process::ExitCode};
 use window::Nesso;
 
 fn app() -> App<Nesso> {
@@ -46,7 +47,10 @@ fn app() -> App<Nesso> {
         .on_quit(|nesso, _| scenes::clean_up(nesso))
 }
 
-fn main() {
+fn main() -> ExitCode {
+    if let Some(args) = cli::args() {
+        return cli::run(args);
+    }
     let args = Args::parse();
     // A scene brings its own document.
     let is_real = args.scene.is_none() && !args.headless();
@@ -74,4 +78,5 @@ fn main() {
         });
     }
     app.run();
+    ExitCode::SUCCESS
 }

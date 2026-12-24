@@ -1,11 +1,12 @@
 use super::*;
-use crate::commands::tests::person;
+use crate::commands::tests::{agent, editor, person};
 use crate::storage::tests::{Folder, content, id};
-use nesso_core::{Fields, Record, Value};
+use nesso_core::{ErrorCode as Core, Fields, Record, Value};
 use rune::{Tx, el};
 use rune_psychoscript::HostNode;
 use std::sync::Arc;
 
+mod scripts;
 mod views;
 
 thread_local! {
@@ -432,10 +433,7 @@ fn a_plugin_has_only_its_permissions() {
 
     // Otherwise an agent could do what only the plugin may.
     let mut nesso = Nesso::with("return 1");
-    let agent = Caller {
-        author: Author::Agent("helper".into()),
-        ..person()
-    };
+    let agent = agent("helper", &["concept"], &["project"]);
     let result = nesso
         .plugins
         .run("tally.test", json!({}), &agent, &mut nesso.storage);
@@ -512,6 +510,17 @@ fn a_wrong_manifest_says_what_to_fix() {
         (
             changed("/id", json!("project")),
             "nesso.id can't be \"project\", which is Nesso's",
+        ),
+        (
+            changed("/id", json!("run")),
+            "nesso.id can't be \"run\", which is Nesso's",
+        ),
+        (
+            changed(
+                "/commands",
+                json!({ "do": { "label": "Do", "params": { "as": "text" } } }),
+            ),
+            "nesso.commands.do.params can't have \"as\"",
         ),
         (
             changed("/read", json!("concept")),
