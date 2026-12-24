@@ -34,7 +34,7 @@ It answers one question: **does it make sense to continue?** So it holds only wh
 
 **Order**, for what is left:
 
-1. What the maintainer missed while trying: the boxes and the border of a selected concept as in the current Nesso, renaming on the map.
+1. What the maintainer missed while trying: the dot and the dashed border of the boxes, renaming on the map.
 2. Trying by hand what is listed below, then an installed app and the trial.
 
 **To try by hand.** What needs gestures or a real window is merged after its tests and listed here. Remove each once tried.
@@ -168,7 +168,7 @@ How they work is in `ARCHITECTURE.md`; still to build:
 **Controls of the map**
 
 - **Renaming on the map:** a double click on a concept, or Enter with one selected, opens a field in its place, which follows the map as it moves and zooms. Without it, a concept can't be renamed while the right panel is hidden. The field belongs to the app, and `ui.scene` gives plugins a way to open it: they can't draw one, because it has to keep its cursor and text.
-- **As in the current Nesso:** a selected concept has a thin border with a soft halo, and a box is see-through with a dashed border.
+- **As in the current Nesso,** a box has a dashed border.
 - **Cmd+B, Cmd+I, and Cmd+Shift+X** for the style of the selected concepts, as today, once plugins can declare shortcuts with Cmd.
 - **In the header,** a plugin has only the tab of its view, so it doesn't compete for room with the buttons there.
 - No lock for the map, which the current Nesso has.

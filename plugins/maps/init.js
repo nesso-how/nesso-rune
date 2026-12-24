@@ -165,19 +165,18 @@ function* around(o, n) {
 const overlap = (a, b) =>
   a.x < b.x + b.w && b.x < a.x + a.w && Math.abs(a.y - b.y) < HEIGHT;
 
-// A selected one keeps its color inside the border, away from it, so the border shows on any color.
+// A selected one has a halo, which shows whatever its color is.
 function draw({ id, name, x, y, w, color, style }, selected, faded) {
   const whole = { type: "rects", points: [x, y, w, HEIGHT], radius: 8 };
+  const halo = { points: [x - 2, y - 2, w + 4, HEIGHT + 4], radius: 10, opacity: 0.16 };
   return [
+    ...(selected ? [{ type: "rects", ...halo, color: "primary" }] : []),
     {
       ...whole,
-      color: (!selected && color) || "background",
-      border: selected ? { width: 2, color: "primary" } : { width: 1, color: "border" },
+      color: color || "background",
+      border: { width: 1, color: selected ? "primary" : "border" },
       ids: [id],
     },
-    ...(selected && color
-      ? [{ type: "rects", points: [x + 4, y + 4, w - 8, HEIGHT - 8], radius: 4, color }]
-      : []),
     {
       ...FONT,
       ...style,
@@ -192,14 +191,15 @@ function draw({ id, name, x, y, w, color, style }, selected, faded) {
   ];
 }
 
-// Behind everything else.
+// Behind everything else, and see-through, also its border.
 function drawBox({ x, y, w, h, members }, selected) {
   return {
     type: "rects",
     points: [x, y, w, h],
     radius: 12,
     color: "surface",
-    border: { width: 1, color: selected ? "primary" : "border" },
+    border: { width: 1, color: selected ? "primary" : "line" },
+    opacity: 0.5,
     ids: [members],
   };
 }
