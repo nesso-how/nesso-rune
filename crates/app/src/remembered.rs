@@ -39,6 +39,8 @@ pub fn collect(nesso: &Nesso) -> Json {
         "closed-groups": closed,
         "explorer": nesso.sidebar.width(),
         "details": nesso.details.pane.width(),
+        "explorer-open": nesso.sidebar.is_open(),
+        "details-open": nesso.details.pane.is_open(),
         "window": place,
         "dark": nesso.dark,
     })
@@ -56,12 +58,15 @@ pub fn apply(nesso: &mut Nesso, window: &Json) {
         nesso.set_dark(dark);
     }
     let panes = [
-        (&mut nesso.sidebar, "explorer"),
-        (&mut nesso.details.pane, "details"),
+        (&mut nesso.sidebar, "explorer", "explorer-open"),
+        (&mut nesso.details.pane, "details", "details-open"),
     ];
-    for (pane, name) in panes {
-        if let Some(width) = window[name].as_f64() {
+    for (pane, width, open) in panes {
+        if let Some(width) = window[width].as_f64() {
             pane.set_width(width as f32);
+        }
+        if let Some(open) = window[open].as_bool() {
+            pane.set_open(open);
         }
     }
 }
