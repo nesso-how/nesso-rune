@@ -607,6 +607,83 @@ fn a_wrong_manifest_says_what_to_fix() {
 }
 
 #[test]
+fn a_wrong_theme_says_what_to_fix() {
+    let paper = include_str!("../../../../plugins/paper/package.json");
+    let paper: Json = serde_json::from_str(paper).unwrap();
+    let read = |parent: &str, name: &str, value: Json| {
+        let mut nesso = paper["nesso"].clone();
+        nesso.pointer_mut(parent).unwrap()[name] = value;
+        let files = Sources::new().with("package.json", package(&nesso));
+        Theme::of(&files, "en").map(|theme| theme.label)
+    };
+    assert_eq!(read("", "api", json!("0.1")).unwrap(), "Paper");
+    let (theme, light, dark) = ("/theme", "/theme/light", "/theme/dark");
+    let is_code = "nesso.theme.light.text must be a color, like \"#2f3237\"";
+    for (parent, name, value, problem) in [
+        ("", "views", json!({}), "remove nesso.views, or move it"),
+        (theme, "font", json!("Geist"), "remove nesso.theme.font"),
+        (theme, "label", Json::Null, "nesso.theme.label must be"),
+        (
+            theme,
+            "dark",
+            Json::Null,
+            "nesso.theme.dark must be an object",
+        ),
+        (
+            light,
+            "hover",
+            json!("#000000"),
+            "remove nesso.theme.light.hover",
+        ),
+        (
+            dark,
+            "line",
+            Json::Null,
+            "nesso.theme.dark.line must be a color",
+        ),
+        (
+            theme,
+            "light",
+            paper["nesso"]["theme"]["dark"].clone(),
+            "nesso.theme.light.text must be darker than background",
+        ),
+        (
+            theme,
+            "dark",
+            paper["nesso"]["theme"]["light"].clone(),
+            "nesso.theme.dark.text must be lighter than background",
+        ),
+        (light, "text", json!("#000"), is_code),
+        (light, "text", json!("#00000g"), is_code),
+        (
+            light,
+            "muted",
+            json!("#777777"),
+            "nesso.theme.light.muted is hard to read on background: the contrast is 4.4",
+        ),
+        (
+            light,
+            "muted",
+            json!("#777777"),
+            "at least 4.5:1; make it darker, or background lighter",
+        ),
+        (
+            dark,
+            "surface",
+            json!("#777777"),
+            "nesso.theme.dark.text is hard to read on surface",
+        ),
+    ] {
+        let error = read(parent, name, value).unwrap_err();
+        assert!(error.message.contains(problem), "{error}");
+    }
+
+    let code = r#"throw new Error("it ran")"#;
+    let error = Nesso::new().add(&paper["nesso"], code).unwrap_err();
+    assert!(error.message.contains("a theme is only data"), "{error}");
+}
+
+#[test]
 fn a_date_is_as_far_as_its_largest_unit_says() {
     const HOUR: i64 = 60 * MINUTE;
     const DAY: i64 = 24 * HOUR;

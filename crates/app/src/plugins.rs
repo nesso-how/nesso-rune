@@ -2,7 +2,7 @@
 //! are made of and where they go, and what their events do.
 
 use crate::{center, clipboard, components, details, window::Nesso, window::Phase, window::now};
-use nesso_host::{Caller, Plugins, Sources, storage::Storage};
+use nesso_host::{self as host, Caller, Plugins, Sources, storage::Storage};
 use nesso_ui::components::button::Button;
 use nesso_ui::components::empty_state::empty_state;
 use nesso_ui::components::scene::Camera;
@@ -89,6 +89,33 @@ pub fn review() -> Sources {
         )
         .with("init.tsx", include_str!("../../../plugins/review/init.tsx"))
         .with("fsrs.ts", include_str!("../../../plugins/review/fsrs.ts"))
+}
+
+/// The themes that come with the program. They run no code, so nothing enables them.
+const THEMES: [&str; 3] = [
+    include_str!("../../../plugins/kernel/package.json"),
+    include_str!("../../../plugins/mist/package.json"),
+    include_str!("../../../plugins/paper/package.json"),
+];
+
+/// From now on the interface has the colors of the theme with this id. If it can't, says why.
+pub fn use_theme(id: &str) -> Result<(), String> {
+    let read = |package| {
+        let files = Sources::new().with("package.json", package);
+        host::Theme::of(&files, language::current()).map_err(|error| error.message)
+    };
+    let themes = THEMES.into_iter().map(read);
+    let themes = themes.collect::<Result<Vec<_>, _>>()?;
+    let Some(theme) = themes.iter().find(|theme| *theme.id == *id) else {
+        let ids: Vec<_> = themes.iter().map(|theme| theme.id.to_string()).collect();
+        return Err(t!(
+            "error.no-theme",
+            name = id,
+            themes = language::list(&ids)
+        ));
+    };
+    nesso_ui::use_theme(|name, dark| theme.color(name, dark));
+    Ok(())
 }
 
 /// The names plugins use, so that they follow the theme without knowing it.
@@ -192,5 +219,44 @@ fn on_event(
     details::select(nesso, select.ids);
     if let Some(tx) = tx.filter(|_| select.rename) {
         details::rename(nesso, tx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nesso_ui::{PRESETS, text_on};
+
+    #[test]
+    fn a_text_is_readable_on_every_preset_in_every_theme() {
+        let names = [
+            "background",
+            "surface",
+            "text",
+            "muted",
+            "border",
+            "line",
+            "primary",
+        ];
+        let colors = || [false, true].map(|dark| names.map(|name| color(name, dark).unwrap()));
+        let first = colors();
+        for id in ["mist", "paper", "kernel"] {
+            use_theme(id).unwrap();
+            for (name, dark) in PRESETS.iter().flat_map(|it| [(it, false), (it, true)]) {
+                // It would be another if it were hard to read.
+                let text = text_on(color(name, dark).unwrap());
+                assert_eq!(text, theme(dark).c.text_base, "{id}: {name}");
+            }
+            assert_eq!(colors() == first, id == "kernel", "{id}");
+        }
+    }
+
+    #[test]
+    fn a_theme_that_is_not_there_changes_nothing() {
+        use_theme("mist").unwrap();
+        let before = theme(false).c.bg_base;
+        let problem = use_theme("sepia").unwrap_err();
+        assert!(problem.contains("sepia") && problem.contains("kernel, mist and paper"));
+        assert_eq!(theme(false).c.bg_base, before);
     }
 }

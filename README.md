@@ -22,7 +22,7 @@ Nesso today is built around concepts and maps. The redesign covers the whole pat
 
 1. **Basic app** (done): projects in groups, concepts with notes in Markdown, maps, a graph across projects, search, undo, and daily backups. It can import a backup of the current Nesso, which stays as it is.
 2. **Review** (done): questions about each concept, when you are about to forget it.
-3. **Agents** (now): agents and scripts already work from the terminal, and read or edit only if you let them. Next come export and import, settings, themes, commands for writing plugins, and MCP.
+3. **Agents** (now): agents and scripts already work from the terminal, and read or edit only if you let them. Next come export and import, settings, commands for writing plugins, and MCP.
 4. **Folder sync:** the same document on all your computers, through a folder they already share.
 5. **Release:** plugins made by others, Windows and Linux, and updates. From here on it can replace the current Nesso.
 6. **Reading:** PDFs and other sources, with excerpts to keep.
@@ -63,7 +63,7 @@ Compared with the current app, 1.0.0-beta.51, on an M4 Pro with an empty documen
 | Code of the app | 41,000 lines | 13,000 lines |
 | Code of the review plugin | 1,700 lines | 370 lines |
 
-Lines leave out tests and blank ones. The new app does less so far, so its numbers will grow: it has no settings, themes, or sync yet. The time is the median of five openings after the first, and the memory adds up all the processes of the app. We haven't compared them with a large document.
+Lines leave out tests and blank ones. The new app does less so far, so its numbers will grow: it has no settings or sync yet. The time is the median of five openings after the first, and the memory adds up all the processes of the app. We haven't compared them with a large document.
 
 Rune is young and its API still changes.
 

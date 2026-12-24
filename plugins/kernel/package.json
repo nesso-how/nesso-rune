@@ -1,0 +1,30 @@
+{
+  "name": "nesso-plugin-kernel",
+  "version": "0.1.0",
+  "private": true,
+  "nesso": {
+    "api": "0.1",
+    "id": "kernel",
+    "theme": {
+      "label": "Kernel",
+      "light": {
+        "background": "#ffffff",
+        "surface": "#f4f5f6",
+        "text": "#2f3237",
+        "muted": "#62666d",
+        "border": "#dcdfe3",
+        "line": "#8d929a",
+        "primary": "#1a202b"
+      },
+      "dark": {
+        "background": "#1c1d20",
+        "surface": "#212226",
+        "text": "#e3e5e8",
+        "muted": "#9a9fa7",
+        "border": "#33363b",
+        "line": "#6d7179",
+        "primary": "#e6e8ec"
+      }
+    }
+  }
+}

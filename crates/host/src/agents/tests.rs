@@ -1,5 +1,6 @@
 use super::*;
 use crate::storage::tests::Folder;
+use std::fs;
 
 fn refused(folder: &Folder, name: &str) -> Error {
     access(&folder.0, name).expect_err("it must not pass")
@@ -14,7 +15,7 @@ fn folder(settings: &str) -> Folder {
 #[test]
 fn an_agent_has_the_permission_the_person_gave() {
     let folder = folder(
-        r#"{ "theme": "dark", "agents": { "claude": "edit", "gpt-5": "read", "Terminal": "read" } }"#,
+        r#"{ "theme": "mist", "agents": { "claude": "edit", "gpt-5": "read", "Terminal": "read" } }"#,
     );
     for (name, given) in [
         ("claude", Some(Access::Edit)),
@@ -32,13 +33,13 @@ fn a_permission_is_given_without_touching_the_rest() {
     allow(&folder.0, "claude", Access::Read).unwrap();
     assert_eq!(access(&folder.0, "claude"), Ok(Some(Access::Read)));
 
-    let file = folder.0.join(FILE);
-    let settings = r#"{ "theme": "dark", "agents": { "gpt": "read", "claude": "read" } }"#;
+    let file = folder.0.join("settings.json");
+    let settings = r#"{ "theme": "mist", "agents": { "gpt": "read", "claude": "read" } }"#;
     fs::write(&file, settings).unwrap();
     allow(&folder.0, "claude", Access::Edit).unwrap();
     let after: Json = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
     let agents = json!({ "gpt": "read", "claude": "edit" });
-    assert_eq!(after, json!({ "theme": "dark", "agents": agents }));
+    assert_eq!(after, json!({ "theme": "mist", "agents": agents }));
 
     // The person can still correct them.
     fs::write(&file, "{ theme").unwrap();

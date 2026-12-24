@@ -23,7 +23,7 @@ The basic app and review are done. The next ones, in this order for now, each de
 3. **Agents,** in this order:
    1. The Export and Import plugins (see "Export and import"). They are small, and try the permissions and the commands of plugins before agents use them.
    2. Settings: appearance, active plugins, backups, and the agents connected, with their permissions.
-   3. Themes as plugins, and the ready-made relation types.
+   3. The ready-made relation types.
    4. Commands for writing plugins.
    5. MCP.
 4. **Sync through a folder.** It comes before the release because the current Nesso has it, and whoever moves to this app would lose it.
@@ -39,6 +39,7 @@ What needs gestures or a real window is merged after its tests and listed here. 
 
 - On a system in Italian, the installed app opens in Italian, with the menu bar and the dialog to choose a file.
 - Writing a name on the map with an input method such as Japanese, by someone who uses one: where the system's window of suggestions opens. Accents went well.
+- With `{ "theme": "mist" }` in `settings.json`, the installed app opens in Mist, light and dark. With a name that isn't a theme it opens in Kernel and says so, and the file stays as it was.
 - While you write in the window, an agent in a terminal asks to use the document: the request appears without taking the keyboard, and the command goes on after the answer.
 
 ### Technical trials
@@ -175,10 +176,6 @@ What they need from the plugin API, for every plugin:
 
 **The image:** Rune can draw a part of the window at any scale (`Tx::capture_subtree_with`). To try when it is built: a map larger than the window.
 
-**Themes**
-
-A theme is only data, without code, as in the current Nesso: it declares its light and dark colors. The one in use is chosen in the settings.
-
 **Review**
 
 How it works is in [its README](plugins/review/README.md). Relations and excerpts, statistics, and a review across all projects can come later.
@@ -211,9 +208,9 @@ The navbar stays as in the current Nesso. Neither it nor the Explorer is extensi
 - **View:** fills the central content. With several, each has a tab in the navbar. A view's controls live in the view.
 - **Section:** a block in the right panel. Still to build is reordering and hiding them, once there are at least two.
 
-**Settings** is a dialog. It takes the light and dark switch from the bottom of the Explorer, and adds going back to following the system.
+**Settings** is a dialog. It chooses the theme, and takes the light and dark switch from the bottom of the Explorer, adding a way back to following the system. When the theme changes, the views of plugins have to be drawn again: they are kept until light or dark changes, or what they read.
 
-What the person chooses there, such as the theme, shortcuts, active plugins, and language, goes in `settings.json`, which stays on this computer and is included in the backup. `window.json` keeps only how the window was left. They are apart because losing the width of a panel doesn't matter, while losing one's shortcuts does: if `settings.json` can't be read, Nesso says so and never overwrites it. It is a file and not part of the database so that it can be read before the document opens, even a damaged one, and corrected by hand. So far it has only the permissions of agents. With the dialog it takes the theme from `window.json`.
+What the person chooses there, such as shortcuts, active plugins, and language, goes in `settings.json`, which stays on this computer and is included in the backup. `window.json` keeps only how the window was left. They are apart because losing the width of a panel doesn't matter, while losing one's shortcuts does: if `settings.json` can't be read, Nesso says so and never overwrites it. It is a file and not part of the database so that it can be read before the document opens, even a damaged one, and corrected by hand. So far it has the permissions of agents and `"theme"`, the name of the theme, corrected by hand until there is the dialog. With the dialog it takes light or dark from `window.json`, as `"dark"`, true or false; without it, Nesso follows the system.
 
 **Backups in the settings:** restoring any of the backups, also when the document opens, after saving the current one; saving a copy anywhere; and choosing the folder they go in, for example on another disk.
 

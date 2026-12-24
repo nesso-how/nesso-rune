@@ -1,0 +1,30 @@
+{
+  "name": "nesso-plugin-mist",
+  "version": "0.1.0",
+  "private": true,
+  "nesso": {
+    "api": "0.1",
+    "id": "mist",
+    "theme": {
+      "label": "Mist",
+      "light": {
+        "background": "#fbfdff",
+        "surface": "#eaf0f6",
+        "text": "#22303f",
+        "muted": "#52677c",
+        "border": "#d2dde8",
+        "line": "#7f96ac",
+        "primary": "#2f5d8a"
+      },
+      "dark": {
+        "background": "#1a2028",
+        "surface": "#1f2630",
+        "text": "#dfe7ef",
+        "muted": "#93a4b6",
+        "border": "#2f3946",
+        "line": "#657789",
+        "primary": "#8fb5db"
+      }
+    }
+  }
+}

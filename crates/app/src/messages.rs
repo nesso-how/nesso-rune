@@ -260,6 +260,9 @@ pub fn explain(error: &Error, about: About) -> String {
         (ErrorCode::NewerFormat, Document, _) => t!("error.newer"),
         (ErrorCode::NewerFormat, Backup, _) => t!("error.backup-newer"),
         (ErrorCode::OlderFormat, ..) => t!("error.backup-older"),
+        (ErrorCode::InvalidSettings, _, Some(reason)) => {
+            return t!("error.settings", reason = reason);
+        }
         (ErrorCode::Disk, _, Some(reason)) => return t!("error.disk", reason = reason),
         (ErrorCode::Damaged, Document, Some(reason)) => {
             return t!("error.damaged", reason = reason);
