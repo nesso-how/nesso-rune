@@ -53,7 +53,7 @@ pub fn answer(
         ["new", folder] if !folder.starts_with('-') => {
             create(folder.as_ref(), bundled)?;
             Ok(Ok(format!(
-                "Written. Try it with: nesso plugin test {folder}"
+                "Written. Try it with: nesso plugin test {folder:?}"
             )))
         }
         ["test", folder, ..] if !folder.starts_with('-') => {
@@ -68,7 +68,7 @@ pub fn answer(
 /// Writes a plugin that works, with the name of the folder as its id.
 fn create(folder: &Path, bundled: impl IntoIterator<Item = Sources>) -> Result<(), Error> {
     let at = folder.display();
-    let full = absolute(folder)?;
+    let full = absolute(folder).unwrap_or_default();
     let id = full.file_name().unwrap_or_default().to_string_lossy();
     let files = TEMPLATE.map(|(path, text)| (path, text.replace("my-plugin", &id)));
     let [(_, package), ..] = &files;
@@ -144,8 +144,8 @@ fn test(
     let files = files.map_err(|error| refuse(&format!("Can't read {at}: {error}")))?;
     let manifest = Manifest::of(&files, "en")?;
     if manifest.theme.is_some() {
-        if images.is_some() {
-            return Err(refuse("A theme has no images yet; run it without --images"));
+        if images.is_some() || wanted.is_some() {
+            return Err(refuse("A theme has no scenes; run it without options"));
         }
         // Reading it has checked it.
         return Ok(Ok("[]".into()));
@@ -160,6 +160,11 @@ fn test(
         let problem = format!(
             "{at} has nothing to try; add {SCENES}/start.ts, as \"Scenes\" in nesso plugin spec says"
         );
+        return Err(refuse(&problem));
+    }
+    scenes.sort();
+    if let Some([name, _]) = scenes.array_windows().find(|[a, b]| a == b) {
+        let problem = format!("Two scenes are called {name}; rename one of the files");
         return Err(refuse(&problem));
     }
     if let Some(wanted) = wanted {

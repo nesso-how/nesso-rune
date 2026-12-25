@@ -133,7 +133,7 @@ pub struct Camera {
     fitting: Cell<Option<[f32; 4]>>,
     revealed: Cell<Option<[f32; 4]>>,
     /// What the scene last drew: its rectangles, its curves, and where its texts are.
-    boxes: RefCell<Rc<Vec<TargetBox>>>,
+    boxes: RefCell<Vec<TargetBox>>,
     lines: RefCell<Vec<TargetLine>>,
     texts: RefCell<Vec<([f32; 2], TextStyle)>>,
     /// Where [`field_over`] last was, at 100%.
@@ -334,6 +334,8 @@ impl Camera {
     /// Brings the shape with such an id into view, and gives where a click takes it in the window,
     /// or its middle if it is all covered. None if there isn't one, or no scene is on screen.
     pub fn place(&self, is_it: impl Fn(&str) -> bool) -> Option<[f32; 2]> {
+        // Or a click that something else takes would look like the one before.
+        self.clicked.take();
         let (boxes, lines) = (self.boxes.borrow(), self.lines.borrow());
         let (is_it, is_there) = (&is_it, self.size.get()[0] > 0.0);
         let mut points = [0.5, 0.3, 0.7, 0.1, 0.9].into_iter().flat_map(|t| {
@@ -371,18 +373,15 @@ impl Camera {
         }
     }
 
-    fn drag(
-        &self,
-        drag: &Drag,
-        boxes: &[TargetBox],
-        hit: impl Fn([f32; 2], f32) -> Option<Target>,
-    ) -> Option<SceneEvent> {
+    fn drag(&self, drag: &Drag) -> Option<SceneEvent> {
         let (scale, by) = (self.scale.get(), [drag.dx, drag.dy]);
         let at = PLANE.screen_to_world(scale, self.offset.get(), [drag.x, drag.y]);
         let mods = drag.press_mods();
         let mut gesture = self.gesture.borrow_mut();
         match &*gesture {
-            _ if drag.phase == Phase::Down => *gesture = Gesture::Pressed(hit(at, REACH / scale)),
+            _ if drag.phase == Phase::Down => {
+                *gesture = Gesture::Pressed(self.hit(at, REACH / scale))
+            }
             Gesture::Pressed(target) if by[0].hypot(by[1]) > STILL => {
                 *gesture = match target {
                     Some(target) if target.drag => Gesture::Drag(target.id.clone()),
@@ -417,6 +416,7 @@ impl Camera {
                 }
                 let from = [0, 1].map(|i| at[i] - by[i] / scale);
                 let area = around([at[0], at[1], 0.0, 0.0], [from[0], from[1], 0.0, 0.0]);
+                let boxes = self.boxes.borrow();
                 let inside = boxes.iter().filter(|(rect, _)| around(area, *rect) == area);
                 let ids = inside.map(|(_, target)| target.id.clone());
                 (None, Action::Enclose(ids.collect()))
@@ -481,18 +481,17 @@ pub fn scene<S: 'static>(
     }
     camera.revealed.set(reveal);
 
-    let targets = Rc::new(boxes);
-    camera.boxes.replace(targets.clone());
+    camera.boxes.replace(boxes);
     camera.lines.replace(lines);
     camera.texts.replace(written);
-    let hits = camera.clone();
-    let hit = Rc::new(move |at: [f32; 2], reach: f32| hits.hit(at, reach));
     let [sized, left, dragged] = [(); 3].map(|()| camera.clone());
     let scene = match on_hover {
-        Some(on_hover) => hovers(el(), camera, hit.clone(), on_hover),
+        Some(on_hover) => hovers(el(), camera, on_hover),
         None => el(),
     };
     zooms(scene, camera)
+        // Or Rune takes what comes in its place for the same element, and never says it is gone.
+        .key("scene")
         .w_full()
         .h_full()
         .clip_rounded(0.0)
@@ -512,12 +511,12 @@ pub fn scene<S: 'static>(
             left.fitting.set(Some(left.all.get()));
             left.size.take();
         })
-        .on_drag(move |state: &mut S, drag: &mut Drag, tx| {
-            match dragged.drag(drag, &targets, &*hit) {
+        .on_drag(
+            move |state: &mut S, drag: &mut Drag, tx| match dragged.drag(drag) {
                 Some(event) => on_event(state, event, tx),
                 None => tx.live_only(),
-            }
-        })
+            },
+        )
         .child(
             el().absolute(0.0, 0.0)
                 .origin(0.0, 0.0)
@@ -776,18 +775,13 @@ pub fn with_controls<S: 'static>(
 }
 
 /// Reports what is under the pointer only when it changes, so nothing else is drawn again.
-fn hovers<S: 'static>(
-    scene: El,
-    camera: &Rc<Camera>,
-    hit: Rc<impl Fn([f32; 2], f32) -> Option<Target> + 'static>,
-    on_hover: fn(&mut S, Option<String>),
-) -> El {
+fn hovers<S: 'static>(scene: El, camera: &Rc<Camera>, on_hover: fn(&mut S, Option<String>)) -> El {
     let [over, left] = [(); 2].map(|()| camera.clone());
     scene
         .on_pointer_move_local(move |state: &mut S, pointer, tx| {
             let scale = over.scale.get();
             let at = PLANE.screen_to_world(scale, over.offset.get(), [pointer.x, pointer.y]);
-            let id = hit(at, REACH / scale).map(|target| target.id);
+            let id = over.hit(at, REACH / scale).map(|target| target.id);
             // What is being dragged can be a little behind the pointer.
             let busy = !matches!(*over.gesture.borrow(), Gesture::None);
             if busy || *over.hovered.borrow() == id {

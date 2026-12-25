@@ -1,6 +1,7 @@
 //! Runs a scene of a plugin that is being written, for `nesso plugin test`: in a window that nobody
 //! sees, on an empty document in a temporary folder.
 
+use crate::plugins::{self, Handled};
 use crate::{app, details, scenes::empty_with, settings::Settings, window::Nesso};
 use nesso_host::{
     Error,
@@ -23,7 +24,7 @@ pub fn run(trial: &Trial, name: &str) -> Result<Tried, Error> {
     let mut ui = app(Settings::default()).headless_runtime(SIZE, Env::new(false, 1.0));
     frame(&mut ui);
     let plugins = trial.others.iter().chain([&trial.files]).cloned();
-    empty_with(&mut ui.state, plugins);
+    empty_with(&mut ui.state, plugins)?;
     if let Some(error) = ui.state.plugins.refusal(&trial.id) {
         return Err(error.clone());
     }
@@ -131,19 +132,28 @@ fn act(ui: &mut Runtime<Nesso>, step: &Json) -> Result<(), String> {
     }
     match (step.len(), step.get("click"), step.get("key")) {
         (1, Some(target), _) => click(ui, target),
-        (1, _, Some(Json::String(key))) => {
-            let mut letters = key.chars();
-            let key = match (key.as_str(), letters.next(), letters.next()) {
-                ("Space", ..) => Key::Text(" ".into()),
-                ("Escape", ..) => Key::Escape,
-                (_, Some(_), None) => Key::Text(key.as_str().into()),
-                _ => return Err("a key is Space, Escape, a letter, or a digit".into()),
-            };
-            ui.key(KeyEvent::from(key));
-            Ok(())
-        }
+        (1, _, Some(Json::String(key))) => press(ui, key),
         _ => Err(wrong.into()),
     }
+}
+
+fn press(ui: &mut Runtime<Nesso>, name: &str) -> Result<(), String> {
+    let mut letters = name.chars();
+    let letter = match (name, letters.next(), letters.next()) {
+        // It can also be for Nesso, which closes or deselects something.
+        ("Escape", ..) => {
+            ui.key(KeyEvent::from(Key::Escape));
+            return Ok(());
+        }
+        ("Space", ..) => plugins::SPACE,
+        (_, Some(letter), None) => letter.to_ascii_uppercase(),
+        _ => return Err("a key is Space, Escape, a letter, or a digit".into()),
+    };
+    if plugins::handler(&ui.state, Handled::Key(letter)).is_none() {
+        return Err("no button that is on screen and enabled has this shortcut".into());
+    }
+    ui.key(KeyEvent::from(Key::Text(letter.to_string())));
+    Ok(())
 }
 
 fn click(ui: &mut Runtime<Nesso>, target: &Json) -> Result<(), String> {
@@ -160,7 +170,7 @@ fn click(ui: &mut Runtime<Nesso>, target: &Json) -> Result<(), String> {
         ui.pointer_up(x, y);
         frame(ui);
         let hit = ui.state.camera.clicked().is_some_and(|id| is_it(&id));
-        let problem = "other shapes cover this one";
+        let problem = "something covers it, or it is no longer there";
         return hit.then_some(()).ok_or_else(|| problem.into());
     }
     let mut all = Vec::new();

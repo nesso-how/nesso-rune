@@ -16,7 +16,14 @@ impl Plugins {
     /// Starts a scene of the plugin with these files. Its functions can change everything, as if
     /// they were commands, in a document that is there only for them.
     pub fn scene(&self, files: &Sources, name: &str) -> Result<Scene, Error> {
-        let start = format!("exports.commands = require(\"./{SCENES}/{name}\")");
+        let path = format!("./{SCENES}/{name}");
+        let start = format!(
+            "const scene = require({path:?});
+             if (![\"undefined\", \"function\"].includes(typeof scene.check)) {{
+               throw new TypeError(\"check is a function\");
+             }}
+             exports.commands = scene;"
+        );
         let caller = Caller {
             author: Author::Person,
             permissions: Permissions::All,

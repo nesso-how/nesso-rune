@@ -44,11 +44,13 @@ It is the `nesso` field of `package.json`, so it can be read without running cod
 ```
 
 - Only `id`, `api`, and `label`, the name people read, are required. `description` says in a sentence what the plugin does. Anything unknown is refused, so a typing mistake isn't silently ignored.
-- A field is `text`, `number`, `boolean`, `date`, or a reference, and required unless it says `"optional": true`. An optional reference is `{ "ref": "group", "optional": true }`. A record type with a key adds `"key": ["membership"]`.
+- A field is `text`, `number`, `boolean`, `date`, or a reference, and required unless it says `"optional": true`. An optional reference is `{ "ref": "group", "optional": true }`.
+- **A record type has a `key`** when there can be only one for the same records, such as one day of study for each concept: `"key": ["concept"]`, the names of the required references that tell it from the others. It then needs no `id` in `create`, which fails with `already-exists` if there is one: look for it with `list`, and update it. Those references can't be changed later.
+- **When a record is deleted,** so are those that refer to it with a required reference, and an optional one is cleared, all as one undo step. So a plugin has nothing to clean up when a concept goes away.
 - What the plugin declares has a short name, to which Nesso adds the plugin's id: `answer` becomes `review.answer`. So a plugin can't declare anything in another's name. Everywhere else names are full, even for its own types.
 - The id can't be the first part of one of Nesso's commands, such as `project`, nor `help`, `mcp`, `plugin`, or `run`, nor that of a plugin already enabled.
 - A section says the record type it is about in `for`, and is there when one record of it is selected, under its label. With `several` it is also there when more than one is, and with `view`, such as `"view": "review"`, only while that view of the same plugin is shown.
-- A label, or the description, is a plain text, or one by language, such as `{ "en": "Review", "it": "Ripasso" }`, as in `nesso.text`.
+- A label, or the description, is a plain text, or one by language, such as `{ "en": "Review", "it": "Ripasso" }`, as in `nesso.text`. Nesso speaks English and Italian.
 - `read` and `write` list record types of Nesso; `write` includes reading. A plugin can always read and write its own types, and can't reach those of others.
 - `"read": "all"` and `"write": "all"`, instead of a list, are every type in the document, those of other plugins too. They are about records only: declaring a type, undoing, and running the commands of other plugins stay as refused as without them.
 - A record type with `"personal": true` holds something about the person who studies and not about the content, such as the ratings of Review. It blocks nothing: it tells a plugin that gives data to others, such as Export, to leave it out unless the person wants it.
@@ -106,9 +108,8 @@ export const sections = {
 | `fromNow(date)` | gives how far a date is, in the language of the window, such as "in 3 days" or "2 hours ago". It counts as calling `now` |
 
 - **English is required** in a text by language, and shows where a translation is missing. Each text is next to where it is used, so there are no files of messages, nor keys to keep aligned. The language stays the same as long as the plugin runs.
-- A date is a number, in milliseconds since 1970 UTC. `Date` has the time zone of the computer, but no names of days and months in the language of the window: `toLocaleDateString` gives `2026-12-25`. A reference is `{ "@id": id }`. In an update, `null` clears a field. In the parameters of a command a reference is a plain id, as in Nesso's commands. `NaN` and infinity are refused.
+- A date is a number, in milliseconds since 1970 UTC: an instant, which can be another day where the clock is different. For a day of the calendar use a text, such as `2026-12-25`. `Date` has the time zone of the computer, but no names of days and months in the language of the window: `toLocaleDateString` gives `2026-12-25`. A reference is `{ "@id": id }`. In an update, `null` clears a field. In the parameters of a command a reference is a plain id, as in Nesso's commands. `NaN` and infinity are refused.
 - **The `fields` of `get` and `list`** are the names of those to give, such as `nesso.get(id, ["name"])`; without them, all. One that the record type doesn't have is an error, and an optional one that is empty is missing from the answer. In a view, ask only for what it uses: it is drawn again when any of them changes.
-- A type with a key needs no `id` in `create`; any other does.
 - An `update` needs a record that was there before its `apply`: one created in the same batch gets all its fields in `create`.
 - The functions, except `text`, work only while one of the plugin's commands runs or one of its views or sections is drawn or used, and only a command can `apply`, so every change belongs to a command. A command can't be async, and fails if code it left for later calls them after it returned.
 - A command is one undo step, and sees its own changes. **If one of its `apply` or `run` fails, the whole command fails and changes nothing, even if the code catches the error**: otherwise it could go on believing that something was done. `get` and `list` change nothing, so catching their errors is fine.
@@ -196,7 +197,7 @@ They come from `nesso`, and take their look from the theme:
 - `Text`, `Button`, `Item`, and `Note` hold only text, and in the others that hold something a text goes in a `Text`. Two components on the same line with a space between them have a text there too.
 - **A `shortcut`** is `Space`, `Escape`, a digit in quotes, or a letter other than F, which is the app's. It works while the button is on screen and enabled, and no field, dialog, menu, or list, such as the Explorer after a click there, has the keys. After a click on a button or an `Item`, Space presses that one again as long as it is on screen. Holding a key presses once. Escape first closes or deselects what the app has open. Of two buttons with the same key, the last one drawn has it.
 - Leaving something out and giving it as `undefined` are the same.
-- Any of them takes a `key`. In a list that changes, give each item its own. A `key` on a function of yours does nothing: pass it on to the component it returns.
+- Any of them takes a `key`. Give each item of a list that changes its own, and one to what is there only sometimes, if something comes after it. A `key` on a function of yours does nothing: pass it on to the component it returns.
 - **The `onChange({ phase, color })` of a `ColorPicker`** gets `move` for a color to show without saving it, then `end` with the choice, or `cancel`. "No color" is an `end` without `color`. The picker closes with a `cancel` if the project, the selection, the view, or the closed sections change, because its `onChange` is about the records it was opened with.
 - Anything else, or a value of the wrong kind, stops the view with an error that says what is accepted. So do the elements of Rune, both from `require("@rune/ui")` and as tags such as `<row>`: they change with Rune, and a plugin has to keep working.
 
@@ -274,7 +275,7 @@ export function check() {
 - **`steps`** happen one after the other, as if a person did them:
   - `{ click: "Good" }` clicks a `Button`, an `Item`, or a `Group` with this text, or this name if it shows an icon, also of Nesso's own;
   - `{ click: id }` clicks the shape of a `Scene` with this id, or list of ids, where no other covers it;
-  - `{ key: "Space" }` presses a key, one of those a `shortcut` can be;
+  - `{ key: "Space" }` presses the button on screen with that `shortcut`, and `Escape` also does what it does in Nesso;
   - `{ run: "review.rate", params: { … } }` runs a command, of the plugin too, also one that no button runs. A file parameter is the text of the file.
 - **`check`**, optional, looks at the document after the last step, and fails if it throws or returns `false`. A scene also fails if the plugin does: a view that stops, a command that is refused, a step that finds nothing to click.
 - Both are like commands, with what `nesso` has for them, and can read and change every record type. They can't run the plugin's own commands: a step can, or `apply` can create its records directly. Each can take 5 seconds.
@@ -283,6 +284,7 @@ export function check() {
 - What scenes share goes in a file outside `scenes/`, which they import, such as `import { sample } from "../sample"`.
 - The language is always English. Dragging, a double click, typing in a field, and the color picker can't be tried yet: try the command that they run.
 - `console.log` prints in the terminal, also from the plugin's code.
+- A scene can't import `init`, which isn't running yet: put what both need in a file of its own.
 
 ## Limits
 

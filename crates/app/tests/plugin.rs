@@ -164,6 +164,16 @@ fn a_scene_that_fails_says_why_and_the_others_go_on() {
             "return { project } } export const chek = () => {}",
             "chek",
         ),
+        (
+            "l",
+            "return { project } } export const check = 5",
+            "check is",
+        ),
+        (
+            "m",
+            "return { project, steps: [{ key: \"x\" }] } }",
+            "shortcut",
+        ),
     ];
     for (name, end, _) in cases {
         scene(name, end);
@@ -173,6 +183,14 @@ fn a_scene_that_fails_says_why_and_the_others_go_on() {
     for (name, _, expected) in cases {
         let error = errors[name].as_str().unwrap_or_default();
         assert!(error.contains(expected), "{name}: {error}");
+    }
+
+    folder.write("habits/scenes/a.old.ts", "");
+    folder.write("habits/scenes/a.tsx", "");
+    let (ok, text) = folder.nesso(&["plugin", "test", "habits"]);
+    assert!(!ok && text.contains("Two scenes are called a;"), "{text}");
+    for name in ["a.old.ts", "a.tsx"] {
+        fs::remove_file(folder.0.join("habits/scenes").join(name)).unwrap();
     }
 
     let (ok, text) = folder.nesso(&["plugin", "test", "habits", "--scene", "start"]);
@@ -250,5 +268,62 @@ fn a_scene_clicks_the_shapes_of_a_map() {
           return bold.length === 1 && concept["@id"] === sleep && turned !== undefined;
         }"#;
     folder.write("maps/scenes/click.ts", scene);
-    assert_eq!(folder.test("maps"), json!({ "click": null }));
+    // The open menu takes the second click on the concept.
+    let menu = r#"
+        import nesso from "nesso";
+        export function prepare() {
+          const project = nesso.run("project.create", { name: "Memory" }).id;
+          const sleep = nesso.run("concept.create", { name: "Sleep", project }).id;
+          return { project, steps: [
+            { click: sleep }, { click: "Actions for Memory" }, { click: sleep },
+          ] };
+        }"#;
+    folder.write("maps/scenes/menu.ts", menu);
+    let errors = folder.test("maps");
+    assert_eq!(errors["click"], Json::Null);
+    let error = errors["menu"].as_str().unwrap();
+    assert!(
+        error.starts_with("step 3") && error.contains("covers it"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_scene_presses_keys_and_sees_a_click_that_goes_nowhere() {
+    let folder = Folder::new("keys");
+    folder.nesso(&["plugin", "new", "habits"]);
+    let code = r#"
+        import nesso, { Scene, Button, Column } from "nesso";
+        let gone = false;
+        const shape = { type: "rects", points: [0, 0, 100, 100], ids: ["a"], color: "sky" };
+        export const views = {
+          today: () => gone
+            ? <Column><Button shortcut="G" onPress={() => { gone = false; }}>a</Button></Column>
+            : <Scene layers={[shape]} onClick={() => { gone = true; }} />,
+        };"#;
+    folder.write("habits/init.tsx", code);
+    let package = r#"{ "nesso": {
+        "id": "habits", "api": "0.1", "label": "Habits", "views": { "today": { "label": "Today" } }
+    } }"#;
+    folder.write("habits/package.json", package);
+    for (name, steps) in [
+        (
+            "start",
+            r#"{ click: "a" }, { click: "a" }, { click: "a" }, { key: "g" }"#,
+        ),
+        ("twice", r#"{ click: "a" }, { key: "g" }, { key: "g" }"#),
+    ] {
+        let scene = format!(
+            "import nesso from \"nesso\";
+             export const prepare = () => ({{
+               project: nesso.run(\"project.create\", {{ name: \"Memory\" }}).id,
+               steps: [{steps}],
+             }});"
+        );
+        folder.write(&format!("habits/scenes/{name}.ts"), &scene);
+    }
+    let errors = folder.test("habits");
+    assert_eq!(errors["start"], Json::Null);
+    let error = errors["twice"].as_str().unwrap();
+    assert!(error.starts_with("step 3"), "{error}");
 }

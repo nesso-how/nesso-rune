@@ -276,12 +276,13 @@ The CLI, scripts, and the two permissions, read or read and edit, are in `ARCHIT
 - **Each call loads it again,** and answers with what went wrong: the agent calls it after a change. Nothing watches the folder, which would load it half written.
 - The person confirms the first time, seeing what the plugin can read and write.
 - **The plugin stays when Nesso closes.** Its id, its folder, and what it may read and write go in `settings.json`, and it loads again when Nesso opens. Nesso asks again only if the plugin wants more or its folder is another. So the agent can then change its code without asking, within those permissions, and the person knows it. `nesso plugin dev --stop` takes it away.
-- Enabling a plugin that was refused before must forget the refusal, or a mistyped command would still say that the plugin couldn't be enabled. One with the id of a bundled plugin is refused.
+- Enabling a plugin that was refused before must forget the refusal, or a mistyped command would still say that the plugin couldn't be enabled. One with the id of a bundled plugin or theme is refused; `new` still accepts that of a theme.
+- Rune follows links to folders when it reads a plugin, and with two that go round it never ends. `test` does too; here it would block the window, so they are refused before reading.
 - **On a copy** of the document, in a window of its own, when the person asks. The agent proposes it when a mistake would cost more, such as with a plugin that changes or deletes many concepts.
 - What the agent tries by itself, such as clicks and tests, never runs on the real document.
 - While a plugin is being written, the format of its data often changes, and Nesso refuses it if there are records of the old one. The error tells the agent to ask the person in the chat, and then to delete them with `nesso run`, which the person can undo.
 
-**Scenes** can't yet drag, double click, write in a field, use the color picker, look at what a command returns, try a view as it is drawn for a picture, or show a theme. Each comes when a plugin needs it.
+**Scenes** can't yet drag, double click, write in a field, use the color picker, look at what a command returns, expect that one is refused, choose what day it is, try a view as it is drawn for a picture, or show a theme. Each comes when a plugin needs it.
 
 **`nesso plugin check`** checks the package before publishing, and comes with it.
 

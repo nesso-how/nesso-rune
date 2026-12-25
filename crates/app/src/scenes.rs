@@ -806,10 +806,13 @@ fn write_backup(folder: &Path, graph: Json, maps: Json) -> PathBuf {
 
 /// Returns its folder.
 fn empty(nesso: &mut Nesso) -> PathBuf {
-    empty_with(nesso, plugins::bundled())
+    empty_with(nesso, plugins::bundled()).expect("a new folder opens")
 }
 
-pub fn empty_with(nesso: &mut Nesso, files: impl IntoIterator<Item = Sources>) -> PathBuf {
+pub fn empty_with(
+    nesso: &mut Nesso,
+    files: impl IntoIterator<Item = Sources>,
+) -> Result<PathBuf, Error> {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let next = NEXT.fetch_add(1, Ordering::Relaxed);
     let folder = env::temp_dir().join(format!("nesso-scene-{}-{next}", process::id()));
@@ -817,10 +820,10 @@ pub fn empty_with(nesso: &mut Nesso, files: impl IntoIterator<Item = Sources>) -
     fs::remove_dir_all(&folder).ok();
     nesso.scene = Some(folder.clone());
     nesso.import.previous = Some(folder.join("previous"));
-    let storage = Storage::open(&folder, || 0, |_| {}).expect("a new folder opens");
+    let storage = Storage::open(&folder, || 0, |_| {})?;
     nesso.phase = Phase::Open(Box::new(storage));
     nesso.start(files);
-    folder
+    Ok(folder)
 }
 
 /// Returns the open project.
