@@ -9,7 +9,7 @@ use crate::{
     Caller, Command, Error, ErrorCode, Plugins, Sources,
     agents::{NAMELESS, access, caller, no_permission, read_only},
     commands::{commands, expected, find},
-    plugins::Manifest,
+    plugins::{Manifest, file, read_file},
     storage::{Storage, when_free},
 };
 use nesso_core::{ErrorCode as Core, FieldKind, Permissions, nesso_types};
@@ -59,10 +59,19 @@ fn answer(
     mut plugins: Plugins,
     files: impl IntoIterator<Item = Sources>,
 ) -> Result<Answer, Error> {
-    let request = Request::read(args, input)?;
+    let mut request = Request::read(args, input)?;
     if let Asked::Help(words) = &request.asked {
         return help(words, files).map(Ok);
     }
+    let files: Vec<_> = files.into_iter().collect();
+    let saves = request.open_file(&files)?;
+    // A file is printed as it is, and not as JSON.
+    let print = |answer: String| {
+        let json = saves.then(|| serde_json::from_str::<Json>(&answer).ok());
+        let contents = json.flatten();
+        let contents = contents.as_ref().and_then(file);
+        contents.map_or(answer.clone(), |(_, contents)| contents.into())
+    };
     let folder = folder()?;
     // The window can open or close at any time, and another command can be running.
     let answers = when_free(|| {
@@ -76,7 +85,7 @@ fn answer(
         Ok(Answers::Us(caller(&request.agent, access), storage))
     })?;
     let (caller, mut storage) = match answers {
-        Answers::Window(answer) => return Ok(answer),
+        Answers::Window(answer) => return Ok(answer.map(print)),
         Answers::Us(caller, storage) => (caller, storage),
     };
     // As in the window, a plugin that can't be enabled doesn't stop the rest.
@@ -90,7 +99,7 @@ fn answer(
     });
     // An answer is true only once its changes are on disk.
     storage.close().map_err(|(_, error)| error)?;
-    Ok(Ok(answer?.to_string()))
+    Ok(Ok(print(answer?.to_string())))
 }
 
 /// Until the history is on disk: a change would lose its undo step when the document closes.
@@ -176,6 +185,35 @@ impl Request {
         Ok(Self { agent, asked })
     }
 
+    /// If the command takes a file, puts its text in place of its path: the window can be in
+    /// another folder, and reads nothing for an agent. Says whether the answer is a file.
+    fn open_file(&mut self, plugins: &[Sources]) -> Result<bool, Error> {
+        let Asked::Command(words) = &mut self.asked else {
+            return Ok(false);
+        };
+        let name = split(words).0;
+        let manifests = plugins.iter().filter_map(|it| Manifest::of(it, "en").ok());
+        let mut commands = manifests.flat_map(|manifest| manifest.commands);
+        let Some(command) = commands.find(|command| command.id == name) else {
+            return Ok(false);
+        };
+        if let Some((param, _)) = command.dialogs.opens {
+            let flag = format!("--{param}");
+            let is_path = |word: &String| !word.starts_with("--");
+            if let Some(i) = words.iter().position(|word| *word == flag)
+                && words.get(i + 1).is_some_and(is_path)
+            {
+                words[i] = format!("{flag}={}", words.remove(i + 1));
+            }
+            for word in words {
+                if let Some(path) = word.strip_prefix(&format!("{flag}=")) {
+                    *word = format!("{flag}={}", read_file(path.as_ref())?);
+                }
+            }
+        }
+        Ok(command.dialogs.saves)
+    }
+
     /// The arguments that [`read`](Self::read) gives this for, without files or an input.
     fn args(&self) -> Vec<String> {
         let mut args = vec!["--as".to_owned(), self.agent.clone()];
@@ -223,9 +261,7 @@ impl Request {
         match &self.asked {
             Asked::Script(code) => plugins.run_script(code, caller, storage),
             Asked::Command(words) => {
-                let flags = words.iter().position(|word| word.starts_with("--"));
-                let (name, flags) = words.split_at(flags.unwrap_or(words.len()));
-                let name = name.join(".");
+                let (name, flags) = split(words);
                 let command = find(&name, plugins.commands())
                     .map_err(|error| plugins.why_missing(&name).unwrap_or(error))?;
                 plugins.run(&command.id, params(&command, flags)?, caller, storage)
@@ -233,6 +269,13 @@ impl Request {
             Asked::Help(_) => unreachable!("it needs no document"),
         }
     }
+}
+
+/// The id of a command, and its parameters.
+fn split(words: &[String]) -> (String, &[String]) {
+    let flags = words.iter().position(|word| word.starts_with("--"));
+    let (name, flags) = words.split_at(flags.unwrap_or(words.len()));
+    (name.join("."), flags)
 }
 
 /// Reads `--name value`, `--name=value`, and `--name` alone for yes. What isn't right goes on as a
@@ -313,7 +356,16 @@ fn help(words: &[String], files: impl IntoIterator<Item = Sources>) -> Result<St
         writeln!(text, "nesso {typed}\n{}", command.label).ok();
         for (name, field) in &command.params {
             let optional = if field.required { "" } else { " (optional)" };
-            writeln!(text, "  --{name}  {}{optional}", expected(&field.kind)).ok();
+            let expected = match &command.dialogs.opens {
+                Some((file, extensions)) if file == name => {
+                    format!("the path of a file: {}", extensions.join(", "))
+                }
+                _ => expected(&field.kind),
+            };
+            writeln!(text, "  --{name}  {expected}{optional}").ok();
+        }
+        if command.dialogs.saves {
+            text += "Prints a file.";
         }
     }
     Ok(text.trim_end().into())

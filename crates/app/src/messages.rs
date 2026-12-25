@@ -2,8 +2,7 @@
 
 use crate::{
     agents, details,
-    explorer::name,
-    import,
+    explorer::{self, name},
     window::{Event, Nesso, NotOpen, Phase, Start},
 };
 use nesso_core::Id;
@@ -12,7 +11,7 @@ use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::checkbox::Checkbox;
 use nesso_ui::components::confirmation::confirmation;
 use nesso_ui::components::empty_state::empty_state;
-use nesso_ui::components::toast::{self, Tone, toast};
+use nesso_ui::components::toast::{self, Toast, ToastTimer, Tone, toast};
 use nesso_ui::{Theme, language::date, plural, t};
 use rune::{El, Tx, row};
 use serde_json::json;
@@ -145,7 +144,7 @@ pub fn question(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
         .focus_return(match question {
             Question::DeleteSelected { .. } => details::MENU,
             Question::StartFromEmpty(_) => START,
-            _ => crate::explorer::KEY,
+            _ => explorer::KEY,
         })
         .on_close(close)
         .build(theme, overlays);
@@ -168,6 +167,75 @@ fn confirm(nesso: &mut Nesso, tx: &mut Tx) {
         Some(Question::Unsaved(_)) => tx.quit(),
         Some(Question::StartFromEmpty(_)) => nesso.handle(Event::Replace(Start::Empty), tx),
         None => {}
+    }
+}
+
+/// What was done, said in a toast until its time is over.
+pub struct Done {
+    said: String,
+    /// Whether it is the last change, that its button can take back.
+    pub can_undo: bool,
+    timer: ToastTimer,
+}
+
+impl Done {
+    /// How long the toast stays, in seconds.
+    const TIME: f64 = 10.0;
+
+    /// It stays, with all its time left.
+    pub fn held(said: String, can_undo: bool) -> Self {
+        let timer = ToastTimer::Paused { left: Self::TIME };
+        Self {
+            said,
+            can_undo,
+            timer,
+        }
+    }
+
+    fn toast(&self, theme: &'static Theme) -> Toast {
+        let undo = Button::new(t!("undo"))
+            .variant(ButtonVariant::Outline)
+            .on_press(undo);
+        let start = match self.timer {
+            ToastTimer::Running { due } => due - Self::TIME,
+            _ => 0.0,
+        };
+        let undo = self.can_undo.then_some(undo);
+        toast(theme, "done", Tone::Info, &self.said, None, undo)
+            .on_close(|nesso: &mut Nesso| nesso.done = None)
+            .on_hover_change(hold)
+            .countdown(self.timer, Self::TIME, start)
+    }
+}
+
+pub fn say(nesso: &mut Nesso, said: String, can_undo: bool, tx: &mut Tx) {
+    nesso.done = Some(Done::held(said, can_undo));
+    hold(nesso, false, tx);
+}
+
+/// The time of the toast starts again when the pointer leaves it.
+fn hold(nesso: &mut Nesso, over: bool, tx: &mut Tx) {
+    if let Some(done) = &mut nesso.done {
+        done.timer = ToastTimer::Paused { left: Done::TIME };
+        if !over {
+            let due = tx.clock() + Done::TIME;
+            tx.wake_at(due);
+            done.timer = ToastTimer::Running { due };
+        }
+    }
+}
+
+/// Closes the toast when its time is over.
+pub fn poll(nesso: &mut Nesso, now: f64) -> bool {
+    let over = |done: &mut Done| matches!(done.timer, ToastTimer::Running { due } if due <= now);
+    nesso.done.take_if(over).is_some()
+}
+
+fn undo(nesso: &mut Nesso) {
+    // What was being written comes after it: saving it closes the toast.
+    explorer::finish_rename(nesso);
+    if details::finish_edit(nesso) && nesso.done.is_some() {
+        nesso.run("history.undo", json!({}));
     }
 }
 
@@ -194,7 +262,7 @@ pub fn toasts(nesso: &Nesso, theme: &'static Theme) -> El {
         problem("save", t!("notice.save"), &nesso.problems.save),
         problem("backup", t!("notice.backup"), &nesso.problems.backup),
         refused,
-        import::done_toast(nesso, theme),
+        nesso.done.as_ref().map(|done| done.toast(theme)),
         // Last, at the bottom: when another goes away this doesn't move under the pointer.
         agents::request(nesso, theme),
     ];
@@ -252,6 +320,7 @@ pub fn explain(error: &Error, about: About) -> String {
         (ErrorCode::Core(nesso_core::ErrorCode::IdenticalRelations), ..) => {
             t!("error.identical-relations")
         }
+        (ErrorCode::FileTooLong, ..) => t!("error.file-too-long"),
         (ErrorCode::InUse, ..) => t!("error.in-use"),
         (ErrorCode::Missing, ..) => t!("error.missing"),
         (ErrorCode::NameTooLong { limit, length }, ..) => {
@@ -271,6 +340,8 @@ pub fn explain(error: &Error, about: About) -> String {
             return t!("error.backup-damaged", reason = reason);
         }
         (ErrorCode::Damaged, Backup, None) => t!("error.backup-unknown"),
+        // It has no name for who didn't write the plugin.
+        (ErrorCode::PluginFailed, _, Some(reason)) => reason,
         _ => message,
     };
     text.into()

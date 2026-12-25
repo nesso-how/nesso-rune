@@ -46,6 +46,8 @@ It is the `nesso` field of `package.json`, so it can be read without running cod
 - A section says the record type it is about in `for`. With `several` it is also there when more than one is selected, and with `view`, such as `"view": "review"`, only while that view of the same plugin is shown.
 - A label is a plain text, or one by language, such as `{ "en": "Review", "it": "Ripasso" }`, as in `nesso.text`.
 - `read` and `write` list record types of Nesso; `write` includes reading. A plugin can always read and write its own types, and can't reach those of others.
+- `"read": "all"` and `"write": "all"`, instead of a list, are every type in the document, those of other plugins too. They are about records only: declaring a type, undoing, and running the commands of other plugins stay as refused as without them.
+- A record type with `"personal": true` holds something about the person who studies and not about the content, such as the ratings of Review. It blocks nothing: it tells a plugin that gives data to others, such as Export, to leave it out unless the person wants it.
 
 ## Code
 
@@ -91,6 +93,7 @@ export const sections = {
 | `get(id, fields)` | gives a record as `{ id, type, fields }`, or `null` |
 | `list(type, filter, fields)` | gives those of a type, by id; the filter, optional, is the fields they must have |
 | `apply(operations)` | makes a batch of `{ create: type, id, fields }`, `{ update: id, fields }`, and `{ delete: id }` |
+| `types()` | gives the record types of the document that the plugin can read, by name, each as in a manifest and always with its `key` and `personal`. `personal` is also `true` for a type whose plugin isn't enabled: only its manifest could say that it isn't, and leaving out too much can be corrected, while giving away too much can't |
 | `run(command, params)` | runs a command of Nesso and gives its result; undo and redo are refused, because they can't be part of another change. In an event it is different, see "Events" |
 | `select(ids, options)` | in an event, selects these records and no others; `[]` goes back to the project, and `{ rename: true }` lets the person write the name, if it is only one concept: over its rectangle, if the scene of the view has a colored one with that id alone, otherwise in the panel |
 | `measure(text, style)` | gives the width of a line of text in points; the style, optional, has `size` and `bold`. Italic is as wide, because our font has none and Rune slants the upright one |
@@ -108,6 +111,43 @@ export const sections = {
 - An error thrown by these functions, except `text`, has a `code` and a `message`. A command that throws an error of its own fails with `plugin-failed`. `run` fails with `name-too-long` if it gives a concept a name of more than 60 characters, a project one of more than 70, or a relation a type of more than 30.
 - **Agents can run a command too,** if the person lets them edit, as in `nesso review rate`, but not while Nesso is closed. Only the plugin's permissions count, whoever starts it. The author of the changes is the plugin for a person, and the agent for an agent. A parameter can't be called `as`, which in the terminal says who runs the command.
 
+### Files and questions
+
+A plugin never touches the disk nor opens a dialog. It declares in the parameters of a command what it needs, and Nesso gets it, so the same command works in the window and in a terminal. This one changes a text file:
+
+```json
+"shout": {
+  "label": "Shout",
+  "params": {
+    "file": { "type": "file", "extensions": ["txt", "md"] },
+    "twice": { "type": "boolean", "optional": true, "label": "Say it twice" }
+  },
+  "returns": "file"
+}
+```
+
+```tsx
+export const commands = {
+  shout: ({ file, twice }) => ({ name: "loud.txt", contents: file.toUpperCase().repeat(twice ? 2 : 1) }),
+};
+```
+
+| | In the window | In a terminal |
+|---|---|---|
+| A parameter of type `file` | the system's dialog, for a file with one of the extensions | the path of the file |
+| A parameter with a `label` | a box to tick, off at first, in a dialog before the command runs | an option like any other |
+| `"returns": "file"` | the system's dialog, to choose where to save it | prints the contents |
+
+- **The command gets the text of the file,** not its path nor its name. One that isn't UTF-8 text is refused. A command can take one file.
+- Only a `boolean` can have a label for now.
+- **An event can't `run` a command with a file,** and fails with an error that says so: each could hold the window for seconds, and what it returns would be lost. Nor can a command, whose `run` reaches only Nesso's.
+- **A command that returns a file** gives `{ name, contents }`, both texts. The name is only a proposal, without folders.
+- **Where a command shows in the window:** in the "…" menu at the top of the window, which acts on the open project or on the graph, whatever is selected, and only if Nesso can fill all its required parameters. It can fill three kinds: a reference to a `project`, with the open one, a file, and what has a label. So:
+  - a command that requires a project isn't in the menu of the graph, and one where it is optional is in both, and runs without it from the graph;
+  - a command that requires anything else, such as a concept, isn't in the menu, and is for views, sections, and the terminal;
+  - an optional parameter of any other kind doesn't hide the command, which runs without it.
+- An error that the command throws is shown to the person as it is, so write it for them, with `nesso.text`.
+
 ## Views and sections
 
 A view shows the open project in the center, a section what is selected in the right panel. They work in the same way, so what follows about a view holds for a section too. Each is a function that says what to show, and Nesso draws it. It receives:
@@ -122,7 +162,7 @@ It is called again when something it read changes, when `ctx` or the theme does,
 
 ### Events
 
-While it is drawn a view can only read. An event, such as a click, can also `run` the commands of its own plugin and `select`.
+While it is drawn a view can only read. An event, such as a click, can also `run` the commands of its own plugin, except those with a file, and `select`.
 
 - **They start once the event is over,** so `run` gives no answer there. What needs the id of a new record chooses it beforehand.
 - **All the commands of an event are one undo step,** named after the first. If one is refused none changes anything, and the selection stays as it was. So a command needs no list in its parameters: to move five concepts, an event runs the same command five times.
@@ -202,7 +242,9 @@ If `from` is the open project and they weren't cut, it makes copies. What it doe
 
 ## Limits
 
-- A plugin reaches no files, network, or processes. It can use 64 MB, and 250 ms at a time.
+- A plugin reaches no files, network, or processes. It can use 64 MB, and 250 ms at a time. Only the time of its own code counts, not that of the functions of `nesso`.
+- **A command that takes or returns a file has 256 MB and 5 seconds.** It runs in a copy of the plugin, started for that command alone, so it doesn't see the variables that the plugin keeps, nor leave any. Everything else in the plugin still has 64 MB and 250 ms.
+- **A text that the code makes can't pass 16 MB,** whatever the memory. This also counts for what a command returns and what it gives to `apply`, which are written as JSON. If the file that a command returns is too long, it fails with `file-too-long`, and the person is told to choose less. A file that a command takes can be larger, but not 64 MB or more.
 - It starts once and keeps its variables. **After a failure of a view or an event, or past a limit, it starts again,** and all its views lose what they kept there.
 - **If a view fails while it is drawn,** the reason takes its place, with "Try again". It is never tried again by itself, or a slow view would block the window at every change. The rest of the plugin still works.
 - **If an event fails,** nothing of what it asked for is done, and a notice says why.

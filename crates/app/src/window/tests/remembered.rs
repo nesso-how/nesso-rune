@@ -1,6 +1,6 @@
 use super::*;
 use crate::filter::Filter;
-use crate::remembered::{on_placement, place, read, write};
+use crate::remembered::{on_placement, place, read, write, write_whole};
 
 fn open(folder: &Folder) -> Window {
     let mut window = Window::new();
@@ -101,5 +101,61 @@ fn what_cannot_be_read_keeps_its_default() {
         assert_eq!(panels(&window), expected, "{text}");
         assert!(window.ui.state.place.is_none(), "{text}");
         window.quit();
+    }
+}
+
+#[test]
+fn writing_a_file_touches_no_other() {
+    let folder = Folder::new("whole");
+    fs::create_dir_all(&folder.0).unwrap();
+    let at = |name: &str| folder.0.join(name);
+    for name in ["Memory.json.part", "nesso-0.part"] {
+        fs::write(at(name), "mine").unwrap();
+    }
+    for text in ["first", "second"] {
+        write_whole(&at("Memory.json"), text).unwrap();
+        assert_eq!(fs::read_to_string(at("Memory.json")).unwrap(), text);
+    }
+    for name in ["Memory.json.part", "nesso-0.part"] {
+        assert_eq!(fs::read_to_string(at(name)).unwrap(), "mine");
+    }
+    assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 3);
+}
+
+#[cfg(unix)]
+#[test]
+fn writing_to_a_link_writes_what_it_points_to() {
+    use std::os::unix::fs::symlink;
+    let folder = Folder::new("link");
+    fs::create_dir_all(folder.0.join("else")).unwrap();
+    let (link, real) = (folder.0.join("link.json"), folder.0.join("else/real.json"));
+    symlink("else/real.json", &link).unwrap();
+    // It points to nothing: better an error than losing the link.
+    assert!(write_whole(&link, "lost").is_err());
+    assert!(link.is_symlink());
+    fs::write(&real, "before").unwrap();
+    write_whole(&link, "after").unwrap();
+    assert!(link.is_symlink());
+    assert_eq!(fs::read_to_string(&real).unwrap(), "after");
+    assert_eq!(fs::read_dir(folder.0.join("else")).unwrap().count(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn writing_a_file_keeps_its_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = Folder::new("private");
+    fs::create_dir_all(&folder.0).unwrap();
+    let file = folder.0.join("private.json");
+    fs::write(&file, "before").unwrap();
+    // Neither is what a new file gets.
+    for mode in [0o600, 0o640] {
+        fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();
+        write_whole(&file, "after").unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "after");
+        assert_eq!(
+            fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            mode
+        );
     }
 }

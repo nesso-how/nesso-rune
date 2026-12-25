@@ -1,6 +1,6 @@
 use super::*;
 use crate::storage::tests::{Folder, apply, content, fields, id, text};
-use nesso_core::{ErrorCode as Core, Record};
+use nesso_core::{ErrorCode as Core, Record, Types};
 use std::sync::Arc;
 
 pub(crate) struct Nesso {
@@ -28,8 +28,8 @@ pub(crate) fn agent(name: &str, read: &[&str], write: &[&str]) -> Caller {
     Caller {
         author: Author::Agent(name.into()),
         permissions: Permissions::Only {
-            read: read.iter().map(|&name| name.into()).collect(),
-            write: write.iter().map(|&name| name.into()).collect(),
+            read: Types::These(read.iter().map(|&name| name.into()).collect()),
+            write: Types::These(write.iter().map(|&name| name.into()).collect()),
         },
         visit: None,
     }

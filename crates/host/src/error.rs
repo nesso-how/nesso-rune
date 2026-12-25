@@ -50,6 +50,8 @@ pub enum ErrorCode {
     Damaged,
     /// The disk or the system refused, for example for lack of space or permissions.
     Disk,
+    /// What a command of a plugin returns doesn't fit in one file.
+    FileTooLong,
     InUse,
     /// A command got an unknown parameter, a wrong one, or not all it needs.
     InvalidParameter,
@@ -85,6 +87,7 @@ impl ErrorCode {
             Self::Core(code) => code.as_str(),
             Self::Damaged => "damaged",
             Self::Disk => "disk",
+            Self::FileTooLong => "file-too-long",
             Self::InUse => "in-use",
             Self::InvalidParameter => "invalid-parameter",
             Self::InvalidPlugin => "invalid-plugin",

@@ -4,11 +4,11 @@ mod readme;
 
 use crate::filter::{Mark, Part};
 use crate::import::{self, Phase as ImportPhase};
-use crate::messages::{About, Question, explain};
+use crate::messages::{About, Done, Question, explain};
 use crate::search;
 use crate::window::{Nesso, Phase, Start, load, now};
 use crate::zoom::Zoom;
-use crate::{agents, clipboard, connections, details};
+use crate::{agents, clipboard, commands, connections, details};
 use nesso_host::{Error, ErrorCode, Sources, import::read, ordered, records, storage::Storage};
 use rune::{PointerPress, TextEdit};
 use serde_json::{Value as Json, json};
@@ -46,6 +46,19 @@ pub const SCENES: &[(&str, Scene)] = &[
     ("concept-menu", |n| {
         concept(n);
         n.details.menu = Some(PointerPress { x: 1050.0, y: 28.0 });
+    }),
+    ("commands", |n| {
+        sample(n);
+        n.commands.menu = Some(PointerPress { x: 760.0, y: 28.0 });
+    }),
+    ("command", |n| {
+        sample(n);
+        let export = commands::requests(n).find(|it| it.command.id == "export.json");
+        n.commands.phase = commands::Phase::Asking(export.expect("it comes with the program"));
+    }),
+    ("command-failed", |n| {
+        sample(n);
+        n.run("import.json", json!({ "file": "{}" }));
     }),
     ("hidden-explorer", |n| hide(n, true, false)),
     ("hidden-details", |n| hide(n, false, true)),
@@ -223,7 +236,7 @@ pub const SCENES: &[(&str, Scene)] = &[
     ("imported", |n| {
         sample(n);
         details::go(n, None, None);
-        n.import.toast = Some((import::done(2, 3), import::HELD));
+        n.done = Some(Done::held(import::done(2, 3), true));
     }),
     ("concept-alone", |n| {
         sample(n);

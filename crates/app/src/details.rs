@@ -687,5 +687,8 @@ fn menu(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
         .item(item(&icons::TRASH, &last, ask_to_delete))
         .on_close(|nesso: &mut Nesso| nesso.details.menu = None)
         .build_overlay(theme, overlays);
-    menu_button(theme, |nesso: &mut Nesso, at| nesso.details.menu = Some(at)).key(MENU)
+    menu_button(theme, t!("more"), |nesso: &mut Nesso, at| {
+        nesso.details.menu = Some(at)
+    })
+    .key(MENU)
 }

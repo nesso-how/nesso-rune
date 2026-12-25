@@ -5,6 +5,7 @@ mod center;
 mod cli;
 mod clipboard;
 mod colors;
+mod commands;
 mod components;
 mod connections;
 mod details;

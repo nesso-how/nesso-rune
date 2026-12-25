@@ -8,6 +8,7 @@
     "types": {
       "answer": {
         "version": 1,
+        "personal": true,
         "fields": {
           "concept": { "ref": "concept" },
           "at": "date",

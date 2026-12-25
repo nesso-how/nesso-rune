@@ -21,7 +21,7 @@ Out of the plan for now: mobile, web, real-time collaboration, automatic layout,
 The basic app and review are done. The next ones, in this order for now, each defined when its turn comes:
 
 3. **Agents,** in this order:
-   1. The Export and Import plugins (see "Export and import"). They are small, and try the permissions and the commands of plugins before agents use them.
+   1. Exporting an image (see "Export").
    2. Settings: appearance, active plugins, backups, and the agents connected, with their permissions.
    3. Commands for writing plugins.
    4. MCP.
@@ -40,6 +40,10 @@ What needs gestures or a real window is merged after its tests and listed here. 
 - Writing a name on the map with an input method such as Japanese, by someone who uses one: where the system's window of suggestions opens. Accents went well.
 - With `{ "theme": "mist" }` in `settings.json`, the installed app opens in Mist, light and dark. With a name that isn't a theme it opens in Kernel and says so, and the file stays as it was.
 - While you write in the window, an agent in a terminal asks to use the document: the request appears without taking the keyboard, and the command goes on after the answer.
+- In the "…" menu at the top of the window, with a project open, "Export as JSON": the system's dialog proposes the project's name, and the file is where you saved it. Save it there a second time, over the first.
+- In the same menu, "Import JSON": the system's dialog lets you choose only JSON files, and that file comes back as a second project, which "Undo" takes away.
+- With an empty document, "Import JSON" from the same menu does the same.
+- Cancel both dialogs of the system: nothing changes, no message appears, and the menu works again.
 
 ### Technical trials
 
@@ -107,7 +111,7 @@ Agents and sync will write operations in the same shape as `apply`.
 - There is no `watch`.
 - View state, such as the current card of a review, stays in the plugin. For an animation the plugin uses a timer, which also causes a redraw.
 - There is no list that draws only the rows on screen. The first plugin with a long list adds it, with the `virtualList` of `rune-psychoscript`, and its `around_read` so that the rows can read the document.
-- Images, notifications, and network are capabilities to declare, added when a plugin really uses them. For files, see "Export and import".
+- Images, notifications, and network are capabilities to declare, added when a plugin really uses them. For files, see "Files" in `docs/plugins.md`.
 - No API for device state, such as zoom, until a plugin needs to keep it. To revisit if it annoys, in use, that a map always opens showing everything.
 
 **Dependencies**
@@ -140,7 +144,7 @@ How they work is in [the README of Maps](plugins/maps/README.md); still to build
 **Controls of the map**
 
 - **Cmd+B, Cmd+I, and Cmd+Shift+X** for the style of the selected concepts, as today, once plugins can declare shortcuts with Cmd.
-- **In the header,** a plugin has only the tab of its view, so it doesn't compete for room with the buttons there.
+- **In the header,** a plugin has only the tab of its view and its commands in the "…" menu, so it doesn't compete for room with the buttons there.
 - No lock for the map, which the current Nesso has.
 
 **Writing a view**
@@ -154,24 +158,11 @@ The first components are there (see "Components" in [docs/plugins.md](docs/plugi
 
 Choosing the language by hand comes with the settings, and Chinese, which the current Nesso has, later. Changing it enables the plugins again, because they read their texts when they start.
 
-**Export and import**
+**Export**
 
-Two plugins with only commands, as in the current Nesso, in the "…" menu of the right panel:
+[Export](plugins/export/README.md) still has to save a project or the graph as a PNG image too, which needs a way to draw a view. Rune can draw a part of the window at any scale (`Tx::capture_subtree_with`). To try when it is built: a map larger than the window.
 
-- **Export** saves the open project, with its map, or the whole graph, as JSON or as a PNG image. JSON comes first, then the image, which needs a way to draw a view.
-- **Import** reads an exported JSON file and adds what it holds, always as a copy with new ids. If the file has records of a plugin that isn't there, it adds nothing and says which one is missing. It isn't the import from the current Nesso, which is part of the app and is deleted after the move.
-
-What they need from the plugin API, for every plugin:
-
-- **`"read": "all"` and `"write": "all"`** in the manifest, instead of a list of record types: every type, those of other plugins too. Export reads all, Import writes all. Once plugins by others can be installed, the person sees it before accepting.
-- **A plugin never touches the disk nor opens a dialog.** A command declares that it gives a file, with `"returns": "file"`, and returns its name and contents; or that it takes one, with a parameter of type `file` and its extensions. In the window Nesso opens the system's dialog, in the terminal it prints the file or reads the one at the path given. So one command works for people and agents, and a plugin gets only the file that was chosen.
-- **A parameter with a label is asked to the person,** in a dialog that Nesso draws before running the command. In the terminal it is an option like any other.
-- **`"personal": true` on a record type** says that its records are about the person who studies and not about the content, such as the ratings of Review. It blocks nothing. Export leaves them out unless the person ticks its one box, `include-personal`, off at first: otherwise whoever receives a project would also get the review schedule of who made it.
-- **`nesso.types()`** gives the record types of the document, with their declarations.
-
-**The JSON file** holds the same records as the document, those of plugins too, written in the same way and with the declarations of their types. A `@context` makes it JSON-LD, so other programs can read it. Nothing is lost, and there is no second format to convert and keep up to date.
-
-**The image:** Rune can draw a part of the window at any scale (`Tx::capture_subtree_with`). To try when it is built: a map larger than the window.
+Once plugins by others can be installed, the person sees that one has `"read": "all"` or `"write": "all"` before accepting.
 
 **Review**
 
@@ -189,6 +180,8 @@ Before this app replaces the current Nesso, a long history has to stop slowing t
 | Reading | project source | source, project |
 | Reading | excerpt: a passage you highlight in a source | source, text, location in the source |
 
+To decide with Reading: what Export takes with a project. It follows the references between the records of plugins both ways, so a project could bring the excerpts of another that has the same source.
+
 **Publishing**
 
 A normal `npm publish` from the author's account, with no registry or package manager of our own. Nesso finds plugins through the `nesso-plugin` keyword, as today, and downloads them itself, so whoever uses it doesn't need npm.
@@ -200,10 +193,11 @@ A normal `npm publish` from the author's account, with no registry or package ma
 
 ### Interface
 
-The navbar stays as in the current Nesso. Neither it nor the Explorer is extensible, apart from view tabs. A plugin extends the window in two places:
+The navbar stays as in the current Nesso. A plugin adds nothing to the Explorer, and extends the window in three places:
 
 - **View:** fills the central content. With several, each has a tab in the navbar. A view's controls live in the view.
 - **Section:** a block in the right panel. Still to build is reordering and hiding them, once there are at least two.
+- **Commands:** in the "…" menu of the navbar.
 
 **Settings** is a dialog. It chooses the theme, and takes the light and dark switch from the bottom of the Explorer, adding a way back to following the system. When the theme changes, the views of plugins have to be drawn again: they are kept until light or dark changes, or what they read.
 
@@ -223,7 +217,7 @@ The sections still to build, for example:
 | Excerpt | | Reading: text, source, create concept |
 | Nothing | | Reading: project sources |
 
-Each "…" menu acts on what it sits next to. Still to build is the one of the right panel when nothing is selected, for the open project or for the graph, with plugin commands only. The current Nesso has it in the navbar; here it is next to the name of what it acts on, where the menu of a concept already is, and the navbar stays lighter. With the panel hidden or a concept selected it takes one more step, which is fine for something done rarely; if it annoys, those commands also go in the search, under "Commands".
+Each "…" menu acts on what it sits next to: that of the right panel on what is selected, those of the Explorer on a group or a project. That of the navbar has only commands of plugins, and acts on the open project or on the graph, whatever is selected. It is there because the navbar is the one place that is always there, also with nothing in the document, with the panel hidden, or with a concept selected.
 
 The right panel can shrink to 200 px, as today, and every section has to fit.
 
@@ -238,7 +232,7 @@ Still to build:
 
 **First launch**
 
-- The navbar appears once there is something to show.
+- The navbar has only the "…" menu, to import a file. Undo, redo, and the rest appear once there is something to show.
 - **No guided introduction:** one short hint appears on the map when it helps. Those for the first concept and for connecting two are there. The current Nesso has a four-step introduction with an example graph; hints are less to build and leave no example to delete. We add one only if people get stuck with the hints alone.
 
 ### Components
@@ -347,7 +341,7 @@ Storage, plugins, and sync start as modules of the host and become crates only i
 
 An image can't show a lost record, and a test can't say whether a view looks right: hence the rules in `AGENTS.md`. Still to come:
 
-- **Property tests**, as the core and the storage have: export and import give back the same data; two devices that receive the same changes end up equal.
+- **Property tests**, as the core, the storage, and Export with Import have: two devices that receive the same changes end up equal.
 
 To be reviewed during development if it proves unsustainable.
 
@@ -374,6 +368,7 @@ Prefer configuration of existing tools over scripts of our own.
 - **Replacing the current Nesso:** how its users move to this one, such as whether its own update installs this app, is decided at the end of the release milestone, when this app can take its place. Reading and the backend come after. The import and its dialog are deleted a few months after that; whoever comes later can import with an earlier version and then update.
 - **Reading plugin:** highlighting creates an excerpt, which becomes a concept when you rewrite it in your own words. Agreed direction, to pick up when the plugin is designed. Sources and excerpts open inside the project and don't appear in the Explorer.
 - **Fixed content in the right panel**, such as a timer or a chat: only if a real plugin needs it.
+- **Running the commands with a file off the window's thread,** if the wait, of 5 seconds or a little more, bothers in use.
 - **Functions shared between plugins:** when a real case needs them. OpenCode Rune already has a similar model (`Contracts`).
 
 ### Risks

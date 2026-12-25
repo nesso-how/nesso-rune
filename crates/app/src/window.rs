@@ -5,11 +5,12 @@ use crate::{
     center,
     clipboard::{self, Clipboard},
     colors::{self, Picker},
+    commands::{self, Commands},
     details::{self, Details},
     explorer::{self, Explorer},
     graph::{self, Graph},
     import::{self, Importing},
-    messages::{self, About, Question, explain},
+    messages::{self, About, Done, Question, explain},
     plugins::{self, Handled, Handlers},
     remembered,
     search::{self, Search},
@@ -52,6 +53,8 @@ pub struct Nesso {
     pub picker: Picker,
     pub search: Search,
     pub import: Importing,
+    pub commands: Commands,
+    pub done: Option<Done>,
     pub agents: Agents,
     pub clipboard: Clipboard,
     pub problems: Problems,
@@ -150,6 +153,8 @@ impl Nesso {
             picker: Picker::default(),
             search: Search::default(),
             import: Importing::default(),
+            commands: Commands::default(),
+            done: None,
             agents: Agents::default(),
             clipboard: Clipboard::default(),
             problems: Problems::default(),
@@ -189,10 +194,12 @@ impl Nesso {
             || self.picker.is_open()
             || self.search.list.is_open()
             || self.import.phase.is_open()
+            || matches!(self.commands.phase, commands::Phase::Asking(_))
     }
 
     pub fn has_menu(&self) -> bool {
-        self.details.menu.is_some() || self.explorer.menu.is_some()
+        let menus = [self.details.menu, self.commands.menu];
+        menus.iter().any(Option::is_some) || self.explorer.menu.is_some()
     }
 
     /// `window` is what it remembers.
@@ -331,7 +338,7 @@ impl Nesso {
             Ok(answer) => {
                 self.refused = None;
                 // Its "Undo" would now undo this change.
-                self.import.toast = None;
+                self.done = None;
                 self.show();
                 Some(answer)
             }
@@ -404,7 +411,7 @@ pub fn now() -> i64 {
 
 /// Before each frame. Returns whether to draw the window again.
 pub fn poll(nesso: &mut Nesso, now: f64, tx: &mut Tx) -> bool {
-    let toast = import::poll(nesso, now);
+    let toast = messages::poll(nesso, now);
     let picker = colors::poll(nesso, tx);
     graph::poll(nesso, tx) || toast || picker
 }
@@ -560,6 +567,7 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
         Phase::Open(_) | Phase::Closing => {
             search::view(nesso, theme, &mut overlays);
             import::view(nesso, theme, &mut overlays);
+            commands::view(nesso, theme, &mut overlays);
             colors::view(nesso, theme, &mut overlays);
             let side = explorer::view(nesso, dark, system.leading, &mut overlays);
             let panel = details::view(nesso, theme, system.trailing, &mut overlays);
@@ -574,6 +582,7 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
                 let graph = graph::view(nesso, theme);
                 (center::actions(nesso, theme), Some(graph))
             };
+            actions.extend(commands::menu(nesso, theme, &mut overlays));
             // In a row, the tabs stay as wide as their names. Without room, they are cut.
             let mut title = row().clip_x().children(center::tabs(nesso, theme));
             // Next to a hidden panel the header reaches the edge of the window.

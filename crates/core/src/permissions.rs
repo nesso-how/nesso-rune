@@ -9,10 +9,33 @@ pub enum Permissions {
     All,
     /// All of them, also those declared later, but nothing to write.
     Read,
+    /// Even with all of them, not what [`check_all`](Self::check_all) guards.
     Only {
-        read: BTreeSet<Name>,
-        write: BTreeSet<Name>,
+        read: Types,
+        write: Types,
     },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Types {
+    /// Also those declared later.
+    All,
+    These(BTreeSet<Name>),
+}
+
+impl Types {
+    fn contains(&self, type_name: &str) -> bool {
+        match self {
+            Self::All => true,
+            Self::These(names) => names.contains(type_name),
+        }
+    }
+}
+
+impl<const N: usize> From<[Name; N]> for Types {
+    fn from(names: [Name; N]) -> Self {
+        Self::These(names.into())
+    }
 }
 
 impl Permissions {

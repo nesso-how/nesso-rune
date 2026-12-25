@@ -7,7 +7,7 @@ mod theme;
 
 use crate::{
     Caller, Command, Error, ErrorCode, Transaction,
-    commands::{Action, commands, find},
+    commands::{Action, Dialogs, commands, find},
     storage::Storage,
 };
 use functions::{Lent, Look, Reads, register};
@@ -23,8 +23,12 @@ use std::{
     any::Any,
     cell::{Cell, RefCell},
     collections::{BTreeMap, BTreeSet},
+    fs,
     hash::{DefaultHasher, Hash, Hasher},
+    io::{self, Read},
+    path::Path,
     rc::Rc,
+    time::Duration,
 };
 pub use theme::Theme;
 
@@ -35,15 +39,39 @@ const SCRIPT: &str = "run";
 
 const MINUTE: i64 = 60_000;
 
+/// What a script can use.
+#[derive(Clone, Copy)]
+struct Limits {
+    /// How long it can run at a time.
+    time: Duration,
+    /// In bytes.
+    memory: usize,
+}
+
+const LIMITS: Limits = Limits {
+    time: Duration::from_millis(250),
+    memory: 64 << 20,
+};
+
+/// For a command that takes or gives a file.
+const FILE_LIMITS: Limits = Limits {
+    time: Duration::from_secs(5),
+    memory: 256 << 20,
+};
+
 /// The plugins that are enabled.
 pub struct Plugins {
     enabled: BTreeMap<Name, Plugin>,
     /// Why the others couldn't be.
     refused: BTreeMap<Name, Error>,
+    /// The record types of those enabled that aren't about the person.
+    impersonal: Rc<RefCell<BTreeSet<Name>>>,
     options: ScriptOptions,
     around: Around,
     language: &'static str,
     pub(crate) clock: fn() -> i64,
+    /// [`FILE_LIMITS`], except in tests.
+    file_limits: Limits,
 }
 
 /// What the window does with an event of a plugin: from its own state, it calls
@@ -131,10 +159,12 @@ impl Plugins {
         Self {
             enabled: BTreeMap::new(),
             refused: BTreeMap::new(),
+            impersonal: Rc::default(),
             options,
             around,
             language,
             clock,
+            file_limits: FILE_LIMITS,
         }
     }
 
@@ -178,7 +208,7 @@ impl Plugins {
             permissions: manifest.permissions,
             visit: None,
         };
-        let mut plugin = self.start(&id, files, caller, None);
+        let mut plugin = self.start(&id, files, caller, None, LIMITS);
         let (exported, _) = query(&plugin.script, "exported", []);
         let exported =
             exported.map_err(|error| refuse(plugin.script.error().unwrap_or(error).message))?;
@@ -204,6 +234,9 @@ impl Plugins {
             storage.document().check_declaration(name, declared)?;
         }
         for (name, declared) in manifest.types {
+            if !manifest.personal.contains(&name) {
+                self.impersonal.borrow_mut().insert(name.clone());
+            }
             storage.declare(name, declared)?;
         }
         (plugin.commands, plugin.views, plugin.sections) = (commands, views, sections);
@@ -219,16 +252,20 @@ impl Plugins {
         files: Sources,
         caller: Caller,
         program: Option<CompiledModule>,
+        limits: Limits,
     ) -> Plugin {
         let lent = Rc::<RefCell<Lent>>::default();
         let logged = Rc::<RefCell<Option<String>>>::default();
         let (functions, log) = (lent.clone(), logged.clone());
+        let impersonal = self.impersonal.clone();
         let (around, of) = (self.around, name.clone());
         let (language, clock) = (self.language, self.clock);
         let options = self.options.clone();
         let options = options
+            .time_limit(limits.time)
+            .memory_limit(limits.memory)
             .setup(move |host| {
-                let nesso = register(host, functions.clone(), language, clock);
+                let nesso = register(host, functions.clone(), impersonal.clone(), language, clock);
                 if let Some(program) = program.clone() {
                     let ctx = host.ctx();
                     let run =
@@ -273,15 +310,16 @@ impl Plugins {
         let program = Runtime::make().compile_module_with(code, SCRIPT, &options);
         let program = program.map_err(|error| failed(ScriptError::from(error).message))?;
         let files = Sources::single(r#"exports.commands = { run: require("program") }"#);
-        let mut script = self.start(&SCRIPT.into(), files, caller.clone(), Some(program));
+        let mut script = self.start(&SCRIPT.into(), files, caller.clone(), Some(program), LIMITS);
         script.commands.push(Command {
             id: SCRIPT.into(),
             label: SCRIPT.into(),
             params: BTreeMap::new(),
+            dialogs: Dialogs::default(),
             action: Action::Plugin,
         });
         let commands = vec![(SCRIPT.into(), json!({}))];
-        let answer = script.run(commands, &caller.author, storage);
+        let answer = self.run_in(&script, commands, &caller.author, storage);
         answer.map_err(|error| match error.code {
             ErrorCode::PluginFailed => Error::new(ErrorCode::ScriptFailed, error.message),
             _ => error,
@@ -306,8 +344,13 @@ impl Plugins {
 
     /// Nesso's commands and those of the plugins.
     pub fn commands(&self) -> Vec<Command> {
-        let own = self.enabled.values().flat_map(|plugin| &plugin.commands);
-        commands().into_iter().chain(own.cloned()).collect()
+        let own = self.own_commands().cloned();
+        commands().into_iter().chain(own).collect()
+    }
+
+    /// Those of the plugins alone.
+    pub fn own_commands(&self) -> impl Iterator<Item = &Command> {
+        self.enabled.values().flat_map(|plugin| &plugin.commands)
     }
 
     /// Runs one of [`commands`](Self::commands), in full, as one undo step, or not at all.
@@ -344,7 +387,54 @@ impl Plugins {
             Author::Person => &plugin.caller.author,
             author => author,
         };
-        plugin.run(commands, author, storage)
+        self.run_in(plugin, commands, author, storage)
+    }
+
+    /// One undo step, with this author and the name of the first command.
+    fn run_in(
+        &self,
+        plugin: &Plugin,
+        commands: Vec<(String, Json)>,
+        author: &Author,
+        storage: &mut Storage,
+    ) -> Result<Json, Error> {
+        let mut stopped = false;
+        let name = commands
+            .first()
+            .map_or("", |(command, _)| command)
+            .to_owned();
+        let caller = Caller {
+            author: author.clone(),
+            ..plugin.caller.clone()
+        };
+        let result = storage.lend(&name, &caller, |mut transaction| {
+            let mut result = Ok(Json::Null);
+            for (command, params) in commands {
+                if plugin.has_file(&command) {
+                    let copy = self.copy(plugin);
+                    (transaction, result, _) = copy.run_one(&command, params, transaction);
+                } else {
+                    (transaction, result, stopped) = plugin.run_one(&command, params, transaction);
+                }
+                if result.is_err() {
+                    break;
+                }
+            }
+            (transaction, result)
+        });
+        if stopped {
+            plugin.restart();
+        }
+        result
+    }
+
+    /// The plugin started again, for one command with a file. The limits are of a whole script, so
+    /// this way what else the plugin does can't have the wider ones.
+    fn copy(&self, plugin: &Plugin) -> Plugin {
+        let (name, files) = (plugin.script.name().into(), plugin.script.sources());
+        let mut copy = self.start(&name, files, plugin.caller.clone(), None, self.file_limits);
+        copy.commands.clone_from(&plugin.commands);
+        copy
     }
 
     pub fn views(&self) -> impl Iterator<Item = &View> {
@@ -428,12 +518,21 @@ impl Plugins {
         let plugin = &self.enabled[plugin];
         plugin.logged.take();
         let ((), look) = plugin.look(storage, Some(Asked::default()), run);
+        let asked = look.asked.unwrap_or_default();
+        // They could hold the window for seconds each, and what they return would be lost.
+        let mut names = asked.commands.iter().map(|(command, _)| command);
+        let with_file = names.find(|command| plugin.has_file(command));
+        let with_file = with_file.map(|command| {
+            format!(
+                "{command} takes or returns a file, so an event can't run it; run one without a file"
+            )
+        });
         // Rune only logs the error of an event, so one written by the plugin counts too.
-        if let Some(problem) = plugin.logged.take().or(look.refused) {
+        if let Some(problem) = plugin.logged.take().or(look.refused).or(with_file) {
             plugin.restart();
             return Err(problem);
         }
-        Ok(look.asked.unwrap_or_default())
+        Ok(asked)
     }
 
     /// How many times a script has started again after a failure, losing its variables.
@@ -474,43 +573,17 @@ impl Plugin {
         (answer, look)
     }
 
+    /// Whether this command of the plugin takes or gives a file.
+    fn has_file(&self, command: &str) -> bool {
+        let mut own = self.commands.iter();
+        own.any(|own| own.id == command && (own.dialogs.saves || own.dialogs.opens.is_some()))
+    }
+
     /// After a failure the script may not run otherwise, and its variables can be wrong. If this
     /// fails, what needs the script next says so.
     fn restart(&self) {
         self.script.reload(self.script.sources()).ok();
         self.restarts.update(|times| times + 1);
-    }
-
-    /// One undo step, with this author and the name of the first command.
-    fn run(
-        &self,
-        commands: Vec<(String, Json)>,
-        author: &Author,
-        storage: &mut Storage,
-    ) -> Result<Json, Error> {
-        let mut stopped = false;
-        let name = commands
-            .first()
-            .map_or("", |(command, _)| command)
-            .to_owned();
-        let caller = Caller {
-            author: author.clone(),
-            ..self.caller.clone()
-        };
-        let result = storage.lend(&name, &caller, |mut transaction| {
-            let mut result = Ok(Json::Null);
-            for (command, params) in commands {
-                (transaction, result, stopped) = self.run_one(&command, params, transaction);
-                if result.is_err() {
-                    break;
-                }
-            }
-            (transaction, result)
-        });
-        if stopped {
-            self.restart();
-        }
-        result
     }
 
     /// Also says whether the script was stopped.
@@ -522,6 +595,7 @@ impl Plugin {
     ) -> (Transaction, Result<Json, Error>, bool) {
         let text = params.to_string();
         let found = find(command, self.commands.clone());
+        let saves = found.as_ref().is_ok_and(|found| found.dialogs.saves);
         if let Err(error) = found.and_then(|found| found.read(params, transaction.document())) {
             return (transaction, Err(error), false);
         }
@@ -546,7 +620,21 @@ impl Plugin {
                 ),
             )),
             (Ok(answer), None) => serde_json::from_str(answer.as_str().unwrap_or("null"))
-                .map_err(|error| (ErrorCode::PluginFailed, error.to_string())),
+                .map_err(|error| error.to_string())
+                .and_then(|answer| match saves && file(&answer).is_none() {
+                    true => Err("it must return a file, as { name, contents }".into()),
+                    false => Ok(answer),
+                })
+                .map_err(|problem| (ErrorCode::PluginFailed, problem)),
+            // In the plugin or in `entry.js`, which writes the file once more as JSON.
+            (Err(error), None) if saves && error.message.contains("Invalid string length") => {
+                Err((
+                    ErrorCode::FileTooLong,
+                    "there is too much for one file; choose less, such as a single project, or a \
+                 smaller one"
+                        .into(),
+                ))
+            }
             (Err(error), None) => Err((
                 ErrorCode::PluginFailed,
                 match error.kind {
@@ -557,8 +645,12 @@ impl Plugin {
                 .into(),
             )),
         };
-        let result =
-            result.map_err(|(code, problem)| Error::new(code, format!("{command}: {problem}")));
+        let result = result.map_err(|(code, problem): (_, String)| {
+            // Without where it is in the code.
+            let reason = problem.lines().next().unwrap_or_default();
+            let reason = reason.strip_prefix("Error: ").unwrap_or(reason);
+            Error::because(code, reason, |_| format!("{command}: {problem}"))
+        });
         (transaction, result, stopped)
     }
 }
@@ -576,6 +668,31 @@ fn query<const N: usize>(
     let alive = alive.unwrap_or(Ok(())).map_err(ScriptError::from);
     let stopped = alive.is_err();
     (answer.and_then(|answer| alive.map(|()| answer)), stopped)
+}
+
+/// The text of a file for a command. The script holds it twice, in its parameters and by itself, so
+/// a larger one would leave it too little of [`FILE_LIMITS`] to work with.
+pub fn read_file(path: &Path) -> Result<String, Error> {
+    const MOST: u64 = 64 << 20;
+    let mut text = String::new();
+    let read = fs::File::open(path)
+        .and_then(|file| file.take(MOST).read_to_string(&mut text))
+        .and_then(|size| match size as u64 == MOST {
+            true => Err(io::ErrorKind::FileTooLarge.into()),
+            false => Ok(text),
+        });
+    read.map_err(|error| {
+        let write = |reason: &str| format!("Can't read {}: {reason}", path.display());
+        Error::because(ErrorCode::InvalidParameter, error, write)
+    })
+}
+
+/// The name and the contents of the file that a command returned.
+pub fn file(answer: &Json) -> Option<(&str, &str)> {
+    let [name, contents] = ["name", "contents"].map(|it| answer.get(it).and_then(Json::as_str));
+    // It goes in the folder that the person chooses.
+    let name = name.filter(|name| !name.is_empty() && !name.contains(['/', '\\']));
+    name.zip(contents)
 }
 
 /// The id of a command, a view, or a section without its plugin.

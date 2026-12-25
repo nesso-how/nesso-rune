@@ -320,6 +320,11 @@ impl Document {
         Ok(())
     }
 
+    /// Every declaration, Nesso's own included.
+    pub fn types(&self) -> impl Iterator<Item = (&Name, &RecordType)> {
+        self.types.iter()
+    }
+
     /// The declaration of a record type, Nesso's own included.
     pub fn record_type(&self, name: &str) -> Result<&RecordType, Error> {
         self.types.get(name).ok_or_else(|| {

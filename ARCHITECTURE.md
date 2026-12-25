@@ -1,6 +1,6 @@
 # Architecture
 
-What exists today that the code doesn't show: rules, contracts, and the reasons for choices that aren't obvious. How the interface behaves is in its code, tests, and scenes. What is still to build is in [PLAN.md](PLAN.md), and the plugin API in [docs/plugins.md](docs/plugins.md). Each plugin has its own: [Maps](plugins/maps/README.md) and [Review](plugins/review/README.md).
+What exists today that the code doesn't show: rules, contracts, and the reasons for choices that aren't obvious. How the interface behaves is in its code, tests, and scenes. What is still to build is in [PLAN.md](PLAN.md), and the plugin API in [docs/plugins.md](docs/plugins.md). Each plugin has its own: [Maps](plugins/maps/README.md), [Review](plugins/review/README.md), [Export](plugins/export/README.md), and [Import](plugins/import/README.md).
 
 ## Core
 
@@ -99,10 +99,16 @@ Errors are like the core's, with more codes, all in the host's `ErrorCode`. They
 `Plugins` holds the plugins that are enabled, and [docs/plugins.md](docs/plugins.md) says what one can do. The reasons behind it:
 
 - **It is apart from `Storage`** because a script stays on the thread that started it, while a document is opened and closed on another.
-- **Scripts run on the window's thread,** because Rune builds the interface there and a view gives it elements directly. So a slow plugin delays the window, by 250 ms at most, except in the cases listed in the risks of `PLAN.md`.
+- **Scripts run on the window's thread,** because Rune builds the interface there and a view gives it elements directly. So a slow plugin delays the window, by 250 ms of its own code at most, except in the cases listed in the risks of `PLAN.md`.
+- **A command with a file has 5 seconds and 256 MB,** because a large document takes longer than 250 ms to go through, and Import holds it several times at once, as text and as records: a file of 15 MB, about the largest that Export can make, needs up to 143 MB. The window waits meanwhile, but only for something that a person or an agent asked for, while a view is drawn at any change. In Rune the limits are of a whole script, so the command runs in a copy of the plugin, and nothing else can get the wider ones.
 - **What a view read is counted by record type and field,** not by record, which is simpler and never misses a change.
 - **The commands of an event start once it is over,** because the script can't run one while it is running. Each still has only the permissions it would have on its own.
 - **After a failure the script starts again,** because its variables can be wrong. If an event fails nothing else stops, because a script doesn't say which of its views the event came from.
+- **Permission for all record types isn't that of a person.** It is `Types::All` inside `Permissions::Only`, so what only who can edit everything may do, such as undoing or running a plugin's command, stays refused.
+- **What is personal is in the manifests and not in the document,** because it isn't needed to keep the data valid. So of a type whose plugin isn't enabled nobody knows, and it counts as personal: leaving out too much can be corrected, giving away too much can't.
+- **Files pass through Nesso as text:** `Command::dialogs` says what the window has to ask, `cli.rs` reads the path in the terminal, before asking the window, and a plugin sees neither.
+- **An exported file writes `"@id"` and `"@type"`,** and not the plain `id` and `type` that JSON-LD allows, because a relation has a field called `type`, and a plugin can call one `id`. References are already written with `"@id"` in the document.
+- **Its names start with `nesso:/`** and not with a web address, because nothing answers at one: it would have to be ours and stay up for as long as the files do. The ids are only for the file anyway, since importing gives new ones.
 - **The elements of Rune are refused** to every plugin: Rune is at 0.0.1, and a change there would break plugins with our API unchanged. `register` puts in the place of `@rune/ui`, where TSX tags are looked up too, one that only fails, and gives the real one to `entry.js` alone. It happens when an element is used, because Rune has no way to refuse the `require` itself.
 - The storage lends the document to the script only for a call. If something held it longer, the next change would have to copy it all; it panics instead, so that a test finds it.
 - The sandbox, `rune-psychoscript`, brings about 130 other crates, most of Rune, though the host opens no window.
@@ -285,6 +291,7 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 - **The theme** is read from `settings.json` before the window exists, so it never opens in one and changes to another. If the file can't be read or names no theme, the window opens in Kernel and says why. Themes are plugins, but run no code and need no document, so the host refuses to enable one. A scene reads no settings: `NESSO_THEME=mist` gives it a theme.
 - **Undo has two levels.** In a field it is the field's own. Outside, all that was written in one visit is one step; looking at another window doesn't end the visit. `finish_edit` saves what is left in a field before a change of selection, another command, or closing, so undo goes back in the order things were done. If saving is refused, the text stays in its field.
 - **`window.json`** keeps how the window was left, and is written on closing while the document is still locked, so two windows never write it at once. What can't be read there keeps its default, without an error: nothing in it is worth one. On Wayland, Rune reports neither position nor size.
+- **A plugin's command from the "…" menu** of the header goes through the phases in `commands.rs`: what it asks, the file it takes, the file it gives. Only one goes on at a time. Files are read and written off the UI thread, and a file is replaced only once the new one is whole.
 
 ### Project, selection, and clipboard
 
@@ -298,7 +305,7 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 
 ### Center
 
-- **Plugins.** Maps and Review are inside the program, and are enabled each time a document opens, through the same function as any other. If one can't be, the others still are. One camera serves the window, because only one scene is shown at a time.
+- **Plugins.** Those that come with it are inside the program, and are enabled each time a document opens, through the same function as any other. If one can't be, the others still are. One camera serves the window, because only one scene is shown at a time.
 - **The chosen view** is app state, the same for every project. The tabs are there only when there are several.
 - **When a button goes away nothing takes its focus.** Rune would give it to the next one, such as "New concept", which Space would then press.
 - **A name written in the view** is the same draft as that of the panel, so it is saved in the same cases, by the same rules. The panel shows a copy of it meanwhile, because Rune would move the cursor between two fields of one text. Whether the view shows the concept is known only when drawing, since a new one isn't there before: that is when the name goes to the panel instead.

@@ -15,7 +15,19 @@ pub struct Command {
     pub id: String,
     pub label: String,
     pub params: BTreeMap<Name, Field>,
+    pub dialogs: Dialogs,
     pub(crate) action: Action,
+}
+
+/// What the window asks the person when it runs a command of a plugin.
+#[derive(Clone, Default)]
+pub struct Dialogs {
+    /// The question of each parameter that has one, all of them true or false.
+    pub labels: BTreeMap<Name, String>,
+    /// The parameter that is the text of a file, and the extensions it can have.
+    pub opens: Option<(Name, Vec<Name>)>,
+    /// The answer is a file, as `{ name, contents }`.
+    pub saves: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -56,6 +68,7 @@ pub fn commands() -> Vec<Command> {
         id: id.into(),
         label: label.into(),
         params: params.iter().cloned().collect(),
+        dialogs: Dialogs::default(),
         action,
     };
 
@@ -93,6 +106,7 @@ pub fn commands() -> Vec<Command> {
                 id: format!("{name}.{verb}"),
                 label: format!("{label} {name}"),
                 params,
+                dialogs: Dialogs::default(),
                 action,
             });
         }

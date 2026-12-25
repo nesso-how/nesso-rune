@@ -473,7 +473,7 @@ fn rows(nesso: &Nesso, theme: &'static Theme) -> El {
     });
     let extras = move |nesso: &Nesso, item: &Row, row: &TreeRow| {
         let id = row.id.to_owned();
-        let button = menu_button(theme, move |nesso: &mut Nesso, at| {
+        let button = menu_button(theme, t!("more"), move |nesso: &mut Nesso, at| {
             open_menu(nesso, &id, at);
         });
         let menu = nesso.explorer.menu.as_ref();

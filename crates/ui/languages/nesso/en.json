@@ -1,5 +1,6 @@
 {
   "cancel": "Cancel",
+  "continue": "Continue",
   "copy": "Copy",
   "cut": "Cut",
   "delete": "Delete",
@@ -137,6 +138,8 @@
   "notice.save": "The last changes aren't saved",
   "notice.backup": "Today's backup is missing",
   "notice.refused": "That didn't work",
+  "notice.done": "{{what}}: done",
+  "notice.saved": "Saved {{name}}",
 
   "agent.title": "{{agent}} wants to use the document",
   "agent.text": "It would see all of it, and what it reads can reach the service it runs on. Changes can be undone until you close Nesso.",
@@ -178,9 +181,13 @@
   "error.settings": "Your settings can't be read ({{reason}}); correct settings.json, then open Nesso again",
   "error.no-theme": "There is no theme named {{name}}, only {{themes}}; correct settings.json, then open Nesso again",
   "error.no-file-chooser": "The system can't show its files ({{reason}}); try again",
+  "error.file-not-read": "The file can't be read ({{reason}}); choose another",
+  "error.file-not-written": "The file can't be saved ({{reason}}); try again, or choose another place",
+  "error.file-too-long": "There is too much for one file; choose less, such as a single project, or a smaller one",
   "error.clipboard": "The clipboard is empty or can't be read; copy the concepts again",
   "error.paste-stopped": "{{name}} has stopped; try it again, then paste",
 
+  "actions-for": "Actions for {{name}}",
   "more": "More",
   "color.none": "No color",
   "color.mixed": "Mixed",
