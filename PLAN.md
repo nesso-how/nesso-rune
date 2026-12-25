@@ -44,7 +44,7 @@ What needs gestures or a real window is merged after its tests and listed here. 
 - In the same menu, "Export as image", with a map open and then on the graph, in light and in dark: the system's dialog proposes "Memory - Map.png" for the project Memory, and the image, in another program, has everything, sharp, also what was off screen. With a large map, the window goes on answering while the file is written.
 - Cancel both dialogs of the system: nothing changes, no message appears, and the menu works again.
 - In the settings, choose for the backups a folder on an external disk, then open Nesso without the disk: it says so, the document is saved all the same, and connecting the disk and pressing "Retry" makes the backup. The same with a folder on a network share: some may refuse the full flush that `sync` asks for on macOS, and then every backup there would fail.
-- In the settings of the installed app, "Install" for the `nesso` command. macOS asks for the password: giving up changes nothing and shows no message, and with the password the row says "Installed in /usr/local/bin". Then `nesso help` answers in a new terminal, and "Remove" takes the link away. After moving the app to another folder, the row says that the link leads elsewhere, and "Install" corrects it.
+- In the settings of the installed app, "Remove" takes the `nesso` command away. Then "Install" again: giving up at the password changes nothing and shows no message. After moving the app to another folder, the row says that the link leads elsewhere, and "Install" corrects it. Installing with the password went well.
 
 ### Technical trials
 
