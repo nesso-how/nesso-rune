@@ -212,6 +212,7 @@ It is always a whole view: a view returns it by itself, not inside another compo
     // The start, its control point, that of the end, and the end.
     { type: "curves", points: [x1, y1, cx1, cy1, cx2, cy2, x2, y2, …], width, color, ids, drag },
     { type: "triangles", points: [x1, y1, x2, y2, x3, y3, …], color },
+    // The middle of each text, which stays on one line and is cut at `width`.
     { type: "texts", points: [x, y, …], texts, width, color, size, bold, italic, strikethrough },
   ]}
   fit={text} // when it changes, every rectangle with an id is brought into view
@@ -224,8 +225,9 @@ It is always a whole view: a view returns it by itself, not inside another compo
 </Scene>
 ```
 
-Only `layers` is required. Each layer is over those before it. `id` is `null` on the empty space, where dragging moves the plane. The view hears of neither a click with Cmd, Ctrl, or Shift nor a drag with Shift from there: with those the app selects several.
+Only `layers` is required. Each layer is over those before it. Lengths are in points, at a zoom of 100%. `id` is `null` on the empty space, where dragging moves the plane. The view hears of neither a click with Cmd, Ctrl, or Shift nor a drag with Shift from there: with those the app selects several.
 
+- **`fit`** is usually the id of the project, so that opening one shows it whole. Without it, or with no rectangle that has an id, the view starts with 0, 0 in its top left corner, and what is above or to the left of that isn't seen.
 - **`ids`** go with the shapes in order, and only a shape with one reacts to the pointer. A click takes the nearest curve within 9 points of the screen, so a thin line is as easy to take at any zoom, unless there is a rectangle under the pointer in the same layer or in one over it: then it takes the topmost rectangle.
 - **A shape that stands for several records,** such as a line they share, has a list of ids in `ids` instead of a text: `ids: ["a", ["b", "c"]]`. `onClick` and `onDrag` get as `id` what was in `ids`, that text or that list. With Cmd, Ctrl, or Shift a click adds them all to the selection, or takes them away if all are already selected.
 - **`drag: false`** is for what can only be clicked: a drag that starts there moves the plane.
@@ -278,7 +280,7 @@ export function check() {
 - `--images DIR` saves what the scene shows after the last step, or where it failed, as `NAME.light.png` and `NAME.dark.png`: 1100 × 720, one pixel per point. **Look at them:** no check says whether a view is clear.
 - **New ids are random, and `list` goes by id,** so an order that depends on them changes at every run. Where it matters, give the ids: `nesso.run("concept.create", { id: "00000000-0000-4000-8000-000000000001", … })`.
 - What scenes share goes in a file outside `scenes/`, which they import, such as `import { sample } from "../sample"`.
-- The language is always English. Dragging, typing in a field, and the color picker can't be tried yet: try the command that they run.
+- The language is always English. Dragging, a double click, typing in a field, and the color picker can't be tried yet: try the command that they run.
 - `console.log` prints in the terminal, also from the plugin's code.
 
 ## Limits

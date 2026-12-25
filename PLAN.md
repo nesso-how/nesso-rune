@@ -281,7 +281,7 @@ The CLI, scripts, and the two permissions, read or read and edit, are in `ARCHIT
 - What the agent tries by itself, such as clicks and tests, never runs on the real document.
 - While a plugin is being written, the format of its data often changes, and Nesso refuses it if there are records of the old one. The error tells the agent to ask the person in the chat, and then to delete them with `nesso run`, which the person can undo.
 
-**Scenes** can't yet drag, write in a field, use the color picker, look at what a command returns, try a view as it is drawn for a picture, or show a theme. Each comes when a plugin needs it.
+**Scenes** can't yet drag, double click, write in a field, use the color picker, look at what a command returns, try a view as it is drawn for a picture, or show a theme. Each comes when a plugin needs it.
 
 **`nesso plugin check`** checks the package before publishing, and comes with it.
 
