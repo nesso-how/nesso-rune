@@ -194,6 +194,17 @@ fn run(nesso: &mut Nesso, request: Request, tx: &mut Tx) {
         params,
         theme,
     } = request;
+    // First, because the command can change what is on screen, or be refused with it.
+    let picture = match command.dialogs.returns {
+        Some(Returns::Picture) => match center::picture(nesso, theme) {
+            Ok(picture) => Some(picture),
+            Err(why) => {
+                nesso.refused = Some(why);
+                return;
+            }
+        },
+        _ => None,
+    };
     let plugins = nesso.plugins.clone();
     let mut can_undo = false;
     let answer = nesso.change(|storage, person| {
@@ -203,23 +214,16 @@ fn run(nesso: &mut Nesso, request: Request, tx: &mut Tx) {
         answer
     });
     let Some(answer) = answer else { return };
-    let returned = match command.dialogs.returns {
-        None => None,
-        Some(Returns::File) => file(&answer)
-            .map(|(name, text)| Event::Returned(name.into(), Contents::Text(text.into()))),
-        Some(Returns::Picture) => match center::picture(nesso, theme) {
-            Ok((label, picture)) => file_name(&answer).map(|name| {
-                let name = format!("{name} - {}.png", for_a_file(&label));
-                Event::Returned(name, Contents::Picture(picture))
-            }),
-            Err(why) => {
-                nesso.refused = Some(why);
-                return;
-            }
-        },
+    let returned = match (command.dialogs.returns, picture) {
+        (Some(Returns::File), _) => {
+            file(&answer).map(|(name, text)| (name.to_owned(), Contents::Text(text.into())))
+        }
+        (_, Some((label, picture))) => file_name(&answer)
+            .map(|name| (format!("{name} - {label}.png"), Contents::Picture(picture))),
+        _ => None,
     };
-    if let Some(returned) = returned {
-        return handle(nesso, returned, tx);
+    if let Some((name, contents)) = returned {
+        return handle(nesso, Event::Returned(for_a_file(&name), contents), tx);
     }
     messages::say(nesso, t!("notice.done", what = command.label), can_undo, tx);
 }
@@ -227,8 +231,15 @@ fn run(nesso: &mut Nesso, request: Request, tx: &mut Tx) {
 /// Without what the name of a file can't have on some system.
 pub fn for_a_file(name: &str) -> String {
     let is_out = |c: char| c.is_control() || c.is_whitespace() || r#"\/:*?"<>|"#.contains(c);
-    let parts = name.split(is_out).filter(|part| !part.is_empty());
-    parts.collect::<Vec<_>>().join(" ")
+    let clean = |name: &str| {
+        let parts = name.split(is_out).filter(|part| !part.is_empty());
+        parts.collect::<Vec<_>>().join(" ")
+    };
+    // Apart, so that no space is left before the extension.
+    match name.rsplit_once('.') {
+        Some((name, extension)) => format!("{}.{}", clean(name), clean(extension)),
+        None => clean(name),
+    }
 }
 
 /// Those that need nothing else than what the window can give them: the open project, a file, and

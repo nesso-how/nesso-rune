@@ -206,8 +206,9 @@ pub fn layers(
     let (drawn, layers) = components::scene::layers_of(draw);
     // The buttons of the picture took the place of those on screen.
     nesso.handlers.replace(on_screen);
-    let stopped = |problem| format!("{}: {problem}", t!("plugin.stopped", name = view.label));
-    drawn.map(|_| layers).map_err(stopped)
+    drawn
+        .map(|_| layers)
+        .map_err(|problem| format!("{}: {problem}", view.label))
 }
 
 /// Those about what is selected, for the panel.

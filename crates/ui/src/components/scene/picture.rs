@@ -3,7 +3,7 @@
 
 use super::{Camera, Layer, MARGIN, around, draw};
 use crate::{FAMILIES, FONTS, Theme};
-use rune::text::{TextSystem, measure, with_fonts};
+use rune::text::{TextSystem, measure};
 use rune::{Cx, El, Env, Pixels, Runtime, el};
 use std::cell::RefCell;
 
@@ -33,19 +33,31 @@ impl Picture {
         })
     }
 
+    /// Not if it is so stretched that a side would be less than a pixel.
+    pub fn fits(&self) -> bool {
+        let mut sides = self.size().into_iter();
+        sides.all(|side| side > 0.0 && side * self.scale() >= 1.0)
+    }
+
+    fn size(&self) -> [f32; 2] {
+        let [_, _, width, height] = self.bounds;
+        [width, height].map(|side| side + 2.0 * MARGIN)
+    }
+
     /// Less sharp if it would be too large otherwise.
+    fn scale(&self) -> f32 {
+        let [width, height] = self.size();
+        SHARP
+            .min(LONGEST / width.max(height))
+            .min((MOST / (width * height)).sqrt())
+    }
+
     pub fn to_png(self) -> Result<Vec<u8>, String> {
         self.pixels()?.to_png().map_err(|error| error.to_string())
     }
 
     fn pixels(self) -> Result<Pixels, String> {
-        // Each thread has its own.
-        let _fonts = with_fonts(FONTS, FAMILIES);
-        let [_, _, width, height] = self.bounds.map(|side| side + 2.0 * MARGIN);
-        let scale = SHARP
-            .min(LONGEST / width.max(height))
-            .min((MOST / (width * height)).sqrt());
-        let env = Env::new(self.theme.dark, scale);
+        let env = Env::new(self.theme.dark, self.scale());
         let text = TextSystem::new(FONTS, FAMILIES);
         let state = RefCell::new(Some(self));
         let mut runtime = Runtime::with_text(state, view, (1.0, 1.0), env, text);
@@ -59,32 +71,34 @@ fn view(state: &RefCell<Option<Picture>>, _: &mut Cx<RefCell<Option<Picture>>>) 
     let Some(picture) = state.take() else {
         return el();
     };
-    let [x, y, width, height] = picture.bounds;
+    let ([x, y, ..], [width, height]) = (picture.bounds, picture.size());
     let plane = draw(&Camera::default(), picture.layers).plane;
     let sheet = el()
         .key(KEY)
         .absolute(0.0, 0.0)
-        .size(width + 2.0 * MARGIN, height + 2.0 * MARGIN)
+        .size(width, height)
         .fill(picture.theme.c.bg_base)
         .child(el().absolute(MARGIN - x, MARGIN - y).children(plane));
     el().child(sheet)
 }
 
-/// The rectangles that hold what a layer draws, but for the width of its lines.
+/// The rectangles that hold what a layer draws.
 fn bounds(layer: &Layer) -> Vec<[f32; 4]> {
-    let points = |points: &[f32]| {
+    // Each with a line of this width around it.
+    let points = |points: &[f32], width: f32| {
         let points = points.as_chunks().0.iter();
-        points.map(|[x, y]| [*x, *y, 0.0, 0.0]).collect()
+        let around = |[x, y]: &[f32; 2]| [x - width / 2.0, y - width / 2.0, width, width];
+        points.map(around).collect()
     };
     match layer {
         // Those without a color are only there to be clicked.
         Layer::Rects { color: None, .. } => Vec::new(),
         Layer::Rects { rects, .. } => rects.clone(),
-        Layer::Curves { curves, .. } => points(curves.as_flattened()),
-        Layer::Triangles { triangles, .. } => points(triangles.as_flattened()),
-        Layer::Arcs { arcs, .. } => {
-            let around = |[x, y, r, ..]: &[f32; 5]| [x - r, y - r, 2.0 * r, 2.0 * r];
-            arcs.iter().map(around).collect()
+        Layer::Curves { curves, width, .. } => points(curves.as_flattened(), *width),
+        Layer::Triangles { triangles, .. } => points(triangles.as_flattened(), 0.0),
+        Layer::Arcs { arcs, width, .. } => {
+            let around = |[x, y, r, ..]: &[f32; 5]| points(&[*x, *y], 2.0 * r + width);
+            arcs.iter().flat_map(around).collect()
         }
         Layer::Texts {
             points,
@@ -94,7 +108,9 @@ fn bounds(layer: &Layer) -> Vec<[f32; 4]> {
             ..
         } => {
             let texts = points.iter().zip(texts).map(|([x, y], content)| {
-                let (w, h) = (measure(content, &[], *style, None).0, style.line_px());
+                // It is drawn on one line, whatever it has.
+                let content = content.replace('\n', " ");
+                let (w, h) = (measure(&content, &[], *style, None).0, style.line_px());
                 let w = w.min(*width);
                 [x - w / 2.0, y - h / 2.0, w, h]
             });
@@ -107,7 +123,7 @@ fn bounds(layer: &Layer) -> Vec<[f32; 4]> {
 mod tests {
     use super::*;
     use crate::{components::scene::Targets, theme};
-    use rune::{Color, TextStyle};
+    use rune::{Color, TextStyle, text::with_fonts};
     use std::thread;
 
     const RED: Color = Color {
@@ -125,6 +141,21 @@ mod tests {
             color,
             border: None,
             dashed: false,
+        }
+    }
+
+    const STYLE: TextStyle = TextStyle::new(13.0, 400.0);
+
+    fn written(text: &str, width: f32) -> Layer {
+        Layer::Texts {
+            points: vec![[0.0, 0.0]],
+            texts: vec![text.into()],
+            style: STYLE,
+            width,
+            color: RED,
+            strikethrough: false,
+            hides: true,
+            edge: None,
         }
     }
 
@@ -164,27 +195,81 @@ mod tests {
     }
 
     #[test]
+    fn what_each_layer_draws_is_inside() {
+        let (targets, color) = (Targets::default, RED);
+        let line = STYLE.line_px();
+        for (layer, expected) in [
+            (
+                rects(vec![[10.0, 20.0, 30.0, 40.0]], Some(RED)),
+                [10.0, 20.0, 30.0, 40.0],
+            ),
+            (
+                Layer::Curves {
+                    curves: vec![[0.0, 0.0, 0.0, 30.0, 40.0, 30.0, 40.0, 0.0]],
+                    targets: targets(),
+                    width: 100.0,
+                    color,
+                },
+                [-50.0, -50.0, 140.0, 130.0],
+            ),
+            (
+                Layer::Arcs {
+                    arcs: vec![[5.0, 0.0, 20.0, 0.0, 1.0]],
+                    width: 100.0,
+                    color,
+                },
+                [-65.0, -70.0, 140.0, 140.0],
+            ),
+            (
+                Layer::Triangles {
+                    triangles: vec![[0.0, 0.0, 10.0, 0.0, 5.0, 8.0]],
+                    color,
+                },
+                [0.0, 0.0, 10.0, 8.0],
+            ),
+            (
+                written("Photosynthesis", 30.0),
+                [-15.0, -line / 2.0, 30.0, line],
+            ),
+        ] {
+            let _fonts = with_fonts(FONTS, FAMILIES);
+            let picture = Picture::new(theme(false), vec![layer]).expect("there is something");
+            let bounds = picture.bounds;
+            let near = bounds
+                .iter()
+                .zip(expected)
+                .all(|(a, b)| (a - b).abs() < 1.0);
+            assert!(near, "{bounds:?} {expected:?}");
+        }
+    }
+
+    #[test]
+    fn one_too_stretched_does_not_fit() {
+        for (size, fits) in [
+            ([60_000.0, 900.0], true),
+            ([3e6, 20.0], false),
+            ([20.0, -500.0], false),
+            ([-500.0, -500.0], false),
+            ([f32::INFINITY, 20.0], false),
+        ] {
+            let rect = rects(vec![[0.0, 0.0, size[0], size[1]]], Some(RED));
+            let picture = Picture::new(theme(false), vec![rect]).expect("there is something");
+            assert_eq!(picture.fits(), fits, "{size:?}");
+        }
+    }
+
+    #[test]
     fn a_text_is_not_cut() {
-        let text = Layer::Texts {
-            points: vec![[0.0, 0.0]],
-            texts: vec!["Photosynthesis".into()],
-            style: TextStyle::new(13.0, 400.0),
-            width: 240.0,
-            color: RED,
-            strikethrough: false,
-            hides: true,
-            edge: None,
-        };
-        let ([width, height], at) = drawn(vec![text]);
+        let ([width, height], at) = drawn(vec![written("One\nTwo\nThree\nFour", 240.0)]);
         let [right, bottom] = [width, height].map(|side| side / SHARP / 2.0);
-        let written = |x: f32| {
+        let has_ink = |x: f32| {
             let mut column = (0..100).map(|i| (i as f32 / 50.0 - 1.0) * (bottom - 1.0));
             column.any(|y| at(x, y).g < 0.5)
         };
         let mut columns = (0..200).map(|i| (i as f32 / 100.0 - 1.0) * (right - 1.0));
         let edges = [
-            columns.clone().find(|x| written(*x)),
-            columns.rfind(|x| written(*x)),
+            columns.clone().find(|x| has_ink(*x)),
+            columns.rfind(|x| has_ink(*x)),
         ];
         let edges = edges.map(|x| x.expect("it is written").abs());
         let edge = right - MARGIN;

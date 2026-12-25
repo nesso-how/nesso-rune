@@ -266,7 +266,8 @@ fn a_picture_is_left_to_the_window() {
     let commands = json!({ "it": { "label": "Draw it", "returns": "picture" } });
     let nesso = json!({ "id": "draw", "api": "0.1", "commands": commands });
     let package = json!({ "name": "nesso-plugin-draw", "nesso": nesso }).to_string();
-    let draw = Sources::single("throw Error('it ran')").with("package.json", package);
+    let code = "exports.commands = { it() { throw Error('it ran') } }";
+    let draw = Sources::single(code).with("package.json", package);
     let terminal = Terminal::new();
     let ask = |args: &[&str]| terminal.run_with(args, "", draw.clone());
     let error = ask(&["draw", "it", "--as", "claude"]).unwrap_err();

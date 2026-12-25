@@ -82,11 +82,11 @@ pub fn tabs(nesso: &Nesso, theme: &'static Theme) -> Option<El> {
 /// can't be a picture.
 pub fn picture(nesso: &Nesso, theme: &'static Theme) -> Result<(String, Picture), String> {
     let is_graph = nesso.explorer.open.is_none();
+    let no_picture = || t!("error.no-picture").to_owned();
     let (label, layers) = if is_graph {
         let layers = graph::layers(&nesso.graph, theme, &[], None, None);
         (t!("graph").to_owned(), layers)
     } else {
-        let no_picture = || t!("error.no-picture").to_owned();
         let view = shown(nesso).ok_or_else(no_picture)?;
         let layers = plugins::layers(nesso, theme, view)?;
         (view.label.clone(), layers.ok_or_else(no_picture)?)
@@ -98,6 +98,9 @@ pub fn picture(nesso: &Nesso, theme: &'static Theme) -> Result<(String, Picture)
             t!("error.nothing-to-save")
         }
     })?;
+    if !picture.fits() {
+        return Err(no_picture());
+    }
     Ok((label, picture))
 }
 

@@ -421,7 +421,10 @@ impl Plugins {
         let result = storage.lend(&name, &caller, |mut transaction| {
             let mut result = Ok(Json::Null);
             for (command, params) in commands {
-                if plugin.has_file(&command) {
+                if plugin
+                    .dialogs(&command)
+                    .is_some_and(|it| it.returns == Some(Returns::File) || it.opens.is_some())
+                {
                     let copy = self.copy(plugin);
                     (transaction, result, _) = copy.run_one(&command, params, transaction);
                 } else {
@@ -458,7 +461,7 @@ impl Plugins {
 
     /// Draws one of [`views`](Self::views) or [`sections`](Self::sections), or gives it as it was
     /// if nothing that it read has changed, except for a picture. The error says why it has stopped,
-    /// until [`retry`](Self::retry).
+    /// until [`retry`](Self::retry); one that fails only for a picture stays on screen.
     pub fn draw<S: 'static>(
         &self,
         id: &str,
@@ -472,8 +475,10 @@ impl Plugins {
         }
         let fail = |problem: String| {
             plugin.restart();
-            let mut problems = plugin.problems.borrow_mut();
-            problems.insert(id.into(), problem.clone());
+            if !context.picture {
+                let mut problems = plugin.problems.borrow_mut();
+                problems.insert(id.into(), problem.clone());
+            }
             problem
         };
         let Context {
@@ -540,7 +545,10 @@ impl Plugins {
         let asked = look.asked.unwrap_or_default();
         // They could hold the window for seconds each, and what they return would be lost.
         let mut names = asked.commands.iter().map(|(command, _)| command);
-        let with_file = names.find(|command| plugin.has_file(command));
+        let with_file = names.find(|command| {
+            let dialogs = plugin.dialogs(command);
+            dialogs.is_some_and(|it| it.returns.is_some() || it.opens.is_some())
+        });
         let with_file = with_file.map(|command| {
             format!(
                 "{command} takes or returns a file, so an event can't run it; run one without a file"
@@ -592,13 +600,10 @@ impl Plugin {
         (answer, look)
     }
 
-    /// Whether this command of the plugin takes or gives a file.
-    fn has_file(&self, command: &str) -> bool {
-        let mut own = self.commands.iter();
-        own.any(|own| {
-            own.id == command
-                && (own.dialogs.returns == Some(Returns::File) || own.dialogs.opens.is_some())
-        })
+    /// Of this command of the plugin.
+    fn dialogs(&self, command: &str) -> Option<&Dialogs> {
+        let own = self.commands.iter().find(|own| own.id == command);
+        own.map(|own| &own.dialogs)
     }
 
     /// After a failure the script may not run otherwise, and its variables can be wrong. If this
@@ -722,11 +727,9 @@ pub fn file(answer: &Json) -> Option<(&str, &str)> {
     file_name(answer).zip(answer.get("contents")?.as_str())
 }
 
-/// The name of the file or of the picture that a command returned.
+/// The name of the file or of the picture that a command returned, as the plugin wrote it.
 pub fn file_name(answer: &Json) -> Option<&str> {
-    let name = answer.get("name")?.as_str()?;
-    // It goes in the folder that the person chooses.
-    (!name.is_empty() && !name.contains(['/', '\\'])).then_some(name)
+    answer.get("name")?.as_str()
 }
 
 /// The id of a command, a view, or a section without its plugin.

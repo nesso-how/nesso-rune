@@ -200,9 +200,6 @@ impl Request {
         let Some(command) = commands.find(|command| command.id == name) else {
             return Ok(false);
         };
-        if command.dialogs.returns == Some(Returns::Picture) {
-            return Err(refuse(&format!("{name}: {ONLY_WINDOW}")));
-        }
         if let Some((param, _)) = command.dialogs.opens {
             let flag = format!("--{param}");
             let is_path = |word: &String| !word.starts_with("--");
@@ -270,6 +267,9 @@ impl Request {
                 let (name, flags) = split(words);
                 let command = find(&name, plugins.commands())
                     .map_err(|error| plugins.why_missing(&name).unwrap_or(error))?;
+                if command.dialogs.returns == Some(Returns::Picture) {
+                    return Err(refuse(&format!("{}: {ONLY_WINDOW}", command.id)));
+                }
                 plugins.run(&command.id, params(&command, flags)?, caller, storage)
             }
             Asked::Help(_) => unreachable!("it needs no document"),

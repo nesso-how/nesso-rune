@@ -1,6 +1,8 @@
 use super::*;
+use crate::clipboard::cut_here;
 use crate::commands::{Phase as Command, for_a_file};
 use crate::filter::{Mark, Part};
+use nesso_ui::components::scene::Layer;
 
 const PERSONAL: &str = "Include personal data, such as your reviews";
 
@@ -167,9 +169,12 @@ fn what_is_on_screen_goes_to_an_image() {
     window.shortcut('a');
     let selected = window.ui.state.details.selected.clone();
     assert!(!selected.is_empty());
-    // What is selected isn't in it, and stays so.
+    // What is selected or cut isn't in it, and stays so.
     assert!(window.save_image().1 == image);
     assert_eq!(window.ui.state.details.selected, selected);
+    window.shortcut('x');
+    assert!(!cut_here(&window.ui.state).is_empty());
+    assert!(window.save_image().1 == image);
     window.update(|nesso| nesso.set_dark(true));
     let dark = window.save_image().1;
     assert!(dark != image);
@@ -177,10 +182,84 @@ fn what_is_on_screen_goes_to_an_image() {
     window.write("g");
     assert!(window.save_image().1 != dark);
 
-    assert_eq!(
-        Window::scene("graph-few").save_image().0,
-        "Nesso - Graph.png"
+    let mut window = Window::scene("graph-few");
+    window.update(|nesso| {
+        while nesso.graph.layout.is_moving() {
+            nesso.graph.layout.step()
+        }
+    });
+    let (name, image) = window.save_image();
+    assert_eq!(name, "Nesso - Graph.png");
+    window.shortcut('a');
+    window.update(|nesso| {
+        let project = nesso.graph.places.projects[0].id.clone();
+        nesso.graph.pointed = Some(Part::Project(Some(project)));
+        nesso.graph.hovered = nesso.details.selected.first().cloned();
+        assert!(nesso.graph.hovered.is_some());
+    });
+    assert!(window.save_image().1 == image);
+}
+
+#[test]
+fn a_hint_is_only_on_screen() {
+    const HINT: &str = "Select a concept and drag its dot to another";
+    let window = Window::scene("explorer");
+    assert!(window.shows(HINT, &["label"]));
+    let nesso = &window.ui.state;
+    let view = crate::center::shown(nesso).unwrap();
+    let layers = plugins::layers(nesso, theme(false), view).unwrap().unwrap();
+    let mut texts = layers.iter().filter_map(|layer| match layer {
+        Layer::Texts { texts, .. } => Some(texts),
+        _ => None,
+    });
+    assert!(texts.clone().count() > 0);
+    assert!(!texts.any(|texts| texts.iter().any(|text| text == HINT)));
+}
+
+/// A plugin whose command deletes the open project and returns a picture of this view.
+fn drawing(view: &str) -> Window {
+    let project = json!({ "ref": "project" });
+    let draw = json!({ "label": "Draw", "params": { "project": project }, "returns": "picture" });
+    let package = json!({ "nesso": {
+        "api": "0.1",
+        "id": "test",
+        "write": ["project"],
+        "commands": { "draw": draw },
+        "views": { "view": { "label": "Day / night" } },
+    } });
+    let code = format!(
+        r#"import nesso, {{ Scene, Text }} from "nesso";
+        export const commands = {{ draw({{ project: id }}) {{
+          nesso.run("project.delete", {{ id }});
+          return {{ name: "Sky: 1/2?" }};
+        }} }};
+        export const views = {{ view: () => {view} }};"#
     );
+    components::plugin(&package.to_string(), &code)
+}
+
+#[test]
+fn the_picture_is_made_before_the_command_runs() {
+    let point = "[0, 0, 9, 9]";
+    let scene = |points: &str| {
+        let layer = format!(r#"{{ type: "rects", points: {points}, color: "text" }}"#);
+        format!("<Scene layers={{[{layer}]}} />")
+    };
+    let mut window = drawing(&scene(point));
+    let projects = window.names("project").len();
+    window.choose_command("Draw");
+    let (_, options) = window.ui.file_dialog().expect("it asks where");
+    let name = options.file_name.as_deref();
+    assert_eq!(name, Some("Sky 1 2 - Day night.png"));
+    assert_eq!(window.names("project").len(), projects - 1);
+
+    for wrong in ["<Text>Hi</Text>", &scene("[0, 0, 3e6, 9]")] {
+        let mut window = drawing(wrong);
+        window.choose_command("Draw");
+        assert!(window.ui.file_dialog().is_none());
+        assert!(window.is_refused());
+        assert_eq!(window.names("project").len(), projects, "{wrong}");
+    }
 }
 
 #[test]
@@ -206,6 +285,12 @@ fn what_can_not_be_an_image_says_why() {
 }
 
 #[test]
-fn the_label_of_a_view_fits_in_the_name_of_a_file() {
-    assert_eq!(for_a_file(" Map: 1/2\t\"new\"? "), "Map 1 2 new");
+fn the_name_of_a_file_has_only_what_it_can() {
+    for (name, expected) in [
+        (" Map: 1/2\t\"new\"? .json", "Map 1 2 new.json"),
+        ("Day/night", "Day night"),
+        ("What?", "What"),
+    ] {
+        assert_eq!(for_a_file(name), expected);
+    }
 }

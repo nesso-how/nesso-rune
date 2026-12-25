@@ -141,9 +141,9 @@ export const commands = {
 
 - **The command gets the text of the file,** not its path nor its name. One that isn't UTF-8 text is refused. A command can take one file.
 - Only a `boolean` can have a label for now.
-- **An event can't `run` a command with a file,** and fails with an error that says so: each could hold the window for seconds, and what it returns would be lost. Nor can a command, whose `run` reaches only Nesso's.
-- **A command that returns a file** gives `{ name, contents }`, both texts. The name is only a proposal, without folders.
-- **A command that returns a picture** gives only `{ name }`, and Nesso draws the view of the open project that is on screen, or the graph. It adds the label of the view and the extension to the name: `{ name: "Memory" }` becomes "Memory - Map.png". The plugin never gets what is drawn, the pixels, or the path. Only a view that is a `Scene` can be a picture; for any other, and when there is nothing to draw, Nesso says why to the person.
+- **An event can't `run` a command with a file,** and fails with an error that says so: each could hold the window for seconds, and what it returns would be lost. The same goes for one that returns a picture. Nor can a command, whose `run` reaches only Nesso's.
+- **A command that returns a file** gives `{ name, contents }`, both texts. The name is only a proposal, and Nesso takes out what a file can't have in it, such as `/`.
+- **A command that returns a picture** gives only `{ name }`, and Nesso draws the view of the open project that is on screen, or the graph. It adds the label of the view and the extension to the name: `{ name: "Memory" }` becomes "Memory - Map.png". The view is drawn as it was before the command, which doesn't run if there can be no picture. The plugin never gets what is drawn, the pixels, or the path. Only a view that is a `Scene` can be a picture; for any other, for one too stretched for an image, and when there is nothing to draw, Nesso says why to the person.
 - **Where a command shows in the window:** in the "…" menu at the top of the window, which acts on the open project or on the graph, whatever is selected, and only if Nesso can fill all its required parameters. It can fill three kinds: a reference to a `project`, with the open one, a file, and what has a label. So:
   - a command that requires a project isn't in the menu of the graph, and one where it is optional is in both, and runs without it from the graph;
   - a command that requires anything else, such as a concept, isn't in the menu, and is for views, sections, and the terminal;
@@ -164,7 +164,7 @@ It is called again when something it read changes, when `ctx` or the theme does,
 
 ### Events
 
-While it is drawn a view can only read. An event, such as a click, can also `run` the commands of its own plugin, except those with a file, and `select`.
+While it is drawn a view can only read. An event, such as a click, can also `run` the commands of its own plugin, except those with a file or a picture, and `select`.
 
 - **They start once the event is over,** so `run` gives no answer there. What needs the id of a new record chooses it beforehand.
 - **All the commands of an event are one undo step,** named after the first. If one is refused none changes anything, and the selection stays as it was. So a command needs no list in its parameters: to move five concepts, an event runs the same command five times.
@@ -245,10 +245,10 @@ If `from` is the open project and they weren't cut, it makes copies. What it doe
 ## Limits
 
 - A plugin reaches no files, network, or processes. It can use 64 MB, and 250 ms at a time. Only the time of its own code counts, not that of the functions of `nesso`.
-- **A command that takes or returns a file has 256 MB and 5 seconds.** It runs in a copy of the plugin, started for that command alone, so it doesn't see the variables that the plugin keeps, nor leave any. Everything else in the plugin still has 64 MB and 250 ms.
+- **A command that takes or returns a file has 256 MB and 5 seconds.** It runs in a copy of the plugin, started for that command alone, so it doesn't see the variables that the plugin keeps, nor leave any. Everything else in the plugin still has 64 MB and 250 ms, also a command that returns a picture, unless it takes a file.
 - **A text that the code makes can't pass 16 MB,** whatever the memory. This also counts for what a command returns and what it gives to `apply`, which are written as JSON. If the file that a command returns is too long, it fails with `file-too-long`, and the person is told to choose less. A file that a command takes can be larger, but not 64 MB or more.
 - It starts once and keeps its variables. **After a failure of a view or an event, or past a limit, it starts again,** and all its views lose what they kept there.
-- **If a view fails while it is drawn,** the reason takes its place, with "Try again". It is never tried again by itself, or a slow view would block the window at every change. The rest of the plugin still works.
+- **If a view fails while it is drawn,** the reason takes its place, with "Try again". It is never tried again by itself, or a slow view would block the window at every change. The rest of the plugin still works. A view that fails only for a picture stays on screen, and the person is told why there is none.
 - **If an event fails,** nothing of what it asked for is done, and a notice says why.
 - **If the plugin can't be enabled,** the error says what to fix, and its records stay as they were. This also happens when a declaration changes and there are records of the old one: converting them isn't built yet.
 

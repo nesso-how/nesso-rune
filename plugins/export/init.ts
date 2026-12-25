@@ -57,11 +57,9 @@ function linked(records: Item[], refs: Refs) {
   return records.filter(({ id }) => inside.has(id));
 }
 
-/** Of the project, or of the program for the graph, without what a file can't have in its name. */
-function fileName(project?: string): string {
-  const title: string = project ? nesso.get(project, ["name"]).fields.name : "";
-  return title.replace(/[\\/:*?"<>|\s\p{Cc}]+/gu, " ").trim() || "Nesso";
-}
+/** Of the project, or of the program for the graph. */
+const nameOf = (project?: string): string =>
+  (project && nesso.get(project, ["name"]).fields.name) || "Nesso";
 
 export const commands = {
   json: ({ project, "include-personal": personal }: Params) => {
@@ -82,7 +80,7 @@ export const commands = {
       nesso: { version: 1, types: Object.fromEntries(Object.entries(types).filter(([name]) => used.has(name))) },
       "@graph": records.map(({ id, type, fields }) => ({ "@id": id, "@type": type, fields })),
     };
-    return { name: `${fileName(project)}.json`, contents: JSON.stringify(file) };
+    return { name: `${nameOf(project)}.json`, contents: JSON.stringify(file) };
   },
-  image: ({ project }: Params) => ({ name: fileName(project) }),
+  image: ({ project }: Params) => ({ name: nameOf(project) }),
 };
