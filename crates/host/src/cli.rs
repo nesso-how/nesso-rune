@@ -335,7 +335,7 @@ fn params(command: &Command, flags: &[String]) -> Result<Json, Error> {
     Ok(params.into())
 }
 
-/// Of everything in short, of scripts with all that an agent needs, or of one command. It needs no
+/// Of everything in short, of scripts with all that an agent needs, or of some commands. It needs no
 /// document.
 fn help(words: &[String], files: impl IntoIterator<Item = Sources>) -> Result<String, Error> {
     let (mut commands, mut types) = (commands(), nesso_types());
@@ -370,24 +370,35 @@ fn help(words: &[String], files: impl IntoIterator<Item = Sources>) -> Result<St
     } else if first == "plugin" {
         text += include_str!("cli/help-plugin.txt");
     } else {
-        let command = find(&words.join("."), commands)?;
-        let typed = command.id.replace('.', " ");
-        writeln!(text, "nesso {typed}\n{}", command.label).ok();
-        for (name, field) in &command.params {
-            let optional = if field.required { "" } else { " (optional)" };
-            let expected = match &command.dialogs.opens {
-                Some((file, extensions)) if file == name => {
-                    format!("the path of a file: {}", extensions.join(", "))
-                }
-                _ => expected(&field.kind),
-            };
-            writeln!(text, "  --{name}  {expected}{optional}").ok();
+        let id = words.join(".");
+        // `nesso help concept` explains all of them.
+        let group = format!("{id}.");
+        let (mut asked, others): (Vec<_>, Vec<_>) = commands
+            .into_iter()
+            .partition(|it| it.id.starts_with(&group));
+        if asked.is_empty() {
+            asked.push(find(&id, others)?);
         }
-        text += match command.dialogs.returns {
-            None => "",
-            Some(Returns::File) => "Prints a file.",
-            Some(Returns::Picture) => ONLY_WINDOW,
-        };
+        for command in asked {
+            let typed = command.id.replace('.', " ");
+            writeln!(text, "nesso {typed}\n{}", command.label).ok();
+            for (name, field) in &command.params {
+                let optional = if field.required { "" } else { " (optional)" };
+                let expected = match &command.dialogs.opens {
+                    Some((file, extensions)) if file == name => {
+                        format!("the path of a file: {}", extensions.join(", "))
+                    }
+                    _ => expected(&field.kind),
+                };
+                writeln!(text, "  --{name}  {expected}{optional}").ok();
+            }
+            text += match command.dialogs.returns {
+                None => "",
+                Some(Returns::File) => "Prints a file.",
+                Some(Returns::Picture) => ONLY_WINDOW,
+            };
+            text = format!("{}\n\n", text.trim_end());
+        }
     }
     Ok(text.trim_end().into())
 }

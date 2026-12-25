@@ -2,7 +2,7 @@ Nesso from the terminal.
 
   nesso COMMAND --PARAMETER VALUE    runs a command: nesso concept create --name Sleep
   nesso run FILE                     runs a script, which can also read
-  nesso help COMMAND                 explains a command: nesso help concept create
+  nesso help COMMAND                 explains a command, or all of a kind: nesso help concept
   nesso help run                     explains scripts, record types, answers, and permissions
   nesso help plugin                  explains how to write a plugin, to add what Nesso lacks
 

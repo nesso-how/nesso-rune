@@ -306,6 +306,13 @@ fn help_needs_no_document() {
     let one = "nesso tally test\nTest it\n  --times  a finite number (optional)";
     assert_eq!(ask(&["help", "tally", "test"]).as_deref(), Ok(one));
     assert_eq!(ask(&["tally", "test", "--help"]).as_deref(), Ok(one));
+    assert_eq!(ask(&["help", "tally"]).as_deref(), Ok(one));
+    let group = ask(&["help", "concept"]).unwrap();
+    assert!(group.starts_with("nesso concept create\n"), "{group}");
+    assert!(
+        group.contains("(optional)\n\nnesso concept delete\n"),
+        "{group}"
+    );
     let plugin = ask(&["help", "plugin"]).unwrap();
     assert!(plugin.contains("nesso plugin new"), "{plugin}");
     assert_eq!(ask(&["plugin"]).as_ref(), Ok(&plugin));

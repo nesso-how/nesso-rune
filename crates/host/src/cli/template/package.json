@@ -4,6 +4,8 @@
   "nesso": {
     "id": "my-plugin",
     "api": "0.1",
+    "label": "my-plugin",
+    "description": "Keeps track of the concepts you have checked",
     "types": {
       "check": {
         "version": 1,

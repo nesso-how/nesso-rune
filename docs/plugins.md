@@ -47,7 +47,7 @@ It is the `nesso` field of `package.json`, so it can be read without running cod
 - A field is `text`, `number`, `boolean`, `date`, or a reference, and required unless it says `"optional": true`. An optional reference is `{ "ref": "group", "optional": true }`. A record type with a key adds `"key": ["membership"]`.
 - What the plugin declares has a short name, to which Nesso adds the plugin's id: `answer` becomes `review.answer`. So a plugin can't declare anything in another's name. Everywhere else names are full, even for its own types.
 - The id can't be the first part of one of Nesso's commands, such as `project`, nor `help`, `mcp`, `plugin`, or `run`, nor that of a plugin already enabled.
-- A section says the record type it is about in `for`. With `several` it is also there when more than one is selected, and with `view`, such as `"view": "review"`, only while that view of the same plugin is shown.
+- A section says the record type it is about in `for`, and is there when one record of it is selected, under its label. With `several` it is also there when more than one is, and with `view`, such as `"view": "review"`, only while that view of the same plugin is shown.
 - A label, or the description, is a plain text, or one by language, such as `{ "en": "Review", "it": "Ripasso" }`, as in `nesso.text`.
 - `read` and `write` list record types of Nesso; `write` includes reading. A plugin can always read and write its own types, and can't reach those of others.
 - `"read": "all"` and `"write": "all"`, instead of a list, are every type in the document, those of other plugins too. They are about records only: declaring a type, undoing, and running the commands of other plugins stay as refused as without them.
@@ -106,7 +106,7 @@ export const sections = {
 | `fromNow(date)` | gives how far a date is, in the language of the window, such as "in 3 days" or "2 hours ago". It counts as calling `now` |
 
 - **English is required** in a text by language, and shows where a translation is missing. Each text is next to where it is used, so there are no files of messages, nor keys to keep aligned. The language stays the same as long as the plugin runs.
-- A date is a number, in milliseconds since 1970 UTC, and a reference is `{ "@id": id }`. In an update, `null` clears a field. In the parameters of a command a reference is a plain id, as in Nesso's commands. `NaN` and infinity are refused.
+- A date is a number, in milliseconds since 1970 UTC. `Date` has the time zone of the computer, but no names of days and months in the language of the window: `toLocaleDateString` gives `2026-12-25`. A reference is `{ "@id": id }`. In an update, `null` clears a field. In the parameters of a command a reference is a plain id, as in Nesso's commands. `NaN` and infinity are refused.
 - **The `fields` of `get` and `list`** are the names of those to give, such as `nesso.get(id, ["name"])`; without them, all. One that the record type doesn't have is an error, and an optional one that is empty is missing from the answer. In a view, ask only for what it uses: it is drawn again when any of them changes.
 - A type with a key needs no `id` in `create`; any other does.
 - An `update` needs a record that was there before its `apply`: one created in the same batch gets all its fields in `create`.
@@ -195,6 +195,7 @@ They come from `nesso`, and take their look from the theme:
 - A `Text` goes on in the next line when it doesn't fit. In a row without `wrap`, texts narrow down to their longest word to leave room for the rest.
 - `Text`, `Button`, `Item`, and `Note` hold only text, and in the others that hold something a text goes in a `Text`. Two components on the same line with a space between them have a text there too.
 - **A `shortcut`** is `Space`, `Escape`, a digit in quotes, or a letter other than F, which is the app's. It works while the button is on screen and enabled, and no field, dialog, menu, or list, such as the Explorer after a click there, has the keys. After a click on a button or an `Item`, Space presses that one again as long as it is on screen. Holding a key presses once. Escape first closes or deselects what the app has open. Of two buttons with the same key, the last one drawn has it.
+- Leaving something out and giving it as `undefined` are the same.
 - Any of them takes a `key`. In a list that changes, give each item its own. A `key` on a function of yours does nothing: pass it on to the component it returns.
 - **The `onChange({ phase, color })` of a `ColorPicker`** gets `move` for a color to show without saving it, then `end` with the choice, or `cancel`. "No color" is an `end` without `color`. The picker closes with a `cancel` if the project, the selection, the view, or the closed sections change, because its `onChange` is about the records it was opened with.
 - Anything else, or a value of the wrong kind, stops the view with an error that says what is accepted. So do the elements of Rune, both from `require("@rune/ui")` and as tags such as `<row>`: they change with Rune, and a plugin has to keep working.
