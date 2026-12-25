@@ -44,6 +44,7 @@ fn the_window_reopens_as_it_was() {
     window.frame();
     let project = window.ui.state.explorer.open.clone();
     assert!(project.is_some());
+    window.click_on("tree-item", "Projects");
     let filter =
         json!([{ "project": project, "hidden": true }, { "group": null, "hidden": false }]);
     let marks = Filter::from_json(&filter);
@@ -58,6 +59,7 @@ fn the_window_reopens_as_it_was() {
     assert_eq!(panels(&window), [(300.0, true), (400.0, false)]);
     assert_eq!(window.ui.state.zoom.steps(), 1);
     assert_eq!(window.ui.state.explorer.open, project);
+    assert!(window.ui.state.explorer.closed().eq(["ungrouped"]));
     assert_eq!(window.ui.state.place, Some(normal));
     assert_eq!(window.ui.state.graph.filter.to_json(), filter);
     assert!(window.ui.state.graph.closed.contains(&None));
@@ -86,6 +88,7 @@ fn what_cannot_be_read_keeps_its_default() {
         (
             r#"{ "project": 1, "explorer": 300, "details": "wide",
               "explorer-open": false, "details-open": 0, "filter": 1, "closed-groups": [1],
+              "explorer-closed": [1, "gone"],
               "window": { "position": [1e99, 0],
               "size": [-1, 5], "scale": 1 } }"#,
             [(300.0, false), defaults[1]],

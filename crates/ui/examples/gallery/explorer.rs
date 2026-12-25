@@ -129,6 +129,7 @@ pub fn tree(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
             });
         RowExtras {
             current: g.explorer.open == row.id,
+            position: tree::position(&g.explorer.projects, row.id),
             action: (row.depth > 0 && !row.is_disabled()).then(|| action.build(theme)),
             action_shown: g.explorer.menu.as_ref().is_some_and(|(id, _)| id == row.id),
             label: item.name.clone(),

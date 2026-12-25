@@ -8,8 +8,8 @@ use rune::theme::{for_blend, srgb_encode};
 use rune::{Color, Shadow, TextStyle, color::hex, color::oklch};
 use rune_kit::{
     ButtonMetrics, CheckboxColors, DialogMetrics, FieldMetrics, IconButtonMetrics, Kit,
-    MenuMetrics, PaletteFocus, PaletteSeed, PopupRowMetrics, SwitchMetrics, TooltipAppearance,
-    TooltipStyle, legible, over,
+    MenuMetrics, PaletteFocus, PaletteSeed, PopupRowMetrics, SegmentedMetrics, SwitchMetrics,
+    TooltipAppearance, TooltipStyle, legible, over,
 };
 
 use crate::icons;
@@ -240,6 +240,11 @@ fn build(color: &impl Fn(&str, bool) -> Color, dark: bool) -> Kit {
         inset: 2.0,
     };
     kit.metrics.switch = Some(switches);
+    // The backgrounds of two tabs don't touch.
+    kit.metrics.segmented = Some(SegmentedMetrics {
+        gap: 2.0,
+        ..SegmentedMetrics::kit(&kit)
+    });
     kit.metrics.popup_row = Some(PopupRowMetrics {
         height: 36.0,
         ..PopupRowMetrics::kit(&kit)

@@ -204,11 +204,6 @@ The navbar stays as in the current Nesso. A plugin adds nothing to the Explorer,
 - **Section:** a block in the right panel. Still to build is reordering and hiding them, once there are at least two.
 - **Commands:** in the "…" menu of the navbar.
 
-**Explorer and navbar,** still to build:
-
-- **A little space between what can be highlighted:** the buttons and rows of the Explorer, and the tabs of the navbar, such as Map and Review. Today the background of the one under the pointer touches that of the one that is open.
-- **Groups stay as they were left,** open or closed, when the app opens again. It is state of the window, so it goes in `window.json`.
-
 **Shortcuts** also go in `settings.json`, which will be included in the backup.
 
 The right panel shows the details of what is selected, whichever view is open. No plugin takes over the whole panel.

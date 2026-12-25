@@ -63,6 +63,7 @@ pub fn collect(nesso: &Nesso) -> Json {
         "project": nesso.explorer.open,
         "filter": nesso.graph.filter.to_json(),
         "closed-groups": closed,
+        "explorer-closed": nesso.explorer.closed().collect::<Vec<_>>(),
         "explorer": nesso.sidebar.width(),
         "details": nesso.details.pane.width(),
         "explorer-open": nesso.sidebar.is_open(),
@@ -75,6 +76,9 @@ pub fn collect(nesso: &Nesso) -> Json {
 /// Before the document opens, which then closes the project if it isn't there any more.
 pub fn apply(nesso: &mut Nesso, window: &Json) {
     nesso.explorer.open = window["project"].as_str().map(str::to_owned);
+    let closed = window["explorer-closed"].as_array().into_iter().flatten();
+    let closed = closed.filter_map(|id| id.as_str().map(str::to_owned));
+    nesso.explorer.remembered = closed.collect();
     // What isn't there any more leaves these too.
     nesso.graph.show_only(Filter::from_json(&window["filter"]));
     let closed = window["closed-groups"].as_array().into_iter().flatten();
