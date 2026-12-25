@@ -3,27 +3,27 @@
 mod plugins;
 
 use crate::{
-    commands, details, explorer,
+    backups, commands, details, explorer,
     messages::{About, explain},
     plugins::{bundled, themes, use_theme},
     window::{Nesso, Phase},
     zoom,
 };
-use nesso_host::{Choices, Error, choices, choose as write, off};
+use nesso_host::{Choices, Error, choices, choose as write, off, storage::Problems};
 use nesso_ui::components::logo::logo;
 use nesso_ui::components::select::{SelectState, select};
-use nesso_ui::components::settings::{
-    Pages, heading, outside_link, problem, rows, setting, settings,
-};
+use nesso_ui::components::settings::{Pages, heading, outside_link, rows, setting, settings};
 use nesso_ui::components::tabs::options;
 use nesso_ui::components::theme_cards::{ThemeCard, theme_cards};
 use nesso_ui::{Theme, icons, language, t};
-use rune::{ColorScheme, El, Icon, MenuItem, Tx, col, text};
+use rune::{ColorScheme, El, Icon, MenuItem, Tx, col, el, text};
 use serde_json::{Value as Json, json};
 use std::{collections::VecDeque, mem, path::Path};
 
 /// What opens them.
 pub const KEY: &str = "settings";
+/// The key of their dialog.
+pub const DIALOG: &str = "settings-dialog";
 
 #[derive(Default)]
 pub struct Settings {
@@ -152,27 +152,32 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
     let Some(shown) = nesso.settings.page else {
         return;
     };
-    let pages: [(&'static Icon, &str, Page); 3] = [
+    let pages: [(&'static Icon, &str, Page); 4] = [
         (&icons::SLIDERS, t!("settings.general"), general),
         (&icons::PACKAGE, t!("settings.plugins"), plugins::page),
+        (&icons::HISTORY, t!("settings.backups"), backups::view),
         (&icons::INFO, t!("settings.about"), about),
     ];
     let mut lists = Vec::new();
-    let problem = nesso.refused.as_deref().map(|why| {
-        problem(theme, t!("notice.refused"), why, |nesso: &mut Nesso| {
-            nesso.refused = None;
-        })
-    });
     let content = pages[shown].2(nesso, theme, &mut lists);
-    let content = content.gap(24.0).children(problem);
+    // These messages stay over it, so what is under them must be able to scroll out.
+    let covered = nesso.problems != Problems::default();
+    let content = content.gap(24.0).children(covered.then(|| el().h(136.0)));
     let pages = Pages {
-        key: "settings-dialog",
+        key: DIALOG,
         title: t!("settings"),
         names: &pages.map(|(icon, name, _)| (icon, name)),
         shown,
         close: t!("system.close"),
     };
-    let choose = |nesso: &mut Nesso, page| nesso.settings.page = Some(page);
+    let choose = |nesso: &mut Nesso, page| {
+        nesso.settings.page = Some(page);
+        // The page of the backups shows what is on disk now.
+        let show = |nesso: &mut Nesso, tx: &mut Tx| {
+            backups::handle(nesso, backups::Event::Open, tx);
+        };
+        nesso.handle.update(show);
+    };
     let close = |nesso: &mut Nesso, _: &mut Tx| nesso.settings.page = None;
     settings(theme, &pages, choose, close, content)
         .open(true)

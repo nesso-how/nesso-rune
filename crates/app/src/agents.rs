@@ -134,6 +134,16 @@ pub fn run(nesso: &mut Nesso, command: Waiting, access: Option<Access>, tx: &mut
     }
 }
 
+/// Drops the commands that wait for the person, as while the document closes: another document is
+/// going to take its place.
+pub fn drop_waiting(nesso: &mut Nesso) {
+    for (_, phase) in &mut nesso.agents.requests {
+        if let Phase::Asked(waiting) | Phase::Saving(_, waiting) = phase {
+            waiting.clear();
+        }
+    }
+}
+
 fn on_event(nesso: &mut Nesso, agent: &str, event: Event<Waiting>, tx: &mut Tx) {
     let requests = &mut nesso.agents.requests;
     let known = requests.iter().position(|(it, _)| it == agent);

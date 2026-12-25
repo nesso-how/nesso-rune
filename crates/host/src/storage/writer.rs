@@ -1,7 +1,7 @@
 //! The thread that writes to disk what has already changed in memory.
 
 use super::{
-    backup::{Owned, back_up, day},
+    backup::{self, Owned, day},
     database::{self, Change},
 };
 use crate::Error;
@@ -18,6 +18,9 @@ pub enum Message {
     Retry,
     /// Tries to write everything, then says whether it did.
     Save(Sender<Result<(), Error>>),
+    /// For the backups.
+    ChooseFolder(PathBuf, Sender<Result<(), Error>>),
+    Copy(PathBuf, Sender<Result<(), Error>>),
     #[cfg(test)]
     Do(Box<dyn FnOnce(&Connection) + Send>),
 }
@@ -58,7 +61,7 @@ impl Writer {
                 message => message,
             };
             let mut retry = false;
-            let mut askers = Vec::new();
+            let (mut askers, mut folders, mut copies) = (Vec::new(), Vec::new(), Vec::new());
             for message in std::iter::once(message).chain(inbox.try_iter()) {
                 match message {
                     // Only the last of each is needed: a note is written again at every letter,
@@ -68,6 +71,8 @@ impl Writer {
                     }
                     Message::Retry => retry = true,
                     Message::Save(answer) => askers.push(answer),
+                    Message::ChooseFolder(to, answer) => folders.push((to, answer)),
+                    Message::Copy(to, answer) => copies.push((to, answer)),
                     #[cfg(test)]
                     Message::Do(run) => run(&self.db),
                 }
@@ -86,9 +91,21 @@ impl Writer {
                 // Nobody is left to tell if the caller has stopped waiting.
                 answer.send(saved.clone()).ok();
             }
+            for (to, answer) in copies {
+                let copied = saved.clone();
+                let copied = copied.and_then(|()| backup::save_copy(&self.db, &self.folder, &to));
+                answer.send(copied).ok();
+            }
             let due = changed && day((self.clock)()) != backup_day;
             if saved.is_ok() && (due || retry && self.problems.backup.is_some()) {
                 backup_day = self.back_up();
+            }
+            for (chosen, answer) in folders {
+                let done = backup::choose_backup_folder(&self.folder, &chosen);
+                if done.is_ok() {
+                    backup_day = self.back_up();
+                }
+                answer.send(done).ok();
             }
         }
         // An error leaves the `-wal` in place, and the next opening reads it.
@@ -99,7 +116,7 @@ impl Writer {
     /// Returns the day it was tried.
     fn back_up(&mut self) -> i64 {
         let now = (self.clock)();
-        let error = back_up(&self.db, &self.folder, now).err();
+        let error = backup::back_up(&self.db, &self.folder, now).err();
         self.report(|problems| problems.backup = error);
         day(now)
     }

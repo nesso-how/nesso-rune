@@ -536,9 +536,9 @@ fn a_restored_backup_replaces_the_document() {
     let invalid = folder.0.join("backups/invalid");
     fs::write(&invalid, "nothing").unwrap();
     let error = restore(&folder.0, &invalid, NOW).unwrap_err();
-    assert_eq!(error.code, ErrorCode::Damaged);
+    assert_eq!(error.code, ErrorCode::UnusableBackup);
     fs::remove_file(invalid).unwrap();
-    fs::remove_file(folder.0.join("backups/nesso.part")).unwrap();
+    fs::remove_file(folder.0.join("nesso.part")).unwrap();
     assert_eq!(folder.files(), before, "nothing was set aside");
 
     restore(&folder.0, &backup.path, NOW + 1_000).unwrap();
@@ -697,6 +697,7 @@ fn a_failed_backup_leaves_the_older_ones() {
     assert!(!backup_folder.join("nesso.part").exists());
 }
 
+mod backups;
 mod recovery;
 
 /// Another process, which runs one ignored test on a folder.

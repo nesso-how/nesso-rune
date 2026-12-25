@@ -194,6 +194,7 @@ nesso.db                                      the document
 nesso.db-wal                                  SQLite's log, while open or after a crash
 backups/nesso-2026-12-22T091500Z.db           one a day, UTC
 backups/nesso.part                            a copy in progress, never taken for a backup
+nesso.part                                    the copy of a backup being restored
 nesso-unreadable-2026-12-22T101500Z.db        set aside, with the files SQLite keeps next to it
 nesso-unreadable-2026-12-22T101500Z-backups/  set aside by starting from empty
 window.json                                   what the window remembers
@@ -245,13 +246,17 @@ A declaration is written as in a plugin's manifest, always in the shortest form:
 
 ### Backups
 
-- One a day, keeping the last seven: after opening, or after the first change of a new day if the app stays open. The day is the UTC one, which needs no time zones.
-- If the document is the same as in the latest backup, no other is made, so the seven are seven different versions. The documents are compared, not the files, which differ also after an undo or a restore. A latest backup that can't be read doesn't count.
-- The copy is made with `VACUUM INTO`, under the name `nesso.part`. It must open as a document and be on disk, file and folder, before the oldest backup is deleted.
+- One a day, keeping those of the latest seven days that have one: after opening, or after the first change of a new day if the app stays open. The day is the UTC one, which needs no time zones.
+- If the document is the same as in the latest backup, no other is made, so days without changes don't push out older versions. The documents are compared, not the files, which differ also after an undo or a restore. A latest backup that can't be read doesn't count.
+- The copy is made with `VACUUM INTO`, under the name `nesso.part`. It must open as a document and be on disk, file and folder, before older backups are deleted.
 - If a backup fails, saving goes on and the caller is told. It is tried again with `retry`, at the next opening, or the next day, not at every change: with a full disk that would slow everything down.
 - **Restoring** checks a copy of the backup, sets the document aside, and then puts the copy in its place. The files SQLite keeps next to the document move with it: a log left there would be applied to the restored one. If the computer stops halfway, the document is `missing`, and restoring again works. Nothing set aside is ever deleted.
 - **Starting from empty** sets aside the document, if there is one, and then the backups, or those of the new document would replace them one by one. The backups go last, so until then they can still be restored.
 - `recovery` says whether a document that didn't open can be replaced, which is only if it is `damaged` or `missing`, and finds the latest backup that can be read. Both ways of replacing it check again under the lock, and do nothing if it opens: another window may have replaced it in the meantime.
+
+- **Restoring over a document that opens** adds it to the backups first, without deleting the oldest, which can be the one to restore. A day can so have several, and they go only with their day: trying one copy after another doesn't push out the older ones, or the person would lose some before looking at them. Only the oldest day can go, once, if today had no copy yet: the restored document becomes today's. The added one is dated after the latest, also if the clock was once ahead, or it would be the first to go. Then the copy replaces it in one step, so the computer can stop at any moment.
+- **In a folder the person chose,** each document has a folder of its own, such as `nesso-1f0c…`: two computers can use one disk, and deleting the old ones never touches the backups of the other. The settings have its path, not the one of the folder it is in, because it is made only when the person chooses: if it is gone, the disk isn't there, and making it again would write on the disk under it. Going back to the default folder forgets it, so the same disk then gets a new one. So does starting from empty, and the new document gets another in the same folder, or the default one if the disk isn't there. The backups made before a choice stay where they were, and `recovery` looks in both places.
+- **A copy saved anywhere** is written next to where it goes and replaces what is there only once whole. It can't go among Nesso's own files.
 
 ## Components
 
@@ -295,9 +300,10 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 - **Its phases** need no `Attempt`: each happens once at a time, so no answer can be taken for another.
 - **Changes** all go through one function, which runs commands as the person and then redraws the window.
 - **Errors** a person can meet are said in their language by `explain`, in `messages.rs`, from the code of the error. The others are for who writes plugins or shouldn't happen, and stay in English, as does the reason inside.
-- **Closing** first saves the text being written, then waits for the disk, and asks whether to close anyway if something can't be saved. When the system is logging out or shutting down the window blocks until it is saved, because asking to wait would cancel the logout.
+- **Closing** first saves the text being written, then waits for the disk, and asks whether to close anyway if something can't be saved. When the system is logging out or shutting down the window blocks until it is saved, because asking to wait would cancel the logout. Only while a backup is being restored does it ask to wait: that takes a moment, and nothing is lost. A restore that fails is said instead of closing, or the person would believe it worked.
+- **While a backup is restored** the window has no document, so commands are refused as while it closes, and what was waiting, such as the request of an agent, is dropped: it was about the document of before.
 - **When the document doesn't open**, restoring a backup is never automatic, because it loses what changed after it.
-- **The settings** are in `settings.json`: `"theme"`, `"dark"`, true or false, `"language"`, `"plugins"`, as in `{ "review": false }`, and the permissions of agents. Without `"dark"` or `"language"`, Nesso follows the system. A plugin that isn't named is on, so a new one starts on. They are apart from `window.json` because losing the width of a panel doesn't matter, while losing a choice does: if the file can't be read, Nesso says so and never overwrites it. A mistake in another choice turns no plugin on: which are off is read apart. They aren't in the database, so they can be read before the document opens, even a damaged one, and corrected by hand. A choice applies only once it is saved, so what is on screen is never something that would be lost.
+- **The settings** are in `settings.json`: `"theme"`, `"dark"`, true or false, `"language"`, `"plugins"`, as in `{ "review": false }`, `"backups"`, the full path of the folder for this document alone, and the permissions of agents. Without `"dark"` or `"language"`, Nesso follows the system. A plugin that isn't named is on, so a new one starts on. They are apart from `window.json` because losing the width of a panel doesn't matter, while losing a choice does: if the file can't be read, Nesso says so and never overwrites it. A mistake in another choice turns no plugin on and stops no backup: which are off, and where the backups go, are read apart. They aren't in the database, so they can be read before the document opens, even a damaged one, and corrected by hand. A choice applies only once it is saved, so what is on screen is never something that would be lost.
 - **The theme** is read before the window exists, so it never opens in one and changes to another. If it isn't there, the window opens in Kernel and says why. Themes are plugins, but run no code and need no document, so the host refuses to enable one. A scene reads no settings: `NESSO_THEME=mist` gives it a theme.
 - **Undo has two levels.** In a field it is the field's own. Outside, all that was written in one visit is one step; looking at another window doesn't end the visit. `finish_edit` saves what is left in a field before a change of selection, another command, or closing, so undo goes back in the order things were done. If saving is refused, the text stays in its field.
 - **`window.json`** keeps how the window was left, and is written on closing while the document is still locked, so two windows never write it at once. What can't be read there keeps its default, without an error: nothing in it is worth one. On Wayland, Rune reports neither position nor size.
@@ -333,7 +339,7 @@ The field edits the Markdown itself and only hides its syntax, so what isn't tou
 
 Each scene brings its own made-up document in a temporary folder, deleted when it ends, so `--scene` never opens the real one, nor touches `window.json`: `cargo run -p nesso-app -- --scene explorer`. The tests press keys and click in the same scenes, without a window.
 
-- Its records always have the same ids, so two images of a scene differ only if something changed, except in `damaged`, which shows the time.
+- Its records always have the same ids, so two images of a scene differ only if something changed, except in `damaged` and those of the backups, which show the time.
 - Where something moves for a while, as in the graph, `--at 12` is needed instead of `--settle`.
 - A `--script` holds a key such as Shift with `{"t":0.4,"modifier":"ShiftLeft","down":true,"mods":"shift"}`.
 - Scenes and tests are in English whatever the system speaks; `NESSO_LANGUAGE=it` chooses the language.

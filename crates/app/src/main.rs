@@ -1,6 +1,7 @@
 //! The `nesso` program: the window or, with a command, the CLI. MCP comes later.
 
 mod agents;
+mod backups;
 mod center;
 mod cli;
 mod clipboard;

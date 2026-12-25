@@ -2,6 +2,7 @@
 
 use crate::{
     agents::{self, Agents},
+    backups::Backups,
     center,
     clipboard::{self, Clipboard},
     colors::{self, Picker},
@@ -21,13 +22,16 @@ use nesso_core::{Author, Document, Permissions};
 use nesso_host::{
     Caller, Error, Plugins, Sources,
     cli::listen,
-    storage::{Problems, Recovery, Storage, recovery, restore, start_from_empty, when_free},
+    storage::{
+        Backup, Problems, Recovery, Storage, go_back, recovery, restore, start_from_empty,
+        when_free,
+    },
 };
 use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::panel_header::{HEIGHT, after_button, window_header};
 use nesso_ui::components::scene::Camera;
 use nesso_ui::components::split_view::{PaneState, pane, split_view};
-use nesso_ui::{Theme, root, t, theme, tooltips};
+use nesso_ui::{Theme, language::recent, root, t, theme, tooltips};
 use rune::machine::Effects;
 use rune::{
     AppHandle, Cx, El, Icon, Key, KeyEvent, Mods, QuitReason, QuitResponse, Tx, WindowPlacement,
@@ -59,6 +63,7 @@ pub struct Nesso {
     pub agents: Agents,
     pub clipboard: Clipboard,
     pub settings: Settings,
+    pub backups: Backups,
     pub problems: Problems,
     /// Those of the open document. Shared, because a command of theirs changes the rest of this.
     pub plugins: Rc<Plugins>,
@@ -82,10 +87,15 @@ pub enum Phase {
     NotOpen(NotOpen),
     /// The storage is with the task that closes it.
     Closing,
+    /// The same for the one that puts a backup in place of the document. Then it closes, if the
+    /// person has asked meanwhile and it worked.
+    Restoring {
+        close: bool,
+    },
 }
 
 /// Why the document isn't open, and what can replace it, if that helps.
-pub type NotOpen = (Error, Option<Recovery>);
+pub type NotOpen = (Error, Option<Box<Recovery>>);
 
 /// What to open.
 pub enum Start {
@@ -98,6 +108,9 @@ pub enum Start {
 pub enum Event {
     Opened(Result<Box<Storage>, NotOpen>),
     Replace(Start),
+    Restore(Backup),
+    /// With the document open now, and what went wrong if it is still the one from before.
+    Restored(Result<Box<Storage>, NotOpen>, Result<Backup, Error>),
     Close,
     Closed(Result<(), (Box<Storage>, Error)>),
 }
@@ -105,6 +118,8 @@ pub enum Event {
 enum Effect {
     Open(PathBuf, Start),
     Show,
+    Restore(Box<Storage>, Backup),
+    ShowRestored(Result<Backup, Error>),
     Save(Box<Storage>),
     WarnUnsaved(Error),
     Quit,
@@ -120,8 +135,25 @@ fn step(phase: &mut Phase, event: Event) -> Effects<Effect> {
             let open = Effect::Open(recovery.folder, start);
             (Phase::Opening, Effects::one(open))
         }
-        (Phase::Open(storage), Event::Close) => {
+        (Phase::Open(storage), Event::Restore(backup)) => (
+            Phase::Restoring { close: false },
+            Effects::one(Effect::Restore(storage, backup)),
+        ),
+        (Phase::Restoring { .. }, Event::Close) => {
+            (Phase::Restoring { close: true }, Effects::none())
+        }
+        (Phase::Restoring { close: true }, Event::Restored(Ok(storage), Ok(_)))
+        | (Phase::Open(storage), Event::Close) => {
             (Phase::Closing, Effects::one(Effect::Save(storage)))
+        }
+        // If it failed, also when closing: the person would believe it worked.
+        (Phase::Restoring { .. }, Event::Restored(Ok(storage), done)) => (
+            Phase::Open(storage),
+            Effects::one(Effect::ShowRestored(done)),
+        ),
+        (Phase::Restoring { close: false }, Event::Restored(Err(why), _))
+        | (Phase::Restoring { close: true }, Event::Restored(Err(why), Err(_))) => {
+            (Phase::NotOpen(why), Effects::none())
         }
         (Phase::Closing, Event::Closed(Err((storage, error)))) => (
             Phase::Open(storage),
@@ -129,7 +161,8 @@ fn step(phase: &mut Phase, event: Event) -> Effects<Effect> {
         ),
         (Phase::Closing, Event::Closed(Ok(())))
         // Until it is open, there is nothing to lose: replacing it can stop anywhere.
-        | (Phase::Opening | Phase::NotOpen(_), Event::Close) => {
+        | (Phase::Opening | Phase::NotOpen(_), Event::Close)
+        | (Phase::Restoring { close: true }, Event::Restored(Err(_), Ok(_))) => {
             (Phase::Closing, Effects::one(Effect::Quit))
         }
         (phase, _) => (phase, Effects::none()),
@@ -158,6 +191,7 @@ impl Nesso {
             agents: Agents::default(),
             clipboard: Clipboard::default(),
             settings,
+            backups: Backups::default(),
             problems: Problems::default(),
             plugins: Rc::new(plugins::none(camera.clone(), handlers.clone())),
             handlers,
@@ -255,6 +289,25 @@ impl Nesso {
         match effect {
             Effect::Open(folder, start) => self.load(Ok(folder), start),
             Effect::Show => self.start(plugins::bundled()),
+            Effect::Restore(storage, backup) => {
+                let restore = self.restoring(storage, backup);
+                self.work("restore backup", restore, Self::handle);
+            }
+            Effect::ShowRestored(done) => {
+                self.enable_plugins(plugins::bundled());
+                match done {
+                    Ok(backup) => {
+                        self.show();
+                        let date = recent(backup.date, now());
+                        messages::say(self, t!("notice.restored", date = date), false, tx);
+                    }
+                    Err(error) => {
+                        // The document is the same: what was written meanwhile stays.
+                        details::show_changes(self);
+                        self.refused = Some(explain(&error, About::Document));
+                    }
+                }
+            }
             Effect::Save(storage) => {
                 self.work("close document", self.closing(storage), Self::handle);
             }
@@ -273,6 +326,46 @@ impl Nesso {
             // If it fails, the window opens as the time before.
             folder.and_then(|folder| remembered::write(&folder, &window).ok());
             Event::Closed(storage.close())
+        }
+    }
+
+    /// Goes back to a backup, after saving what is being written.
+    pub fn restore(&mut self, backup: Backup, tx: &mut Tx) {
+        colors::close(self, tx);
+        explorer::finish_rename(self);
+        self.settings.page = None;
+        if !details::finish_edit(self) {
+            return;
+        }
+        // What has started is about the document of before.
+        agents::drop_waiting(self);
+        self.commands = Commands::default();
+        self.clipboard = Clipboard::default();
+        self.done = None;
+        self.refused = None;
+        self.handle(Event::Restore(backup), tx);
+    }
+
+    /// What restores a backup, and then opens the document, whichever it is now.
+    fn restoring(
+        &self,
+        storage: Box<Storage>,
+        backup: Backup,
+    ) -> impl FnOnce() -> Event + Send + use<> {
+        let (folder, handle) = (self.data_folder(), self.handle.clone());
+        move || {
+            if let Err((storage, error)) = storage.close() {
+                return Event::Restored(Ok(storage), Err(error));
+            }
+            // The next opening tells its own.
+            handle.update(|nesso, _| nesso.problems = Problems::default());
+            let done = when_free(|| go_back(&folder, &backup.path, now()));
+            let on_problems = move |problems: &Problems| {
+                let problems = problems.clone();
+                handle.update(|nesso, _| nesso.problems = problems);
+            };
+            let opened = load(&folder, Start::Document, on_problems);
+            Event::Restored(opened, done.map(|()| backup))
         }
     }
 
@@ -401,7 +494,7 @@ pub fn load(
     match opened {
         Ok(storage) => Ok(Box::new(storage)),
         Err(error) => Err(match recovery(folder, &error) {
-            Ok(recovery) => (replaced.err().unwrap_or(error), recovery),
+            Ok(recovery) => (replaced.err().unwrap_or(error), recovery.map(Box::new)),
             Err(error) => (error, None),
         }),
     }
@@ -558,7 +651,7 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
                 content.key(key).w_full().grow(1.0).min_h(0.0)
             }))
     };
-    overlays.push(messages::toasts(nesso, theme));
+    overlays.push(messages::toasts(nesso, theme, cx.window_size()));
     let window = match &nesso.phase {
         Phase::Opening => main((system.leading, system.trailing), el(), Vec::new(), None),
         Phase::NotOpen(why) => {
@@ -570,7 +663,7 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
                 Some(why),
             )
         }
-        Phase::Open(_) | Phase::Closing => {
+        Phase::Open(_) | Phase::Closing | Phase::Restoring { .. } => {
             search::view(nesso, theme, &mut overlays);
             import::view(nesso, theme, &mut overlays);
             commands::view(nesso, theme, &mut overlays);

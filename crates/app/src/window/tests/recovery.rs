@@ -3,7 +3,7 @@ use nesso_host::ErrorCode;
 
 fn recovery(nesso: &Nesso) -> Option<&Recovery> {
     match &nesso.phase {
-        Phase::NotOpen((_, recovery)) => recovery.as_ref(),
+        Phase::NotOpen((_, recovery)) => recovery.as_deref(),
         _ => None,
     }
 }

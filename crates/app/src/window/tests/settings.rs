@@ -120,11 +120,53 @@ fn a_choice_that_cannot_be_saved_does_not_apply() {
     assert_eq!(nesso.settings.choices, Default::default());
     assert_eq!(theme(false).c.bg_base, before);
     assert_eq!(fs::read_to_string(file(&window)).unwrap(), "{ theme");
+}
 
-    // The one of the message comes before the one of the dialog.
-    window.click("Close");
-    assert_eq!(window.ui.state.refused, None);
-    assert!(window.ui.state.settings.page.is_some());
+#[test]
+fn the_messages_over_the_settings_can_be_pressed_with_the_pointer_and_the_keyboard() {
+    let refused = |window: &mut Window| {
+        window.update(|nesso| nesso.refused = Some("why".into()));
+    };
+    for zoom in [0, 2] {
+        let mut window = Window::scene("settings-backups");
+        window.update(move |nesso| nesso.zoom = crate::zoom::Zoom::new(zoom));
+        refused(&mut window);
+        // Back from the first thing in the dialog.
+        let shift = Mods {
+            shift: true,
+            ..Mods::default()
+        };
+        window.press_with(shift, Key::Tab);
+        window.press(Key::Text(" ".into()));
+        assert_eq!(window.ui.state.refused, None);
+
+        refused(&mut window);
+        // Its button comes before the one of the dialog.
+        window.click("Close");
+        assert_eq!(window.ui.state.refused, None);
+        assert_eq!(window.ui.state.settings.page, Some(2));
+
+        refused(&mut window);
+        window.click_at((20.0, 300.0));
+        assert_eq!(window.ui.state.settings.page, None);
+    }
+}
+
+#[test]
+fn a_backup_under_a_message_can_be_restored_only_once_out_of_it() {
+    let mut window = Window::scene("settings-backups-full");
+    window.ui.set_viewport((900.0, 480.0), 1.0);
+    window.frame();
+    let oldest = nesso_host::storage::backups(&window.ui.state.data_folder());
+    let oldest = nesso_ui::language::date(oldest.unwrap().pop().unwrap().date);
+    let restore = format!("Restore: {oldest}");
+    window.click(&restore);
+    assert!(window.ui.state.question.is_none());
+
+    window.ui.wheel_xy(500.0, 200.0, 0.0, -5000.0);
+    window.frame();
+    window.click(&restore);
+    assert!(window.ui.state.question.is_some());
 }
 
 #[test]
@@ -137,7 +179,7 @@ fn the_settings_open_and_close_with_the_keyboard() {
     window.shortcut('k');
     assert!(!window.ui.state.search.list.is_open());
     window.click_on("list-item", "About");
-    assert_eq!(page(&window), Some(2));
+    assert_eq!(page(&window), Some(3));
     window.press(Key::Escape);
     assert_eq!(page(&window), None);
 
