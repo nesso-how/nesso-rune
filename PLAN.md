@@ -1,6 +1,6 @@
 # Nesso on Rune: plan
 
-Where we want to go, and why. Current phase: **building milestone 3, agents**. The image in the README, `.github/roadmap.svg`, shows it too: update both together.
+Where we want to go, and why. Current phase: **designing milestone 4, sync through a folder**. The image in the README, `.github/roadmap.svg`, shows it too: update both together.
 
 How to read it: what is written here is decided, unless it is marked **Proposal**. The mark on a section covers all of it. What is built leaves this file, which gets shorter over time; past versions are in Git. The rules and reasons that the code doesn't show go in [ARCHITECTURE.md](ARCHITECTURE.md), and the plugin API in [docs/plugins.md](docs/plugins.md).
 
@@ -18,9 +18,8 @@ Out of the plan for now: mobile, web, real-time collaboration, automatic layout,
 
 ## 2. Milestones
 
-The basic app and review are done. The next ones, in this order for now, each defined when its turn comes:
+The basic app, review, and agents are done. The next ones, in this order for now, each defined when its turn comes:
 
-3. **Agents:** MCP.
 4. **Sync through a folder.** It comes before the release because the current Nesso has it, and whoever moves to this app would lose it.
 5. **Release:** finding and installing external plugins, publishing, Windows and Linux, updates.
 6. **Reading:** PDF, sources, excerpts. It comes after the release because the current Nesso doesn't have it, so nobody loses anything by moving.
@@ -249,9 +248,9 @@ Still to build:
 
 ### Agents
 
-The CLI, scripts, and the two permissions, read or read and edit, are in `ARCHITECTURE.md`, with how the window asks for them. Still to build:
+The CLI, scripts, and the two permissions, read or read and edit, are in `ARCHITECTURE.md`, with how the window asks for them. What is left has no milestone, and waits for someone who needs it:
 
-- **MCP** is a thin adapter (`nesso mcp`) for clients without a terminal, such as Claude Desktop and ChatGPT. It needs very few tools: run a script, read the documentation, work on a plugin.
+- **MCP** is a thin adapter (`nesso mcp`) for clients without a terminal, such as Claude Desktop and ChatGPT. The others, such as Claude Code and OpenCode, already use the `nesso` command. It needs very few tools: run a script, read the documentation, work on a plugin.
 - Leaving out single projects from the **permissions** of an agent can come later.
 - Installing a plugin, widening permissions, and publishing always need a person's confirmation.
 - Limit: a program running under the user's account can still read Nesso's files. Permissions prevent mistakes and abuse through Nesso, not a hostile program.
