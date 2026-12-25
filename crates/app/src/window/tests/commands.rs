@@ -175,7 +175,7 @@ fn what_is_on_screen_goes_to_an_image() {
     window.shortcut('x');
     assert!(!cut_here(&window.ui.state).is_empty());
     assert!(window.save_image().1 == image);
-    window.update(|nesso| nesso.set_dark(true));
+    window.update(|nesso| nesso.settings.choices.dark = Some(true));
     let dark = window.save_image().1;
     assert!(dark != image);
     // The buttons on screen still answer to their keys.

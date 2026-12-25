@@ -152,9 +152,8 @@ fn on_event(nesso: &mut Nesso, agent: &str, event: Event<Waiting>, tx: &mut Tx) 
 }
 
 fn save(nesso: &Nesso, agent: String, access: Access) {
-    let folder = nesso.folder.clone().or(nesso.scene.clone());
+    let folder = nesso.data_folder();
     let save = move || {
-        let folder = folder.expect("an open document has a folder");
         let saved = allow(&folder, &agent, access);
         (agent, saved)
     };

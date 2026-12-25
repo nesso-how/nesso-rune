@@ -113,7 +113,7 @@ pub fn confirm(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>) -> El
 
 pub fn choose_file(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
     let close = |g: &mut Gallery| g.message = false;
-    let another = link(theme, "Choose another file…").on_press(close);
+    let another = link(theme, "Choose another file").on_press(close);
     let button = |name, variant| Button::new(name).variant(variant).on_press(close);
     let buttons = [
         button("Cancel", ButtonVariant::Outline),

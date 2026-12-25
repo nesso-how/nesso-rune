@@ -14,6 +14,7 @@ use crate::{
     plugins::{self, Handled, Handlers},
     remembered,
     search::{self, Search},
+    settings::{self, Settings},
     zoom::{self, Zoom},
 };
 use nesso_core::{Author, Document, Permissions};
@@ -29,8 +30,8 @@ use nesso_ui::components::split_view::{PaneState, pane, split_view};
 use nesso_ui::{Theme, root, t, theme, tooltips};
 use rune::machine::Effects;
 use rune::{
-    AppHandle, ColorScheme, Cx, El, Icon, Key, KeyEvent, Mods, QuitReason, QuitResponse, Tx,
-    WindowPlacement, col, el, row,
+    AppHandle, Cx, El, Icon, Key, KeyEvent, Mods, QuitReason, QuitResponse, Tx, WindowPlacement,
+    col, el, row,
 };
 use serde_json::{Value as Json, json};
 use std::{
@@ -57,6 +58,7 @@ pub struct Nesso {
     pub done: Option<Done>,
     pub agents: Agents,
     pub clipboard: Clipboard,
+    pub settings: Settings,
     pub problems: Problems,
     /// Those of the open document. Shared, because a command of theirs changes the rest of this.
     pub plugins: Rc<Plugins>,
@@ -69,8 +71,6 @@ pub struct Nesso {
     pub scene: Option<PathBuf>,
     /// Where the window is, or was before full screen.
     pub place: Option<WindowPlacement>,
-    /// Follows the system until the person chooses.
-    pub dark: Option<bool>,
     pub zoom: Zoom,
     /// The view of the open project, the first until the person chooses.
     pub view: Option<String>,
@@ -139,7 +139,7 @@ fn step(phase: &mut Phase, event: Event) -> Effects<Effect> {
 }
 
 impl Nesso {
-    pub fn new(handle: AppHandle<Self>) -> Self {
+    pub fn new(handle: AppHandle<Self>, settings: Settings) -> Self {
         let camera = Rc::<Camera>::default();
         let handlers = Handlers::default();
         Self {
@@ -157,6 +157,7 @@ impl Nesso {
             done: None,
             agents: Agents::default(),
             clipboard: Clipboard::default(),
+            settings,
             problems: Problems::default(),
             plugins: Rc::new(plugins::none(camera.clone(), handlers.clone())),
             handlers,
@@ -165,20 +166,15 @@ impl Nesso {
             folder: None,
             scene: None,
             place: None,
-            dark: None,
             zoom: Zoom::default(),
             view: None,
         }
     }
 
-    pub fn set_dark(&mut self, dark: bool) {
-        self.dark = Some(dark);
-        // For what the system draws, such as menus and the file chooser.
-        self.handle.set_color_scheme(if dark {
-            ColorScheme::Dark
-        } else {
-            ColorScheme::Light
-        });
+    /// Where an open document is, and the settings.
+    pub fn data_folder(&self) -> PathBuf {
+        let folder = self.folder.as_ref().or(self.scene.as_ref());
+        folder.expect("an open document has a folder").clone()
     }
 
     pub fn document(&self) -> Option<&Document> {
@@ -194,6 +190,7 @@ impl Nesso {
             || self.picker.is_open()
             || self.search.list.is_open()
             || self.import.phase.is_open()
+            || self.settings.page.is_some()
             || matches!(self.commands.phase, commands::Phase::Asking(_))
     }
 
@@ -349,8 +346,14 @@ impl Nesso {
         }
     }
 
-    /// Enables the plugins in the document just opened, and shows it.
+    /// Shows the document just opened.
     pub fn start(&mut self) {
+        self.enable_plugins();
+        self.show();
+    }
+
+    /// They read their texts only now.
+    pub fn enable_plugins(&mut self) {
         if let Phase::Open(storage) = &mut self.phase {
             let mut plugins = plugins::none(self.camera.clone(), self.handlers.clone());
             for plugin in plugins::bundled() {
@@ -360,7 +363,6 @@ impl Nesso {
             }
             self.plugins = Rc::new(plugins);
         }
-        self.show();
     }
 
     pub fn show(&mut self) {
@@ -425,6 +427,10 @@ pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if key.is_command('k') {
         search::open(nesso);
+        return true;
+    }
+    if key.is_command(',') {
+        settings::open(nesso, tx);
         return true;
     }
     if key.is_command('l') {
@@ -528,8 +534,8 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
     let zoom = nesso.zoom.factor();
     cx.zoom(zoom);
     cx.titlebar_height(HEIGHT * zoom);
-    let dark = nesso.dark.unwrap_or(cx.system_dark());
-    let theme = theme(dark);
+    let dark = nesso.settings.choices.dark;
+    let theme = theme(dark.unwrap_or(cx.system_dark()));
     cx.help_look(tooltips(theme));
     let mut overlays = Vec::new();
     let system = cx.chrome_insets();
@@ -569,7 +575,8 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
             import::view(nesso, theme, &mut overlays);
             commands::view(nesso, theme, &mut overlays);
             colors::view(nesso, theme, &mut overlays);
-            let side = explorer::view(nesso, dark, system.leading, &mut overlays);
+            settings::view(nesso, theme, &mut overlays);
+            let side = explorer::view(nesso, theme, system.leading, &mut overlays);
             let panel = details::view(nesso, theme, system.trailing, &mut overlays);
             let (mut actions, content) = if nesso.explorer.open.is_some() {
                 (

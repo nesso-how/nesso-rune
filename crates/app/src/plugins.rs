@@ -116,22 +116,19 @@ const THEMES: [&str; 3] = [
     include_str!("../../../plugins/paper/package.json"),
 ];
 
-/// From now on the interface has the colors of the theme with this id. If it can't, says why.
-pub fn use_theme(id: &str) -> Result<(), String> {
+pub fn themes() -> Result<Vec<host::Theme>, String> {
     let read = |package| {
         let files = Sources::new().with("package.json", package);
         host::Theme::of(&files, language::current()).map_err(|error| error.message)
     };
-    let themes = THEMES.into_iter().map(read);
-    let themes = themes.collect::<Result<Vec<_>, _>>()?;
-    let Some(theme) = themes.iter().find(|theme| *theme.id == *id) else {
-        let ids: Vec<_> = themes.iter().map(|theme| theme.id.to_string()).collect();
-        return Err(t!(
-            "error.no-theme",
-            name = id,
-            themes = language::list(&ids)
-        ));
-    };
+    THEMES.into_iter().map(read).collect()
+}
+
+/// From now on the interface has the colors of the theme with this id. If it can't, says why.
+pub fn use_theme(id: &str) -> Result<(), String> {
+    let themes = themes()?;
+    let theme = themes.iter().find(|theme| *theme.id == *id);
+    let theme = theme.ok_or_else(|| t!("error.no-theme", name = id))?;
     nesso_ui::use_theme(|name, dark| theme.color(name, dark));
     Ok(())
 }
@@ -306,7 +303,7 @@ mod tests {
         use_theme("mist").unwrap();
         let before = theme(false).c.bg_base;
         let problem = use_theme("sepia").unwrap_err();
-        assert!(problem.contains("sepia") && problem.contains("kernel, mist and paper"));
+        assert!(problem.contains("sepia"));
         assert_eq!(theme(false).c.bg_base, before);
     }
 }

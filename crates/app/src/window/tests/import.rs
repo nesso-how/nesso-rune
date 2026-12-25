@@ -19,7 +19,7 @@ fn wait_ready(window: &mut Window) {
 }
 
 fn choose(window: &mut Window, file: &Path) {
-    window.click_on("link", "Choose another file…");
+    window.click_on("link", "Choose another file");
     let file = Some(file.to_owned());
     window.ui.resolve_file_dialog(file).unwrap();
     window.frame();

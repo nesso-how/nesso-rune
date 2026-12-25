@@ -154,6 +154,14 @@ fn a_view_is_drawn_again_only_when_what_it_read_changes() {
 }
 
 #[test]
+fn a_view_is_drawn_again_when_the_theme_changes() {
+    let mut window = Window::new("", "");
+    assert_eq!(window.frame(), 1);
+    window.0.state.plugins.redraw();
+    assert_eq!([window.frame(), window.frame()], [2, 2]);
+}
+
+#[test]
 fn a_view_that_shows_the_time_is_drawn_again_every_minute() {
     let nothing = ("concept.update", json!({ "id": CONCEPT, "note": "" }));
     for (code, times) in [("nesso.now()", 2), ("nesso.fromNow(0)", 2), ("0", 1)] {

@@ -2,7 +2,7 @@
 
 use crate::window::Nesso;
 use nesso_ui::t;
-use rune::{App, KeyEvent, MenuItem, Tx};
+use rune::{KeyEvent, MenuItem, Tx};
 
 /// How many times larger each step is.
 const STEP: f32 = 1.1;
@@ -44,14 +44,16 @@ fn reset(nesso: &mut Nesso, _: &mut Tx) {
     nesso.zoom = Zoom::default();
 }
 
-pub fn menu(app: App<Nesso>) -> App<Nesso> {
+pub fn menu() -> [MenuItem<Nesso>; 3] {
     let item = |title: &str, keys: &str, act: fn(&mut Nesso, &mut Tx)| {
         let keys = keys.parse().expect("the shortcut is written here");
         MenuItem::new(title, act).menu("View").key_equivalent(keys)
     };
-    app.menu_item(item(t!("zoom.in"), "mod+=", enlarge))
-        .menu_item(item(t!("zoom.out"), "mod+-", reduce))
-        .menu_item(item(t!("zoom.reset"), "mod+0", reset))
+    [
+        item(t!("zoom.in"), "mod+=", enlarge),
+        item(t!("zoom.out"), "mod+-", reduce),
+        item(t!("zoom.reset"), "mod+0", reset),
+    ]
 }
 
 /// Where the system has no menus, and for the + of the keyboards that have it on its own key.

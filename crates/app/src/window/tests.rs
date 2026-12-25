@@ -30,6 +30,7 @@ mod review;
 mod search;
 mod sections;
 mod selection;
+mod settings;
 
 /// A project of the sample.
 const METHODS: &str = "Methods of research in the cognitive sciences";
@@ -40,7 +41,7 @@ struct Window {
 
 impl Window {
     fn new() -> Self {
-        let ui = app().headless_runtime((900.0, 640.0), Env::new(false, 1.0));
+        let ui = app(Settings::default()).headless_runtime((900.0, 640.0), Env::new(false, 1.0));
         let mut window = Self { ui };
         window.frame();
         window

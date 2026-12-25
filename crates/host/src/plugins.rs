@@ -523,6 +523,15 @@ impl Plugins {
             .map_err(|error| fail(error.message))
     }
 
+    /// Has everything drawn again, because the colors of the theme have changed.
+    pub fn redraw(&self) {
+        for plugin in self.enabled.values() {
+            for seen in plugin.seen.borrow_mut().values_mut() {
+                seen.version += 1;
+            }
+        }
+    }
+
     /// When what is drawn has to be drawn again even if nothing happens, because it shows the time.
     pub fn next_draw(&self) -> Option<i64> {
         let mut plugins = self.enabled.values();

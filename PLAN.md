@@ -21,7 +21,7 @@ Out of the plan for now: mobile, web, real-time collaboration, automatic layout,
 The basic app and review are done. The next ones, in this order for now, each defined when its turn comes:
 
 3. **Agents,** in this order:
-   1. Settings: appearance, active plugins, backups, and the agents connected, with their permissions.
+   1. The rest of the settings: active plugins, backups, and the agents connected, with their permissions.
    2. Commands for writing plugins.
    3. MCP.
 4. **Sync through a folder.** It comes before the release because the current Nesso has it, and whoever moves to this app would lose it.
@@ -37,7 +37,10 @@ What needs gestures or a real window is merged after its tests and listed here. 
 
 - On a system in Italian, the installed app opens in Italian, with the menu bar and the dialog to choose a file.
 - Writing a name on the map with an input method such as Japanese, by someone who uses one: where the system's window of suggestions opens. Accents went well.
-- With `{ "theme": "mist" }` in `settings.json`, the installed app opens in Mist, light and dark. With a name that isn't a theme it opens in Kernel and says so, and the file stays as it was.
+- In the installed app, choose Mist, Dark, and Italian in the settings, then open it again: it opens that way. With a name that isn't a theme in `settings.json` it opens in Kernel and says so, and the file stays as it was.
+- On macOS, "Settings…" is in the app's menu, and Cmd+, opens them. Choosing a language changes the menu bar at once, with the system's own items.
+- With the appearance on "System" after having chosen another, Nesso follows the system, also when it changes while the window is open.
+- In "About", each link opens the browser.
 - While you write in the window, an agent in a terminal asks to use the document: the request appears without taking the keyboard, and the command goes on after the answer.
 - In the "…" menu at the top of the window, with a project open, "Export as JSON": the system's dialog proposes the project's name, and the file is where you saved it. Save it there a second time, over the first.
 - In the same menu, "Import JSON": the system's dialog lets you choose only JSON files, and that file comes back as a second project, which "Undo" takes away.
@@ -157,7 +160,7 @@ The first components are there (see "Components" in [docs/plugins.md](docs/plugi
 
 **Languages**
 
-Choosing the language by hand comes with the settings, and Chinese, which the current Nesso has, later. Changing it enables the plugins again, because they read their texts when they start.
+Chinese, which the current Nesso has, comes later.
 
 **Wide permissions**
 
@@ -199,17 +202,13 @@ The navbar stays as in the current Nesso. A plugin adds nothing to the Explorer,
 - **Section:** a block in the right panel. Still to build is reordering and hiding them, once there are at least two.
 - **Commands:** in the "…" menu of the navbar.
 
-**Settings** is a dialog, opened with Cmd+, or with a gear at the bottom of the Explorer, in place of the light and dark switch. Every choice applies at once, so there is no button to save. A bar on its side has five pages, the last one at its bottom:
+**Settings** have General and About. Three pages are still to build, between those two:
 
-- **General:** the theme, with a small preview of each; light, dark, or like the system; and the language, also like the system unless chosen.
 - **Plugins:** a switch for each one, with its name and what it does. The data of one that is off stays in the document. Themes aren't there, because they are chosen in General.
 - **Backups:** see below.
 - **Agents:** for each one, whether it can only read or also edit, and a way to forget it, so Nesso asks again the next time. The button for `nesso` in the terminal is here too.
-- **About:** the logo, the version, what Nesso is, and links to the website, GitHub, and the license.
 
-When the theme changes, the views of plugins have to be drawn again: they are kept until light or dark changes, or what they read.
-
-What the person chooses there, such as shortcuts, active plugins, and language, goes in `settings.json`, which stays on this computer and is included in the backup. `window.json` keeps only how the window was left. They are apart because losing the width of a panel doesn't matter, while losing one's shortcuts does: if `settings.json` can't be read, Nesso says so and never overwrites it. It is a file and not part of the database so that it can be read before the document opens, even a damaged one, and corrected by hand. So far it has the permissions of agents and `"theme"`, the name of the theme, corrected by hand until there is the dialog. With the dialog it takes light or dark from `window.json`, as `"dark"`, true or false; without it, Nesso follows the system.
+Shortcuts and active plugins also go in `settings.json`, which will be included in the backup.
 
 **Backups in the settings:** restoring any of the backups, also when the document opens, once the person confirms and after saving the current one; saving a copy anywhere; and choosing the folder they go in, for example on another disk.
 
