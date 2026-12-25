@@ -4,7 +4,7 @@ A local-first learning app in Rust on [Rune](https://github.com/anomalyco/rune).
 
 ## Working here
 
-- If you are the agent talking with the user, first read `.local/MEMORY.md`, if it exists. Git ignores it: keep there how this user wants to work, and create it when there is something to remember. Decisions about the app go in `PLAN.md`.
+- If you are the agent talking with the user, first read `.local/MEMORY.md`, if it exists. Git ignores it: keep there only what this conversation would lose when compacted and is written nowhere else, such as how the user wants to work, what is in progress, and what waits for an answer. Remove each note once it is done or written elsewhere.
 - Leave changes uncommitted and unpushed unless the user asks.
 - Stop and ask before choices that are costly to reverse: core record types, operations, persisted formats, plugin API, permissions, encryption, new dependencies, or user-visible behavior the plan leaves open. Record the answer in `PLAN.md`.
 - Write the least code that does the job clearly. Before adding any, look for something to reuse in the repo or in the pinned Rune revision, or something to delete. Add options, abstractions, and handling for unlikely cases only for a concrete need.
