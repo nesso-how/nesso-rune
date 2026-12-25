@@ -23,7 +23,7 @@ use nesso_ui::components::tree::{
 use nesso_ui::{Theme, icons, plural, t};
 use rune::{El, Icon, InputBudget, Key, KeyEvent, PointerPress, Tx, col, el, icon, row, text};
 use serde_json::json;
-use std::sync::Arc;
+use std::{mem, sync::Arc};
 
 pub const KEY: &str = "projects";
 /// The key Rune Kit gives to the field of the row being renamed.
@@ -35,6 +35,8 @@ const PINNED_ROW: &str = "pinned:";
 
 pub struct Explorer {
     rows: TreeModel<Row>,
+    /// The rows closed the last time, until there is a document to show.
+    pub remembered: Vec<String>,
     /// The id of the open project.
     pub open: Option<String>,
     pub menu: Option<(String, PointerPress)>,
@@ -89,6 +91,7 @@ impl Explorer {
     pub fn new() -> Self {
         Self {
             rows: TreeModel::new().key(KEY),
+            remembered: Vec::new(),
             open: None,
             menu: None,
             groups_open: false,
@@ -99,9 +102,8 @@ impl Explorer {
     }
 
     pub fn show(&mut self, document: &Document) {
-        let roots = self.rows.children(None);
-        let closed = roots.filter(|id| !self.rows.is_expanded(id));
-        let closed: Vec<_> = closed.map(str::to_owned).collect();
+        let mut closed = mem::take(&mut self.remembered);
+        closed.extend(self.closed().map(str::to_owned));
         let cursor = self.rows.cursor().map(str::to_owned);
         // An agent can change something while the person writes a name.
         let row = self.rows.editing().map(str::to_owned);
@@ -171,6 +173,12 @@ impl Explorer {
         self.open.take_if(|id| document.get(id).is_none());
         self.concepts = records(document, "concept", None).len();
         self.empty = projects.is_empty() && self.concepts == 0;
+    }
+
+    /// The groups that don't show their projects, and the titles that work as one.
+    pub fn closed(&self) -> impl Iterator<Item = &str> {
+        let roots = self.rows.children(None);
+        roots.filter(|id| !self.rows.is_expanded(id))
     }
 
     pub fn rename(&mut self, row: &str, tx: &mut Tx) {
@@ -475,6 +483,7 @@ fn rows(nesso: &Nesso, theme: &'static Theme) -> El {
         let mark = drag.and_then(|(_, place)| Some(&place.as_ref()?.mark));
         RowExtras {
             current: nesso.explorer.open.as_deref() == Some(row.id),
+            position: tree::position(&nesso.explorer.rows, row.id),
             action: item.record.as_ref().map(|_| button),
             action_shown: menu.is_some_and(|(open, _)| open == row.id),
             label: item.label.clone(),

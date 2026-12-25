@@ -380,7 +380,8 @@ fn rows_go_where_they_are_dropped() {
         (
             "Untitled",
             METHODS,
-            0.8,
+            // In the space under it.
+            1.02,
             "Psychol: Memory, Reading; History: Methods, ; ",
         ),
         // The title for the projects without a group appears with the drag.
