@@ -223,7 +223,12 @@ impl Done {
             _ => 0.0,
         };
         let undo = self.can_undo.then_some(undo);
-        toast(theme, "done", Tone::Info, &self.said, None, undo)
+        // The first line is the title.
+        let (title, text) = match self.said.split_once('\n') {
+            Some((title, text)) => (title, Some(text)),
+            None => (&*self.said, None),
+        };
+        toast(theme, "done", Tone::Info, title, text, undo)
             .on_close(|nesso: &mut Nesso| nesso.done = None)
             .on_hover_change(hold)
             .countdown(self.timer, Self::TIME, start)

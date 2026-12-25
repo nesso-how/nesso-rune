@@ -77,10 +77,6 @@ Always write "record type" in full: **relation types**, such as "causes", are co
 
 A new arrow has no label until it gets a name. The current Nesso does this with a hidden default type.
 
-**Importing what is already here**
-
-Still to build: Import uses the concept that is already here when the one in the file is identical, with the same name and the same note, or both without one, instead of adding a second one. A relation between two of these that is already here, with the same type, isn't added again either. When the note differs, the concept is a new one, so importing never changes nor loses anything. The project is always a new one. **Proposal:** what plugins keep about a concept, such as its reviews, stays as it is here when both sides have it.
-
 **Saving**
 
 Still to build, each with the part that needs it:
