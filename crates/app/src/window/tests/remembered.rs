@@ -139,3 +139,23 @@ fn writing_to_a_link_writes_what_it_points_to() {
     assert_eq!(fs::read_to_string(&real).unwrap(), "after");
     assert_eq!(fs::read_dir(folder.0.join("else")).unwrap().count(), 1);
 }
+
+#[cfg(unix)]
+#[test]
+fn writing_a_file_keeps_its_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = Folder::new("private");
+    fs::create_dir_all(&folder.0).unwrap();
+    let file = folder.0.join("private.json");
+    fs::write(&file, "before").unwrap();
+    // Neither is what a new file gets.
+    for mode in [0o600, 0o640] {
+        fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();
+        write_whole(&file, "after").unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "after");
+        assert_eq!(
+            fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            mode
+        );
+    }
+}
