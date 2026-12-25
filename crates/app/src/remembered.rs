@@ -8,7 +8,11 @@ use crate::{
 };
 use rune::{Tx, WindowPlacement};
 use serde_json::{Value as Json, json};
-use std::{fs, io, path::Path};
+use std::{
+    fs::{self, File},
+    io::{self, ErrorKind, Write},
+    path::Path,
+};
 
 const FILE: &str = "window.json";
 
@@ -22,11 +26,24 @@ pub fn write(folder: &Path, window: &Json) -> io::Result<()> {
     write_whole(&folder.join(FILE), &format!("{window:#}\n"))
 }
 
-/// Under another name first, so stopping halfway leaves the last one whole.
+/// Under another name first, so stopping halfway leaves the last one whole. The name is one that
+/// nothing in the folder has, which can be any folder of the person. A link stays, and what it
+/// points to is written.
 pub fn write_whole(file: &Path, text: &str) -> io::Result<()> {
-    let mut part = file.as_os_str().to_owned();
-    part.push(".part");
-    let written = fs::write(&part, text).and_then(|()| fs::rename(&part, file));
+    let file = match fs::canonicalize(file) {
+        Err(error) if error.kind() == ErrorKind::NotFound && !file.is_symlink() => file.to_owned(),
+        found => found?,
+    };
+    let mut names = (0..).map(|n| file.with_file_name(format!("nesso-{n}.part")));
+    let (part, mut new) = loop {
+        let part = names.next().expect("there is no last number");
+        match File::create_new(&part) {
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            new => break (part, new?),
+        }
+    };
+    let written = new.write_all(text.as_bytes());
+    let written = written.and_then(|()| fs::rename(&part, file));
     written.inspect_err(|_| drop(fs::remove_file(&part)))
 }
 
