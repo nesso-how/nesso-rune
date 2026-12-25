@@ -1,7 +1,7 @@
 //! Runs a scene of a plugin that is being written, for `nesso plugin test`: in a window that nobody
 //! sees, on an empty document in a temporary folder.
 
-use crate::{app, details, scenes::empty_with, window::Nesso};
+use crate::{app, details, scenes::empty_with, settings::Settings, window::Nesso};
 use nesso_host::{
     Error,
     cli::{Trial, Tried},
@@ -20,7 +20,7 @@ const ROOT: &str = "kit-root";
 /// Fails if the plugin can't be enabled.
 pub fn run(trial: &Trial, name: &str) -> Result<Tried, Error> {
     // One pixel per point, so that what is measured in an image is what the code says.
-    let mut ui = app().headless_runtime(SIZE, Env::new(false, 1.0));
+    let mut ui = app(Settings::default()).headless_runtime(SIZE, Env::new(false, 1.0));
     frame(&mut ui);
     let plugins = trial.others.iter().chain([&trial.files]).cloned();
     empty_with(&mut ui.state, plugins);
@@ -234,7 +234,7 @@ fn save(
         return Ok(());
     };
     for (theme, dark) in [("light", false), ("dark", true)] {
-        ui.state.dark = Some(dark);
+        ui.state.settings.choices.dark = Some(dark);
         frame(ui);
         let path = folder.join(format!("{name}.{theme}.png"));
         let pixels = ui.capture_subtree_pixels(ROOT)?;

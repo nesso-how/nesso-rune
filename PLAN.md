@@ -22,7 +22,7 @@ The basic app and review are done. The next ones, in this order for now, each de
 
 3. **Agents,** in this order:
    1. The rest of the settings: active plugins, backups, and the agents connected, with their permissions.
-   2. Commands for writing plugins.
+   2. Trying a plugin in the open window while it is written, with `nesso plugin dev`.
    3. MCP.
 4. **Sync through a folder.** It comes before the release because the current Nesso has it, and whoever moves to this app would lose it.
 5. **Release:** finding and installing external plugins, publishing, Windows and Linux, updates.

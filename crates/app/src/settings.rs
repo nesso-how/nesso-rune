@@ -121,7 +121,7 @@ fn apply(nesso: &mut Nesso, choices: Choices) {
         nesso.settings.use_language();
         // Where there are no menus, there is nothing to translate.
         nesso.handle.set_menu(menu()).ok();
-        nesso.enable_plugins();
+        nesso.enable_plugins(plugins::bundled());
         details::show_changes(nesso);
     }
 }
