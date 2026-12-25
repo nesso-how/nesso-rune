@@ -1,6 +1,6 @@
 # Nesso on Rune: plan
 
-Where we want to go, and why. Current phase: **designing milestone 4, sync through a folder**. The image in the README, `.github/roadmap.svg`, shows it too: update both together.
+Where we want to go, and why. Current phase: **building milestone 4, sync through a folder**. The image in the README, `.github/roadmap.svg`, shows it too: update both together.
 
 How to read it: what is written here is decided, unless it is marked **Proposal**. The mark on a section covers all of it. What is built leaves this file, which gets shorter over time; past versions are in Git. The rules and reasons that the code doesn't show go in [ARCHITECTURE.md](ARCHITECTURE.md), and the plugin API in [docs/plugins.md](docs/plugins.md).
 
@@ -75,7 +75,7 @@ The backend is not a host: it can't read the data, so it can use neither the cor
 
 **Relation types**
 
-Always write "record type" in full: **relation types**, such as "causes", are content chosen by the person studying. How to merge two identical relations created on separate devices is decided with sync.
+Always write "record type" in full: **relation types**, such as "causes", are content chosen by the person studying. The same one made on two computers is one record, because sync makes its id come from its name.
 
 A new arrow has no label until it gets a name. The current Nesso does this with a hidden default type.
 
@@ -267,6 +267,23 @@ Computers exchange operations through a folder that a service such as iCloud Dri
 - **Deleted on one computer and changed on another before they synced, it comes back,** with what hung from it, such as its relations and its place on the map, and a short message says why. A deletion counts only for what its author had seen, so nothing written elsewhere is lost without a word. What nobody touched stays deleted.
 - **Linking a computer when both it and the folder have a document, Nesso asks:** "Use the one in the folder", after a backup of this one, or "Add mine to it", which can give two concepts with the same name, because Nesso can't know whether they are the same. When one of the two is empty, it doesn't ask.
 - **Going back to a backup takes every linked computer back,** as one change that can be undone, after a backup of the document as it was. The dialog says so. What another computer had changed and not sent yet still arrives.
+- **The document always keeps when and on which computer each value was written,** also for who doesn't sync: one format to test, for about 15% more space, and linking later just works. Documents made before are not converted.
+- **What is deleted stays in the document's file and in the shared folder,** unseen, until there is a real cleanup, which has to know that every computer has read it. The sync page says so.
+
+How it works:
+
+- **A mark is `(time, computer)`,** one per transaction. The time is the clock or, if higher, the highest seen plus one, so what is written after seeing something comes later even with a wrong clock. The host passes it in, because the core has no clock.
+- **A record keeps** each field with its mark, when each computer last changed it, and, if deleted, up to where whoever deleted it had seen each computer. One time for the whole record isn't enough: in the trials it lost work.
+- **Joining two copies takes the later mark** of each field and the later time of each computer, so order, repetition, and grouping of what arrives don't matter. Changing one end of a relation marks both, or a merge could join a concept to itself.
+- **The document is calculated from the marked values,** in the core, by rules equal everywhere. A record is there if someone changed it without having seen its deletion, and keeps what it needs. One whose required target isn't there is hidden, an optional reference to it is empty, and of identical relations only the one with the lowest id shows. So what falls with a deletion isn't recorded, and comes back with it.
+- **After a local change** the marked values must give exactly the document the core made, so the core also deletes what would reappear, such as an identical relation that was hidden.
+- **A note keeps every version that no later one has seen,** and a write says which it replaces, with all that those had replaced. The merged text is calculated; plugins and agents read it as plain text. Text fields of plugins follow the later mark.
+- **A merge makes no undo step,** and drops the steps up to the last one that touches a record it changed. An undo that is no longer valid changes nothing and says why.
+- **Each computer has a folder with numbered files,** written once and renamed into place: changes with their marks and the declarations they need, and now and then a full one, after which the earlier ones go. Nobody waits for the others, so months away are no special case. Only what is already on disk is sent.
+- **Two computers must never have one identity,** as after copying the data folder: their changes couldn't be told apart. In doubt, a computer takes a new one and sends a full file.
+- **Changes of a plugin's type in another version** are kept apart, passed on, and counted for the person, never dropped.
+
+In four pieces: the core; storage, with going back to a backup as a change; files and folder in the host; the settings page and the strip on notes.
 
 ### Backend
 
