@@ -14,7 +14,7 @@ use rune_update::config::UpdaterConfig;
 use rune_update::machine::View;
 use rune_update::service::{Answer, MakePlatform, QuitDecision, Ticket, UpdaterService};
 use serde_json::{Value as Json, json};
-use std::{mem, sync::Arc};
+use std::{mem, sync::Arc, time::Duration};
 
 pub struct Updates {
     /// None in a scene.
@@ -43,6 +43,8 @@ impl Updates {
         let mut config = UpdaterConfig::new("Nesso Next", env!("CARGO_PKG_VERSION"));
         config.bundle_id = "dev.nesso.next".into();
         config.auto_check = is_automatic(nesso.settings.choices.updates);
+        // Besides soon after opening. The default is ten minutes, too often for how rarely we release.
+        config.check_interval = Duration::from_secs(6 * 60 * 60);
         // The CLI has the same program, and a command must not be stopped halfway.
         config.excluded_sibling_binaries = vec!["nesso".into()];
         let make = platform(config.clone());
