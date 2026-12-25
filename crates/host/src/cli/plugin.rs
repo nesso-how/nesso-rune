@@ -144,6 +144,9 @@ fn test(
     let files = files.map_err(|error| refuse(&format!("Can't read {at}: {error}")))?;
     let manifest = Manifest::of(&files, "en")?;
     if manifest.theme.is_some() {
+        if images.is_some() {
+            return Err(refuse("A theme has no images yet; run it without --images"));
+        }
         // Reading it has checked it.
         return Ok(Ok("[]".into()));
     }

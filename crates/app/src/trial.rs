@@ -10,7 +10,7 @@ use rune::a11y::Action;
 use rune::rune_json::Value as Tree;
 use rune::{Env, Key, KeyEvent, Runtime};
 use serde_json::{Map, Value as Json, json};
-use std::{fs, path::PathBuf};
+use std::{collections::BTreeSet, fs, path::PathBuf};
 
 /// That of the window the first time.
 const SIZE: (f32, f32) = (1100.0, 720.0);
@@ -147,10 +147,10 @@ fn act(ui: &mut Runtime<Nesso>, step: &Json) -> Result<(), String> {
 }
 
 fn click(ui: &mut Runtime<Nesso>, target: &Json) -> Result<(), String> {
-    // One id is as good as a list of one, which is what a map gives to a line that isn't shared.
+    // In any order, and one id is as good as a list of one, which a map gives to its lines.
     let list = |ids: Json| match ids {
-        Json::Array(ids) => ids,
-        id => vec![id],
+        Json::Array(ids) => ids.iter().map(Json::to_string).collect(),
+        id => BTreeSet::from([id.to_string()]),
     };
     let ids = list(target.clone());
     let is_it = |id: &str| serde_json::from_str(id).is_ok_and(|id| list(id) == ids);
@@ -160,7 +160,7 @@ fn click(ui: &mut Runtime<Nesso>, target: &Json) -> Result<(), String> {
         ui.pointer_up(x, y);
         frame(ui);
         let hit = ui.state.camera.clicked().is_some_and(|id| is_it(&id));
-        let problem = "something else is over the middle of this shape";
+        let problem = "other shapes cover this one";
         return hit.then_some(()).ok_or_else(|| problem.into());
     }
     let mut all = Vec::new();

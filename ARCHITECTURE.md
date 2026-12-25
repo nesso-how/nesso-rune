@@ -130,6 +130,13 @@ Errors are like the core's, with more codes, all in the host's `ErrorCode`. They
 - **The words of a command are read by whoever has the document open,** because only it knows the parameters of the plugins. For the same reason no plugin can be called like a command of the CLI, nor have a parameter called `as`.
 - **Importing from the previous Nesso** stays in the window: a person does it, once.
 
+**Commands for writing a plugin.** `nesso help plugin` explains them, and is where an agent starts. There is no skill, which would be a second copy to install and keep up to date.
+
+- **They never know where the document is:** `cli.rs` answers them before asking for the folder. A scene runs in a document of its own, in a temporary folder deleted when it ends.
+- **A scene runs in the real window,** drawn without a screen, and not in a model of it, so it finds what a person would. The host reads the folder and gives the answer, and `trial.rs` in the app runs one scene, because only it has the window. Rune's `--script` and `--snap` don't do for this: they name elements by internal keys, check nothing, and aren't in a release build.
+- **The functions of a scene are not commands of the plugin,** but a script beside it with every permission, so a plugin needs no wider ones to be tried.
+- **A plugin tried takes the place of the bundled one** with the same id, so a copy of one can be tried.
+
 **Between the terminal and the window** there is a socket, `nesso.sock`, in the data folder and open only to its user. The terminal sends its arguments as a line of JSON, and gets `{ "ok": text }` or `{ "error": text }`.
 
 - Whoever has the lock makes the socket, so there is never one of two windows. One left by a crash answers nobody, and the next window replaces it.

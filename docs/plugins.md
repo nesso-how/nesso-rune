@@ -270,12 +270,13 @@ export function check() {
 - **`prepare`** fills an empty document, a new one for each scene, and says where to start: `project`, required, the view of this plugin to show, its first one if missing, and the concepts or relations to `select`.
 - **`steps`** happen one after the other, as if a person did them:
   - `{ click: "Good" }` clicks a `Button`, an `Item`, or a `Group` with this text, or this name if it shows an icon, also of Nesso's own;
-  - `{ click: id }` clicks the middle of the shape of a `Scene` with this id, or list of ids;
+  - `{ click: id }` clicks the shape of a `Scene` with this id, or list of ids, where no other covers it;
   - `{ key: "Space" }` presses a key, one of those a `shortcut` can be;
   - `{ run: "review.rate", params: { … } }` runs a command, of the plugin too, also one that no button runs. A file parameter is the text of the file.
 - **`check`**, optional, looks at the document after the last step, and fails if it throws or returns `false`. A scene also fails if the plugin does: a view that stops, a command that is refused, a step that finds nothing to click.
 - Both are like commands, with what `nesso` has for them, and can read and change every record type. They can't run the plugin's own commands: a step can, or `apply` can create its records directly. Each can take 5 seconds.
 - `--images DIR` saves what the scene shows after the last step, or where it failed, as `NAME.light.png` and `NAME.dark.png`: 1100 × 720, one pixel per point. **Look at them:** no check says whether a view is clear.
+- **New ids are random, and `list` goes by id,** so an order that depends on them changes at every run. Where it matters, give the ids: `nesso.run("concept.create", { id: "00000000-0000-4000-8000-000000000001", … })`.
 - What scenes share goes in a file outside `scenes/`, which they import, such as `import { sample } from "../sample"`.
 - The language is always English. Dragging, typing in a field, and the color picker can't be tried yet: try the command that they run.
 - `console.log` prints in the terminal, also from the plugin's code.
@@ -316,5 +317,5 @@ A theme is a plugin that is only data: the colors of the interface, light and da
 
 - All seven are required, in both, as `#rrggbb`. They are the names that views use, see "Colors" in "Views and sections". `surface` is behind the Explorer, `muted` is for less important text, and `primary` is for the main button and what is selected. Nesso works out the others from these, the dark presets too.
 - `text` and `muted` must be darker than `background` and `surface` in `light`, and lighter in `dark`, with a contrast of at least 4.5:1, as WCAG asks. Otherwise the theme is refused, and the error says which one to make lighter or darker.
-- There are no fonts, sizes, or shadows.
+- There are no fonts, sizes, or shadows. `nesso plugin test` checks a theme, but can't show it yet.
 - The person chooses one in the settings, which keep its id. Without a choice it is Kernel.

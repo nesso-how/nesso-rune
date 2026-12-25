@@ -271,34 +271,21 @@ The CLI, scripts, and the two permissions, read or read and edit, are in `ARCHIT
 - Installing a plugin, widening permissions, and publishing always need a person's confirmation.
 - Limit: a program running under the user's account can still read Nesso's files. Permissions prevent mistakes and abuse through Nesso, not a hostile program.
 
-**Trying a plugin while it is written.** `nesso plugin dev` loads it from its folder in the Nesso that is open, on the real document, and reloads it on every save, so the person tries it while the agent writes it.
+**Trying a plugin while it is written.** `nesso plugin dev FOLDER` loads it from its folder in the Nesso that is open, on the real document, so the person tries it while the agent writes it. Until then an agent can only run its scenes, with `nesso plugin test`.
 
-- The person confirms the first time, seeing what the plugin can read and write. Reloading doesn't ask again, unless it wants more.
-- Enabling a plugin that was refused before must forget the refusal, or a mistyped command would still say that the plugin couldn't be enabled.
+- **Each call loads it again,** and answers with what went wrong: the agent calls it after a change. Nothing watches the folder, which would load it half written.
+- The person confirms the first time, seeing what the plugin can read and write.
+- **The plugin stays when Nesso closes.** Its id, its folder, and what it may read and write go in `settings.json`, and it loads again when Nesso opens. Nesso asks again only if the plugin wants more or its folder is another. So the agent can then change its code without asking, within those permissions, and the person knows it. `nesso plugin dev --stop` takes it away.
+- Enabling a plugin that was refused before must forget the refusal, or a mistyped command would still say that the plugin couldn't be enabled. One with the id of a bundled plugin is refused.
 - **On a copy** of the document, in a window of its own, when the person asks. The agent proposes it when a mistake would cost more, such as with a plugin that changes or deletes many concepts.
 - What the agent tries by itself, such as clicks and tests, never runs on the real document.
-- While a plugin is being written, the format of its data often changes, and Nesso refuses it if there are records of the old one. It offers to delete those of that plugin, after asking.
+- While a plugin is being written, the format of its data often changes, and Nesso refuses it if there are records of the old one. The error tells the agent to ask the person in the chat, and then to delete them with `nesso run`, which the person can undo.
 
-**Scenes.** A plugin comes with a small sample document and some scenes, each a situation to show, such as "no concepts" or "ten to review", as the app has for its own checks. Images, clicks, and tests run on them, without a window and without touching the person's data.
+**Scenes** can't yet drag, write in a field, use the color picker, look at what a command returns, try a view as it is drawn for a picture, or show a theme. Each comes when a plugin needs it.
 
-**One definition of the API.** Types, manifest schema, and documentation are generated from it, so they can't drift apart.
+**`nesso plugin check`** checks the package before publishing, and comes with it.
 
-**Commands for writing a plugin,** to start with. One that turns out useless when an agent tries to write a plugin alone is removed.
-
-| Command | What it does |
-|---|---|
-| `nesso plugin spec` | prints the current API, for people and agents |
-| `nesso plugin new` | creates a plugin that works and passes its tests |
-| `nesso plugin dev` | loads it in the app and reloads it on every save |
-| `nesso plugin test` | runs its tests on its scenes, without a window |
-| `nesso plugin snap` | image and structure of a scene |
-| `nesso plugin check` | checks the package before publishing |
-
-**How an agent learns to write one:** from the CLI alone, which works with any agent that has a terminal and always describes the version installed. There is no skill, which would be a second copy to install and keep up to date.
-
-- `nesso help` says in one line that plugins can be written, and `nesso help plugin` explains how the work goes. The whole API is in `nesso plugin spec`.
-- `nesso plugin new` also writes a short `AGENTS.md` that points to these commands, for whoever opens the plugin later.
-- If an agent can't write a plugin starting from `nesso help`, those texts get better.
+**The documentation of the API is written by hand,** once, and `nesso plugin spec` prints it: errors already say what is accepted, so generating it, or types for an editor, waits until it is wrong too often. If an agent can't write a plugin starting from `nesso help`, those texts get better.
 
 ### Sync through a folder
 
@@ -364,7 +351,7 @@ Prefer configuration of existing tools over scripts of our own.
 
 | What | When |
 |---|---|
-| `nesso plugin check` on bundled plugins | with the CLI |
+| `nesso plugin check` on bundled plugins | with that command |
 | A release workflow for macOS, started by a `v*` tag: `rune bundle` signs the app and has Apple approve it. Updates wait for the release milestone | to decide |
 | `retro`, a skill that looks at past sessions for repeated corrections | when there are enough sessions to learn from |
 | `SECURITY.md` | before giving the app to anyone |

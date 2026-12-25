@@ -134,7 +134,7 @@ pub struct Camera {
     revealed: Cell<Option<[f32; 4]>>,
     /// What the scene last drew: its rectangles, its curves, and where its texts are.
     boxes: RefCell<Rc<Vec<TargetBox>>>,
-    lines: RefCell<Rc<Vec<TargetLine>>>,
+    lines: RefCell<Vec<TargetLine>>,
     texts: RefCell<Vec<([f32; 2], TextStyle)>>,
     /// Where [`field_over`] last was, at 100%.
     field: Cell<Option<[f32; 4]>>,
@@ -311,22 +311,40 @@ impl Camera {
         self.offset.set(offset);
     }
 
-    /// Brings the shape with such an id into view, and gives where to click it in the window. None
-    /// if there isn't one, or the scene isn't on screen.
+    /// What is at this point of the plane, or a line within `reach` of it.
+    fn hit(&self, [x, y]: [f32; 2], reach: f32) -> Option<Target> {
+        let (boxes, lines) = (self.boxes.borrow(), self.lines.borrow());
+        let inside = |[left, top, w, h]: [f32; 4]| {
+            (left..left + w).contains(&x) && (top..top + h).contains(&y)
+        };
+        let inside = boxes.iter().rfind(|(rect, _)| inside(*rect));
+        let inside = inside.map(|(_, target)| target);
+        // Only the lines over it, which are hard to click otherwise.
+        let over = |target: &Target| inside.is_none_or(|inside| target.layer > inside.layer);
+        let over = lines.iter().filter(|(_, target)| over(target));
+        let near = over.map(|(points, target)| {
+            let away = distance_to_path([x, y], &curve(*points, [0.0; 2]));
+            (away, target)
+        });
+        let near = near.filter(|(away, _)| *away <= reach);
+        let nearest = near.min_by(|(a, _), (b, _)| a.total_cmp(b));
+        nearest.map(|(_, target)| target).or(inside).cloned()
+    }
+
+    /// Brings the shape with such an id into view, and gives where a click takes it in the window,
+    /// or its middle if it is all covered. None if there isn't one, or no scene is on screen.
     pub fn place(&self, is_it: impl Fn(&str) -> bool) -> Option<[f32; 2]> {
         let (boxes, lines) = (self.boxes.borrow(), self.lines.borrow());
-        let found = boxes.iter().rfind(|(_, target)| is_it(&target.id));
-        let middle = found.map(|([x, y, w, h], _)| [x + w / 2.0, y + h / 2.0]);
-        let middle = middle.or_else(|| {
-            let ([x1, y1, x2, y2, x3, y3, x4, y4], _) =
-                lines.iter().find(|(_, target)| is_it(&target.id))?;
-            // Halfway along the curve.
-            Some(
-                [[x1, x2, x3, x4], [y1, y2, y3, y4]]
-                    .map(|[a, b, c, d]| (a + 3.0 * (b + c) + d) / 8.0),
-            )
+        let (is_it, is_there) = (&is_it, self.size.get()[0] > 0.0);
+        let mut points = [0.5, 0.3, 0.7, 0.1, 0.9].into_iter().flat_map(|t| {
+            let boxes = boxes.iter().filter(|(_, target)| is_it(&target.id));
+            let boxes = boxes.map(move |([x, y, w, h], _)| [x + w * t, y + h * t]);
+            let lines = lines.iter().filter(|(_, target)| is_it(&target.id));
+            boxes.chain(lines.map(move |(points, _)| along(points, t)))
         });
-        let [x, y] = middle.filter(|_| self.size.get()[0] > 0.0)?;
+        let taken = |at: &[f32; 2]| self.hit(*at, 0.5).is_some_and(|it| is_it(&it.id));
+        let first = points.clone().next().filter(|_| is_there)?;
+        let [x, y] = points.find(taken).unwrap_or(first);
         self.reveal([x, y, 0.0, 0.0]);
         let (scale, offset, corner) = (self.scale.get(), self.offset.get(), self.corner.get());
         Some([0, 1].map(|i| corner[i] + offset[i] + [x, y][i] * scale))
@@ -463,28 +481,12 @@ pub fn scene<S: 'static>(
     }
     camera.revealed.set(reveal);
 
-    let (boxes, lines) = (Rc::new(boxes), Rc::new(lines));
-    camera.boxes.replace(boxes.clone());
-    camera.lines.replace(lines.clone());
+    let targets = Rc::new(boxes);
+    camera.boxes.replace(targets.clone());
+    camera.lines.replace(lines);
     camera.texts.replace(written);
-    let targets = boxes.clone();
-    let hit = Rc::new(move |[x, y]: [f32; 2], reach: f32| {
-        let inside = |[left, top, w, h]: [f32; 4]| {
-            (left..left + w).contains(&x) && (top..top + h).contains(&y)
-        };
-        let inside = boxes.iter().rfind(|(rect, _)| inside(*rect));
-        let inside = inside.map(|(_, target)| target);
-        // Only the lines over it, which are hard to click otherwise.
-        let over = |target: &Target| inside.is_none_or(|inside| target.layer > inside.layer);
-        let over = lines.iter().filter(|(_, target)| over(target));
-        let near = over.map(|(points, target)| {
-            let away = distance_to_path([x, y], &curve(*points, [0.0; 2]));
-            (away, target)
-        });
-        let near = near.filter(|(away, _)| *away <= reach);
-        let nearest = near.min_by(|(a, _), (b, _)| a.total_cmp(b));
-        nearest.map(|(_, target)| target).or(inside).cloned()
-    });
+    let hits = camera.clone();
+    let hit = Rc::new(move |at: [f32; 2], reach: f32| hits.hit(at, reach));
     let [sized, left, dragged] = [(); 3].map(|()| camera.clone());
     let scene = match on_hover {
         Some(on_hover) => hovers(el(), camera, hit.clone(), on_hover),
@@ -537,7 +539,7 @@ pub fn scene<S: 'static>(
 struct Drawn {
     plane: Vec<El>,
     boxes: Vec<TargetBox>,
-    lines: Vec<([f32; 8], Target)>,
+    lines: Vec<TargetLine>,
     written: Vec<([f32; 2], TextStyle)>,
 }
 
@@ -824,6 +826,18 @@ fn together(points: &[f32], draw: impl FnOnce(Shape, [f32; 2]) -> Shape) -> Opti
     let shape = draw(Shape::new(), [x, y]);
     // A straight line also has a size, or it would not be drawn.
     Some(canvas(shape).absolute(x, y).size(w.max(1.0), h.max(1.0)))
+}
+
+/// The point of a curve at `t`, from 0 to 1.
+fn along([x1, y1, x2, y2, x3, y3, x4, y4]: &[f32; 8], t: f32) -> [f32; 2] {
+    let u = 1.0 - t;
+    let weights = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
+    [[x1, x2, x3, x4], [y1, y2, y3, y4]].map(|on| {
+        on.into_iter()
+            .zip(weights)
+            .map(|(at, weight)| at * weight)
+            .sum()
+    })
 }
 
 fn curve(points: [f32; 8], [left, top]: [f32; 2]) -> Path {

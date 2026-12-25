@@ -28,6 +28,7 @@ fn terminal(folder: &Folder, args: &[&str]) -> JoinHandle<Answer> {
             || Ok(folder),
             plugins,
             plugins::bundled(),
+            crate::trial::run,
         )
     })
 }
