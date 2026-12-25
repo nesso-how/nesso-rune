@@ -1,6 +1,6 @@
 //! The program as a command in a terminal. What it does is in the host.
 
-use crate::plugins;
+use crate::{plugins, trial};
 use nesso_host::{cli, storage::data_folder};
 use nesso_ui::{FAMILIES, FONTS};
 use std::{
@@ -27,7 +27,8 @@ pub fn run(args: Vec<String>) -> ExitCode {
     let _fonts = rune::text::with_fonts(FONTS, FAMILIES);
     let plugins = plugins::none(Default::default(), Default::default());
     // If nobody is reading any more, there is nobody to tell.
-    match cli::run(args, io::stdin(), data_folder, plugins, plugins::bundled()) {
+    let bundled = plugins::bundled();
+    match cli::run(args, io::stdin(), data_folder, plugins, bundled, trial::run) {
         Ok(answer) => {
             writeln!(io::stdout(), "{answer}").ok();
             ExitCode::SUCCESS

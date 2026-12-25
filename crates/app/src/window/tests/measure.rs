@@ -381,7 +381,7 @@ fn open(document: &Path) -> (Window, Duration) {
             nesso.explorer.open = id("project");
             nesso.details.selected.extend(id("concept"));
             nesso.phase = Phase::Open(storage);
-            nesso.start();
+            nesso.start(crate::plugins::bundled());
         });
     });
     (window, time)

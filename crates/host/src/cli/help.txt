@@ -4,6 +4,7 @@ Nesso from the terminal.
   nesso run FILE                     runs a script, which can also read
   nesso help COMMAND                 explains a command: nesso help concept create
   nesso help run                     explains scripts, record types, answers, and permissions
+  nesso help plugin                  explains how to write a plugin, to add what Nesso lacks
 
 Commands:
 {commands}

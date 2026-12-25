@@ -1,8 +1,10 @@
 # Writing a plugin
 
-How a plugin is made today, for people and agents. The API is at version 0.1 and can change until this app replaces the current Nesso; what is still to build is in [PLAN.md](../PLAN.md). For now only the plugins that come with the program run. [Maps](../plugins/maps) is one, and uses nothing that others can't.
+How a plugin is made today, for people and agents: `nesso plugin spec` prints this page. The API is at version 0.1 and can still change. For now the window shows only the plugins that come with Nesso, such as Maps and Review, which use nothing that others can't; `nesso plugin test` runs any other, see "Scenes".
 
-A plugin is a folder with a `package.json` and an `init.tsx`, plus any other files that it imports. It can add record types, commands, views in the center of the window, and sections in the right panel. Or it is a [theme](#themes), which is only a `package.json`.
+A plugin is a folder with a `package.json` and an `init.tsx`, plus any other files that it imports. It can add record types, commands, views in the center of the window, and sections in the right panel. Or it is a theme, which is only a `package.json`, see "Themes".
+
+**What Nesso has** is in the terminal, for the version installed: `nesso help run` lists its record types with their fields, and `nesso help` its commands.
 
 ## Manifest
 
@@ -244,6 +246,40 @@ Without `onPaste` the app adds the concepts to the open project, or copies them 
 
 If `from` is the open project and they weren't cut, it makes copies. What it does is one undo step or nothing, as in any event.
 
+## Scenes
+
+A scene is a situation to try the plugin in, without a window and without touching the person's data: `nesso plugin test FOLDER` runs them all. Each is a file in `scenes/`, here `scenes/rate.ts`:
+
+```ts
+import nesso from "nesso";
+
+let sleep;
+
+export function prepare() {
+  const project = nesso.run("project.create", { name: "Memory" }).id;
+  sleep = nesso.run("concept.create", { name: "Sleep", project }).id;
+  return { project, view: "review", select: [sleep], steps: [{ click: "Good" }] };
+}
+
+export function check() {
+  const [answer] = nesso.list("review.answer");
+  if (answer?.fields.concept["@id"] !== sleep) throw new Error("Sleep should have an answer");
+}
+```
+
+- **`prepare`** fills an empty document, a new one for each scene, and says where to start: `project`, required, the view of this plugin to show, its first one if missing, and the concepts or relations to `select`.
+- **`steps`** happen one after the other, as if a person did them:
+  - `{ click: "Good" }` clicks a `Button`, an `Item`, or a `Group` with this text, or this name if it shows an icon, also of Nesso's own;
+  - `{ click: id }` clicks the middle of the shape of a `Scene` with this id, or list of ids;
+  - `{ key: "Space" }` presses a key, one of those a `shortcut` can be;
+  - `{ run: "review.rate", params: { … } }` runs a command, of the plugin too, also one that no button runs. A file parameter is the text of the file.
+- **`check`**, optional, looks at the document after the last step, and fails if it throws or returns `false`. A scene also fails if the plugin does: a view that stops, a command that is refused, a step that finds nothing to click.
+- Both are like commands, with what `nesso` has for them, and can read and change every record type. They can't run the plugin's own commands: a step can, or `apply` can create its records directly. Each can take 5 seconds.
+- `--images DIR` saves what the scene shows after the last step, or where it failed, as `NAME.light.png` and `NAME.dark.png`: 1100 × 720, one pixel per point. **Look at them:** no check says whether a view is clear.
+- What scenes share goes in a file outside `scenes/`, which they import, such as `import { sample } from "../sample"`.
+- The language is always English. Dragging, typing in a field, and the color picker can't be tried yet: try the command that they run.
+- `console.log` prints in the terminal, also from the plugin's code.
+
 ## Limits
 
 - A plugin reaches no files, network, or processes. It can use 64 MB, and 250 ms at a time. Only the time of its own code counts, not that of the functions of `nesso`.
@@ -256,7 +292,7 @@ If `from` is the open project and they weren't cut, it makes copies. What it doe
 
 ## Themes
 
-A theme is a plugin that is only data: the colors of the interface, light and dark. Its manifest has `id`, `api`, `label`, and `theme`, and a `description` if it helps, but nothing else. [Mist](../plugins/mist) is one:
+A theme is a plugin that is only data: the colors of the interface, light and dark. Its manifest has `id`, `api`, `label`, and `theme`, and a `description` if it helps, but nothing else, as in Mist, which comes with Nesso:
 
 ```json
 {
@@ -273,7 +309,7 @@ A theme is a plugin that is only data: the colors of the interface, light and da
       "line": "#7f96ac",
       "primary": "#2f5d8a"
     },
-    "dark": { … }
+    "dark": { "background": "#141b22", … }
   }
 }
 ```

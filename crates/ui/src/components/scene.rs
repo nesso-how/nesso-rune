@@ -126,12 +126,15 @@ pub struct Camera {
     all: Cell<[f32; 4]>,
     /// Of the element.
     size: Cell<[f32; 2]>,
+    /// Of its top left corner in the window.
+    corner: Cell<[f32; 2]>,
     fitted: RefCell<String>,
     /// What to show as soon as the size is known.
     fitting: Cell<Option<[f32; 4]>>,
     revealed: Cell<Option<[f32; 4]>>,
-    /// What the scene last drew: its rectangles, and where its texts are.
+    /// What the scene last drew: its rectangles, its curves, and where its texts are.
     boxes: RefCell<Rc<Vec<TargetBox>>>,
+    lines: RefCell<Rc<Vec<TargetLine>>>,
     texts: RefCell<Vec<([f32; 2], TextStyle)>>,
     /// Where [`field_over`] last was, at 100%.
     field: Cell<Option<[f32; 4]>>,
@@ -156,6 +159,7 @@ enum Gesture {
 }
 
 type TargetBox = ([f32; 4], Target);
+type TargetLine = ([f32; 8], Target);
 
 #[derive(Clone)]
 struct Target {
@@ -205,10 +209,12 @@ impl Default for Camera {
             zoom: LiveText::new("100%"),
             all: Cell::default(),
             size: Cell::default(),
+            corner: Cell::default(),
             fitted: RefCell::default(),
             fitting: Cell::default(),
             revealed: Cell::default(),
             boxes: RefCell::default(),
+            lines: RefCell::default(),
             texts: RefCell::default(),
             field: Cell::default(),
             drawn: Live::new(NOWHERE),
@@ -303,6 +309,32 @@ impl Camera {
             offset[i] = offset[i].min(most).max(least);
         }
         self.offset.set(offset);
+    }
+
+    /// Brings the shape with such an id into view, and gives where to click it in the window. None
+    /// if there isn't one, or the scene isn't on screen.
+    pub fn place(&self, is_it: impl Fn(&str) -> bool) -> Option<[f32; 2]> {
+        let (boxes, lines) = (self.boxes.borrow(), self.lines.borrow());
+        let found = boxes.iter().rfind(|(_, target)| is_it(&target.id));
+        let middle = found.map(|([x, y, w, h], _)| [x + w / 2.0, y + h / 2.0]);
+        let middle = middle.or_else(|| {
+            let ([x1, y1, x2, y2, x3, y3, x4, y4], _) =
+                lines.iter().find(|(_, target)| is_it(&target.id))?;
+            // Halfway along the curve.
+            Some(
+                [[x1, x2, x3, x4], [y1, y2, y3, y4]]
+                    .map(|[a, b, c, d]| (a + 3.0 * (b + c) + d) / 8.0),
+            )
+        });
+        let [x, y] = middle.filter(|_| self.size.get()[0] > 0.0)?;
+        self.reveal([x, y, 0.0, 0.0]);
+        let (scale, offset, corner) = (self.scale.get(), self.offset.get(), self.corner.get());
+        Some([0, 1].map(|i| corner[i] + offset[i] + [x, y][i] * scale))
+    }
+
+    /// What the last click was on.
+    pub fn clicked(&self) -> Option<String> {
+        self.clicked.borrow().clone()
     }
 
     fn zoom(&self, at: [f32; 2], by: f32) {
@@ -431,8 +463,9 @@ pub fn scene<S: 'static>(
     }
     camera.revealed.set(reveal);
 
-    let boxes = Rc::new(boxes);
+    let (boxes, lines) = (Rc::new(boxes), Rc::new(lines));
     camera.boxes.replace(boxes.clone());
+    camera.lines.replace(lines.clone());
     camera.texts.replace(written);
     let targets = boxes.clone();
     let hit = Rc::new(move |[x, y]: [f32; 2], reach: f32| {
@@ -461,7 +494,8 @@ pub fn scene<S: 'static>(
         .w_full()
         .h_full()
         .clip_rounded(0.0)
-        .on_layout_any(move |[_, _, w, h], tx| {
+        .on_layout_any(move |[x, y, w, h], tx| {
+            sized.corner.set([x, y]);
             sized.size.set([w, h]);
             sized.fit();
             tx.live_only();

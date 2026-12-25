@@ -21,6 +21,7 @@ mod remembered;
 mod scenes;
 mod search;
 mod settings;
+mod trial;
 mod window;
 mod zoom;
 

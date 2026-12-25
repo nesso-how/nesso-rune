@@ -13,7 +13,7 @@ use crate::{
 use functions::{Lent, Look, Reads, register};
 use manifest::owner;
 pub(crate) use manifest::{Manifest, is_plain};
-use nesso_core::{Author, Name};
+use nesso_core::{Author, Name, Permissions};
 use rune::{El, Tx};
 pub use rune_psychoscript::Sources;
 use rune_psychoscript::psychoscript::{CompileOptions, CompiledModule, Runtime};
@@ -25,7 +25,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     hash::{DefaultHasher, Hash, Hasher},
-    io::{self, Read},
+    io::{self, Read, Write},
     path::Path,
     rc::Rc,
     sync::atomic::{AtomicU64, Ordering},
@@ -37,6 +37,9 @@ const ENTRY: &str = "nesso/entry.js";
 
 /// The name of a script in its undo step and in its errors, like the command of the CLI.
 const SCRIPT: &str = "run";
+
+/// The folder of the scenes of a plugin.
+pub(crate) const SCENES: &str = "scenes";
 
 const MINUTE: i64 = 60_000;
 
@@ -97,6 +100,9 @@ struct Plugin {
     problems: RefCell<BTreeMap<String, String>>,
     restarts: Cell<usize>,
 }
+
+/// A scene of a plugin that is being written, started with [`Plugins::scene`].
+pub struct Scene(Plugin);
 
 /// A way to see a project, drawn by a plugin.
 #[derive(Clone)]
@@ -223,14 +229,7 @@ impl Plugins {
             visit: None,
         };
         let mut plugin = self.start(&id, files, caller, None, LIMITS);
-        let (exported, _) = query(&plugin.script, "exported", []);
-        let exported =
-            exported.map_err(|error| refuse(plugin.script.error().unwrap_or(error).message))?;
-        let Data::List(exported) = exported else {
-            return Err(refuse(format!("{init} must not replace Object.keys")));
-        };
-        let exported = exported.iter().filter_map(Data::as_str);
-        let exported: BTreeSet<_> = exported.map(str::to_owned).collect();
+        let exported = plugin.exported().map_err(refuse)?;
         let (commands, views, sections) = (manifest.commands, manifest.views, manifest.sections);
         let declared = commands
             .iter()
@@ -294,6 +293,9 @@ impl Plugins {
             .on_log(move |level, message| {
                 if level == LogLevel::Error {
                     log.replace(Some(message.into()));
+                } else {
+                    // For who writes the plugin.
+                    writeln!(io::stderr(), "{message}").ok();
                 }
             });
         let files = files.with(ENTRY, include_str!("plugins/entry.js"));
@@ -327,13 +329,7 @@ impl Plugins {
         let program = program.map_err(|error| failed(ScriptError::from(error).message))?;
         let files = Sources::single(r#"exports.commands = { run: require("program") }"#);
         let mut script = self.start(&SCRIPT.into(), files, caller.clone(), Some(program), LIMITS);
-        script.commands.push(Command {
-            id: SCRIPT.into(),
-            label: SCRIPT.into(),
-            params: BTreeMap::new(),
-            dialogs: Dialogs::default(),
-            action: Action::Plugin,
-        });
+        script.commands.push(function(SCRIPT));
         let commands = vec![(SCRIPT.into(), json!({}))];
         let answer = self.run_in(&script, commands, &caller.author, storage);
         answer.map_err(|error| match error.code {
@@ -342,9 +338,66 @@ impl Plugins {
         })
     }
 
+    /// Starts a scene of the plugin with these files. Its functions can change everything, as if
+    /// they were commands, in a document that is there only for them.
+    pub fn scene(&self, files: &Sources, name: &str) -> Result<Scene, Error> {
+        let start = format!("exports.commands = require(\"./{SCENES}/{name}\")");
+        let caller = Caller {
+            author: Author::Person,
+            permissions: Permissions::All,
+            visit: None,
+        };
+        let files = files.clone().with("init.js", start);
+        // Nobody waits for it at the window.
+        let mut scene = self.start(&name.into(), files, caller, None, self.file_limits);
+        let refuse = |problem: String| Error::new(ErrorCode::PluginFailed, problem);
+        let exported = scene.exported().map_err(refuse)?;
+        let known = ["prepare", "check"];
+        if let Some(other) = exported
+            .iter()
+            .filter_map(|name| name.strip_prefix("commands."))
+            .find(|name| !known.contains(name))
+        {
+            let problem = format!(
+                "it exports {other}, but a scene has only prepare and check; put what scenes \
+                 share in a file outside {SCENES}/"
+            );
+            return Err(refuse(problem));
+        }
+        if !exported.contains("commands.prepare") {
+            let problem = "export a function called prepare, which creates the records and returns \
+                           { project }";
+            return Err(refuse(problem.into()));
+        }
+        let own = known
+            .into_iter()
+            .filter(|name| exported.contains(&format!("commands.{name}")));
+        scene.commands = own.map(function).collect();
+        Ok(Scene(scene))
+    }
+
+    /// The answer of one of the functions of a scene, or nothing if it doesn't have it.
+    pub fn run_scene(
+        &self,
+        Scene(scene): &Scene,
+        name: &str,
+        storage: &mut Storage,
+    ) -> Result<Json, Error> {
+        if scene.commands.iter().all(|function| function.id != name) {
+            return Ok(Json::Null);
+        }
+        let commands = vec![(name.into(), json!({}))];
+        self.run_in(scene, commands, &Author::Person, storage)
+    }
+
     /// Whether a plugin has this id, also if it couldn't be enabled.
     pub(crate) fn has(&self, id: &str) -> bool {
         self.enabled.contains_key(id) || self.refused.contains_key(id)
+    }
+
+    /// Why this plugin couldn't be enabled, if it couldn't.
+    pub fn refusal(&self, id: &str) -> Option<&Error> {
+        self.refused.get(id)
     }
 
     /// Why the plugin of this command couldn't be enabled, if that is why the command is missing.
@@ -587,6 +640,13 @@ impl Plugins {
         self.enabled[owner(id)].problems.borrow().contains_key(id)
     }
 
+    /// Why a view or a section of this plugin has stopped, if one has.
+    pub fn problem(&self, plugin: &str) -> Option<String> {
+        let problems = self.enabled[plugin].problems.borrow();
+        let (id, problem) = problems.first_key_value()?;
+        Some(format!("{id}: {problem}"))
+    }
+
     /// Shows again a view or a section that stopped.
     pub fn retry(&self, id: &str) {
         self.enabled[owner(id)].problems.borrow_mut().remove(id);
@@ -594,6 +654,17 @@ impl Plugins {
 }
 
 impl Plugin {
+    /// The functions that its first file exports, each like `commands.rate`.
+    fn exported(&self) -> Result<BTreeSet<String>, String> {
+        let (exported, _) = query(&self.script, "exported", []);
+        let exported = exported.map_err(|error| self.script.error().unwrap_or(error).message)?;
+        let Data::List(exported) = exported else {
+            return Err("its code must not replace Object.keys".into());
+        };
+        let exported = exported.iter().filter_map(Data::as_str);
+        Ok(exported.map(str::to_owned).collect())
+    }
+
     /// Lends the document to the script while this runs.
     fn look<T>(
         &self,
@@ -702,6 +773,17 @@ impl Plugin {
             Error::because(code, reason, |_| format!("{command}: {problem}"))
         });
         (transaction, result, stopped)
+    }
+}
+
+/// One without parameters, for a script or a scene.
+pub(crate) fn function(name: &str) -> Command {
+    Command {
+        id: name.into(),
+        label: name.into(),
+        params: BTreeMap::new(),
+        dialogs: Dialogs::default(),
+        action: Action::Plugin,
     }
 }
 

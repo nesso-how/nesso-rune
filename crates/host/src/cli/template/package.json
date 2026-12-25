@@ -1,0 +1,22 @@
+{
+  "name": "nesso-plugin-my-plugin",
+  "version": "0.1.0",
+  "nesso": {
+    "id": "my-plugin",
+    "api": "0.1",
+    "types": {
+      "check": {
+        "version": 1,
+        "fields": { "concept": { "ref": "concept" }, "at": "date" }
+      }
+    },
+    "read": ["concept", "membership", "project"],
+    "commands": {
+      "check": {
+        "label": "Check a concept",
+        "params": { "concept": { "ref": "concept" } }
+      }
+    },
+    "views": { "list": { "label": "my-plugin" } }
+  }
+}

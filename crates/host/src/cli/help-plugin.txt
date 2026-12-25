@@ -1,0 +1,20 @@
+  nesso plugin spec           prints how a plugin is written: the whole API
+  nesso plugin new FOLDER     writes a small plugin that works, to start from
+  nesso plugin test FOLDER    tries the plugin in this folder, on made-up documents
+      --scene NAME            only this scene
+      --images DIR            also saves there what each scene shows, light and dark
+
+A plugin adds views, sections of the right panel, commands, and record types to Nesso, or it is a
+theme. It is a folder with a package.json and some TypeScript, with nothing to install or to build.
+
+1. Read nesso plugin spec. The record types of Nesso, with their fields, are in nesso help run.
+2. Run nesso plugin new FOLDER. The name of the folder becomes the id of the plugin.
+3. Change what it wrote, with a scene in scenes/ for each thing that the plugin does: "Scenes", in the
+   spec, says how.
+4. Run nesso plugin test FOLDER --images DIR, look at the images, and go back to 3 until it is right.
+
+A test never opens the person's document, so it needs neither their permission nor Nesso open. It
+prints a list with { scene, ok } for each, with the error of those that failed, on the standard error
+and with exit code 1 if any did. What the code gives to console.log is on the standard error too.
+
+For now the window shows only the plugins that come with Nesso, so tests are the only way to run yours.

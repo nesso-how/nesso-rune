@@ -164,6 +164,7 @@ pub fn all(camera: Rc<Camera>, handlers: Handlers) -> [HostNode; 11] {
             let theme = theme(args.dark());
             let press = function(args, "onPress")?;
             let (label, detail) = (words(args)?, written(args, "detail")?);
+            let detail = detail.filter(|detail| !detail.is_empty());
             let name = label.clone();
             let said = [Some(label), detail.clone()].into_iter().flatten();
             let mut row = ListRow::new(said.collect::<Vec<_>>().join(", "))
