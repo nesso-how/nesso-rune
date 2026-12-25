@@ -17,6 +17,7 @@ mod colors;
 mod commands;
 mod components;
 mod connections;
+mod folders;
 mod graph;
 mod import;
 mod limits;

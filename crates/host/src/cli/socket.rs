@@ -4,10 +4,11 @@
 //! `{ "error": text }`. Before a change it sends a space. So if the connection ends with nothing at
 //! all, nothing was done, and the terminal can try again.
 
-use super::{Asked, Request, failure, refuse};
+use super::{Asked, Candidate, Request, failure, refuse};
 use crate::{
-    Error, ErrorCode, Plugins,
-    agents::{Access, access, caller},
+    Choices, Error, ErrorCode, Plugins, Sources,
+    agents::{Access, access, agents, caller},
+    plugins::is_off,
     storage::Storage,
 };
 use serde_json::{Value as Json, json};
@@ -62,9 +63,11 @@ pub fn ask(folder: &Path, request: &Request) -> Result<Option<Answer>, Error> {
 }
 
 /// Takes what terminals ask, for the process that has the document open. `arrived` gets it from
-/// other threads, with what its agent can do now.
+/// other threads, with what its agent can do now. No plugin in a folder can have the id of one of
+/// `bundled`, themes included.
 pub fn listen(
     folder: &Path,
+    bundled: fn() -> Vec<Sources>,
     arrived: impl Fn(Waiting, Option<Access>) + Clone + Send + 'static,
 ) -> io::Result<()> {
     let path = path(folder);
@@ -79,7 +82,7 @@ pub fn listen(
     let accept = move || {
         for stream in listener.incoming() {
             let (folder, arrived) = (folder.clone(), arrived.clone());
-            let serve = move |stream| serve(stream, &folder, arrived).ok();
+            let serve = move |stream| serve(stream, &folder, bundled, arrived).ok();
             // Too many open files or threads: some may close.
             if stream
                 .and_then(|stream| thread::Builder::new().spawn(move || serve(stream)))
@@ -96,6 +99,7 @@ pub fn listen(
 fn serve(
     stream: UnixStream,
     folder: &Path,
+    bundled: fn() -> Vec<Sources>,
     arrived: impl Fn(Waiting, Option<Access>),
 ) -> io::Result<()> {
     let mut line = String::new();
@@ -115,13 +119,27 @@ fn serve(
             ));
         }
         let access = access(folder, &request.agent)?;
-        Ok((request, access))
+        // Here, and not on the thread of the window.
+        let candidate = match &request.asked {
+            Asked::Load(path) => Some(Candidate::read(path.as_ref(), bundled())?),
+            _ => None,
+        };
+        // Its agent couldn't use Nesso any more.
+        if let Some(Candidate { id, .. }) = &candidate
+            && (*id == request.agent || agents(folder)?.contains_key(id))
+        {
+            return Err(refuse(&format!(
+                "{id} is the name of an agent; change nesso.id in package.json"
+            )));
+        }
+        Ok((request, access, candidate))
     };
     match read() {
-        Ok((request, access)) => {
+        Ok((request, access, candidate)) => {
             let stream = stream.try_clone()?;
             let waiting = Waiting {
                 request,
+                candidate: candidate.map(Box::new),
                 stream,
                 reply,
             };
@@ -149,11 +167,20 @@ fn serve(
     (&stream).write_all(answer.to_string().as_bytes())
 }
 
+/// What a command about a plugin in a folder is for.
+pub enum AboutFolder {
+    Load(Candidate),
+    /// The id of the one to forget.
+    Stop(String),
+}
+
 /// What a terminal asked, and is waiting for. Dropping it tells the terminal that nothing was done,
 /// and it tries again by itself if its agent already has a permission.
 #[derive(Debug)]
 pub struct Waiting {
     request: Request,
+    /// The plugin to load, read once.
+    candidate: Option<Box<Candidate>>,
     stream: UnixStream,
     reply: Sender<Reply>,
 }
@@ -161,6 +188,80 @@ pub struct Waiting {
 impl Waiting {
     pub fn agent(&self) -> &str {
         &self.request.agent
+    }
+
+    /// What it asks about a plugin in a folder, if its agent can do that. The window does it instead
+    /// of [`run`](Self::run).
+    pub fn about_folder(&self, access: Option<Access>, plugins: &Plugins) -> Option<AboutFolder> {
+        if access != Some(Access::Edit) || self.request.check_agent(plugins).is_err() {
+            return None;
+        }
+        match &self.request.asked {
+            Asked::Load(_) => self.candidate.as_deref().cloned().map(AboutFolder::Load),
+            Asked::Stop(id) => Some(AboutFolder::Stop(id.clone())),
+            _ => None,
+        }
+    }
+
+    /// Loads this plugin, the one it asks for, and answers. Gives itself back if the person has to
+    /// agree first, to its folder or to what it can do. Says whether these files are now those of the
+    /// plugin, even if they can't be enabled: not if a version from before is still running.
+    pub fn load(
+        mut self,
+        plugin: &Candidate,
+        choices: &Choices,
+        plugins: &mut Plugins,
+        storage: &mut Storage,
+    ) -> Result<bool, Self> {
+        let Candidate {
+            id, wants, files, ..
+        } = plugin;
+        let agreed = choices.folders.get(id);
+        if agreed.is_some() && choices.off.contains(id) {
+            self.fail(&is_off(id));
+            return Ok(false);
+        }
+        let Some(agreed) = agreed.filter(|agreed| wants.is_within(agreed)) else {
+            return Err(self);
+        };
+        if !self.start() {
+            return Ok(false);
+        }
+        let result = plugins.load(id, agreed, Ok(files.clone()), storage);
+        let is_kept = result.is_ok() || plugins.refusal(id).is_some();
+        let answer = result.map(|()| {
+            format!(
+                "The open Nesso now has {id} as it is in {}. After a change, run this again",
+                agreed.folder.display()
+            )
+        });
+        self.reply(answer.map_err(|error| failure(&error)), None);
+        Ok(is_kept)
+    }
+
+    /// Gives itself back if there is a plugin in a folder with this id to forget, or else says so.
+    pub fn stop(mut self, id: &str, choices: &Choices) -> Option<Self> {
+        if choices.folders.contains_key(id) {
+            return self.start().then_some(self);
+        }
+        let known: Vec<_> = choices.folders.keys().map(String::as_str).collect();
+        let known = if known.is_empty() {
+            "there are none".into()
+        } else {
+            format!("those there are: {}", known.join(", "))
+        };
+        self.fail(&refuse(&format!(
+            "No plugin in a folder has the id {id:?}; {known}"
+        )));
+        None
+    }
+
+    /// The person's settings don't have the plugin any more, or this went wrong.
+    pub fn stopped(self, result: Result<(), Error>) {
+        let answer = result.map(|()| {
+            "Nesso has forgotten the plugin. Its records stay in the document".to_owned()
+        });
+        self.reply(answer.map_err(|error| failure(&error)), None);
     }
 
     /// Does it, and answers once its changes are on disk. Says whether it changed the document, or
@@ -208,6 +309,26 @@ impl Waiting {
             self.agent()
         );
         self.deny(message);
+    }
+
+    /// What the person chose isn't on disk, and the window says why.
+    pub fn unsaved(self) {
+        let message = "Nesso couldn't save what the person chose, so nothing has changed; ask them \
+                       to look at Nesso, which says why, then try again";
+        self.deny(message.into());
+    }
+
+    /// [`late`](Self::late) and [`refused`](Self::refused) for the question about the plugin that it
+    /// asks to load.
+    pub fn not_agreed(self, refused: bool) {
+        let message = if refused {
+            "The person decided not to load this plugin; don't try again unless they tell you to, \
+             after they reopen Nesso"
+        } else {
+            "The person hasn't answered yet; ask them to answer in Nesso whether to load this \
+             plugin, then try again"
+        };
+        self.deny(message.into());
     }
 
     fn deny(self, message: String) {

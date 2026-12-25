@@ -3,7 +3,7 @@
 use super::{Answer, help, params, refuse};
 use crate::{
     Error, Sources,
-    plugins::{Manifest, SCENES, function},
+    plugins::{Manifest, SCENES, function, has_id, read_folder},
 };
 use serde_json::{Value as Json, json};
 use std::{
@@ -43,6 +43,7 @@ const TEMPLATE: [(&str, &str); 4] = [
 pub fn answer(
     words: &[String],
     bundled: impl IntoIterator<Item = Sources>,
+    themes: impl IntoIterator<Item = Sources>,
     try_scene: TryScene,
 ) -> Result<Answer, Error> {
     let words: Vec<_> = words.iter().map(String::as_str).collect();
@@ -52,7 +53,7 @@ pub fn answer(
             .trim_end()
             .into())),
         ["new", folder] if !folder.starts_with('-') => {
-            create(folder.as_ref(), bundled)?;
+            create(folder.as_ref(), bundled.into_iter().chain(themes))?;
             Ok(Ok(format!(
                 "Written. Try it with: nesso plugin test {folder:?}"
             )))
@@ -61,20 +62,20 @@ pub fn answer(
             test(folder.as_ref(), &words[2..], bundled, try_scene)
         }
         _ => Err(refuse(
-            "plugin has spec, new FOLDER, and test FOLDER; see nesso help plugin",
+            "plugin has spec, new FOLDER, test FOLDER, and dev FOLDER; see nesso help plugin",
         )),
     }
 }
 
 /// Writes a plugin that works, with the name of the folder as its id.
-fn create(folder: &Path, bundled: impl IntoIterator<Item = Sources>) -> Result<(), Error> {
+fn create(folder: &Path, others: impl IntoIterator<Item = Sources>) -> Result<(), Error> {
     let at = folder.display();
     let full = absolute(folder).unwrap_or_default();
     let id = full.file_name().unwrap_or_default().to_string_lossy();
     let files = TEMPLATE.map(|(path, text)| (path, text.replace("my-plugin", &id)));
     let [(_, package), ..] = &files;
     let manifest = Manifest::of(&Sources::new().with("package.json", package.as_str()), "en");
-    let taken = others(&id, bundled).1;
+    let taken = others.into_iter().any(|files| has_id(&files, &id));
     if manifest.is_err() || taken {
         let problem = match manifest {
             Err(error) => error.message,
@@ -103,11 +104,16 @@ fn create(folder: &Path, bundled: impl IntoIterator<Item = Sources>) -> Result<(
     written.map_err(|error| refuse(&format!("Can't write in {at}: {error}")))
 }
 
-/// The plugins without the one with this id, and whether it was there.
-fn others(id: &str, bundled: impl IntoIterator<Item = Sources>) -> (Vec<Sources>, bool) {
-    let same = |files: &Sources| Manifest::of(files, "en").is_ok_and(|it| *it.id == *id);
-    let (same, others): (Vec<_>, Vec<_>) = bundled.into_iter().partition(same);
-    (others, !same.is_empty())
+/// The full path of a folder, for a window that runs in another.
+pub fn full_path(folder: &str) -> Result<String, Error> {
+    let full = absolute(folder)
+        .ok()
+        .and_then(|full| full.into_os_string().into_string().ok());
+    full.ok_or_else(|| {
+        refuse(&format!(
+            "Can't tell the full path of {folder:?}; pass that"
+        ))
+    })
 }
 
 /// Runs every scene of the plugin in this folder, or one, and gives how each went.
@@ -134,15 +140,7 @@ fn test(
     }
 
     let at = folder.display();
-    // First, because all that is in the folder is read.
-    if !folder.join("package.json").is_file() {
-        let problem = format!(
-            "{at} has no package.json, so it isn't a plugin; make one with nesso plugin new FOLDER"
-        );
-        return Err(refuse(&problem));
-    }
-    let files = Sources::from_dir(folder);
-    let files = files.map_err(|error| refuse(&format!("Can't read {at}: {error}")))?;
+    let files = read_folder(folder)?;
     let manifest = Manifest::of(&files, "en")?;
     if manifest.theme.is_some() {
         if images.is_some() || wanted.is_some() {
@@ -182,7 +180,10 @@ fn test(
         made.map_err(problem)?;
     }
     let trial = Trial {
-        others: others(&manifest.id, bundled).0,
+        others: bundled
+            .into_iter()
+            .filter(|files| !has_id(files, &manifest.id))
+            .collect(),
         id: manifest.id.to_string(),
         files,
         images,

@@ -9,6 +9,7 @@ use crate::{
     commands::{self, Commands},
     details::{self, Details},
     explorer::{self, Explorer},
+    folders::Folders,
     graph::{self, Graph},
     import::{self, Importing},
     messages::{self, About, Done, Question, explain},
@@ -67,6 +68,7 @@ pub struct Nesso {
     pub problems: Problems,
     /// Those of the open document. Shared, because a command of theirs changes the rest of this.
     pub plugins: Rc<Plugins>,
+    pub folders: Folders,
     pub handlers: Handlers,
     /// Why the last change wasn't made.
     pub refused: Option<String>,
@@ -194,6 +196,7 @@ impl Nesso {
             backups: Backups::default(),
             problems: Problems::default(),
             plugins: Rc::new(plugins::none(camera.clone(), handlers.clone())),
+            folders: Folders::default(),
             handlers,
             camera,
             refused: None,
@@ -243,7 +246,11 @@ impl Nesso {
     fn load(&self, folder: Result<PathBuf, Error>, start: Start) {
         let handle = self.handle.clone();
         let agents = self.handle.clone();
+        let folders = self.settings.choices.folders.clone();
         let open = move || {
+            let folders = folders.into_iter();
+            let files = folders.map(|(id, agreed)| (id, agreed.read())).collect();
+            handle.update(|nesso, _| nesso.folders.files = files);
             let on_problems = move |problems: &Problems| {
                 let problems = problems.clone();
                 handle.update(|nesso, _| nesso.problems = problems);
@@ -254,7 +261,7 @@ impl Nesso {
                 let arrived = move |command, access| {
                     agents.update(move |nesso, tx| agents::run(nesso, command, access, tx));
                 };
-                if let Err(error) = listen(&folder, arrived) {
+                if let Err(error) = listen(&folder, plugins::with_themes, arrived) {
                     // The window works all the same.
                     eprintln!("agents can't reach Nesso: {error}");
                 }
@@ -445,7 +452,7 @@ impl Nesso {
         self.show();
     }
 
-    /// They read their texts only now.
+    /// They read their texts only now. Then come those in a folder.
     pub fn enable_plugins(&mut self, files: impl IntoIterator<Item = Sources>) {
         if let Phase::Open(storage) = &mut self.phase {
             let mut plugins = plugins::none(self.camera.clone(), self.handlers.clone());
@@ -453,6 +460,19 @@ impl Nesso {
             for plugin in files {
                 if let Err(error) = plugins.enable(plugin, storage) {
                     self.refused = Some(explain(&error, About::Document));
+                }
+            }
+            for (id, agreed) in &self.settings.choices.folders {
+                let Some(files) = self.folders.files.get(id) else {
+                    continue;
+                };
+                let loaded = plugins.load(id, agreed, files.clone(), storage);
+                if let Err(error) = loaded
+                    .as_ref()
+                    .map_err(|error| explain(error, About::Document))
+                    && !plugins.off.contains(id)
+                {
+                    self.refused = Some(error);
                 }
             }
             self.plugins = Rc::new(plugins);

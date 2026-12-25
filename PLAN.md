@@ -20,9 +20,7 @@ Out of the plan for now: mobile, web, real-time collaboration, automatic layout,
 
 The basic app and review are done. The next ones, in this order for now, each defined when its turn comes:
 
-3. **Agents,** in this order:
-   1. Trying a plugin in the open window while it is written, with `nesso plugin dev`.
-   2. MCP.
+3. **Agents:** MCP.
 4. **Sync through a folder.** It comes before the release because the current Nesso has it, and whoever moves to this app would lose it.
 5. **Release:** finding and installing external plugins, publishing, Windows and Linux, updates.
 6. **Reading:** PDF, sources, excerpts. It comes after the release because the current Nesso doesn't have it, so nobody loses anything by moving.
@@ -38,6 +36,7 @@ What needs gestures or a real window is merged after its tests and listed here. 
 - Writing a name on the map with an input method such as Japanese, by someone who uses one: where the system's window of suggestions opens. Accents went well.
 - With a name that isn't a theme in `settings.json`, the installed app opens in Kernel and says so, and the file stays as it was.
 - While you write in the window, an agent in a terminal asks to use the document: the request appears without taking the keyboard, and the command goes on after the answer.
+- Ask an agent to write a small plugin and to load it with `nesso plugin dev`: the question is clear, the plugin appears and changes without closing Nesso, and is there again the next time.
 - In the "…" menu at the top of the window, with a project open, "Export as JSON": the system's dialog proposes the project's name, and the file is where you saved it. Save it there a second time, over the first.
 - In the same menu, "Import JSON": the system's dialog lets you choose only JSON files, and that file comes back as a second project, which "Undo" takes away.
 - With an empty document, "Import JSON" from the same menu does the same.
@@ -193,7 +192,7 @@ A normal `npm publish` from the author's account, with no registry or package ma
 - **In the settings,** the page of the plugins gets a search on npm, and each plugin a page of its own, opened from its row: author, version, what it can read and write, and its README. It is what a person needs to decide whether to trust one.
 - **Only npm, not GitHub too:** a published version never changes there, and two sources would double installing, updating, and checking.
 - **No list of approved plugins** at first: every plugin would wait for us, and the sandbox already limits what one can do. We add it if harmful plugins appear.
-- **Without publishing,** a plugin is loaded from a folder, by a person or by an agent, once a person confirms. This comes with the commands for writing plugins.
+- **Without publishing,** a plugin is loaded from a folder with `nesso plugin dev`. A button for it in the settings can come later, for who doesn't use the terminal.
 - **A plugin whose manifest can't be read** has no id, so the CLI can't say why its commands are missing, nor keep its name from an agent. To solve with the first plugins from others.
 
 ### Interface
@@ -257,16 +256,7 @@ The CLI, scripts, and the two permissions, read or read and edit, are in `ARCHIT
 - Installing a plugin, widening permissions, and publishing always need a person's confirmation.
 - Limit: a program running under the user's account can still read Nesso's files. Permissions prevent mistakes and abuse through Nesso, not a hostile program.
 
-**Trying a plugin while it is written.** `nesso plugin dev FOLDER` loads it from its folder in the Nesso that is open, on the real document, so the person tries it while the agent writes it. Until then an agent can only run its scenes, with `nesso plugin test`.
-
-- **Each call loads it again,** and answers with what went wrong: the agent calls it after a change. Nothing watches the folder, which would load it half written.
-- The person confirms the first time, seeing what the plugin can read and write.
-- **The plugin stays when Nesso closes.** Its id, its folder, and what it may read and write go in `settings.json`, and it loads again when Nesso opens. Nesso asks again only if the plugin wants more or its folder is another. So the agent can then change its code without asking, within those permissions, and the person knows it. `nesso plugin dev --stop` takes it away.
-- Enabling a plugin that was refused before must forget the refusal, or a mistyped command would still say that the plugin couldn't be enabled. One with the id of a bundled plugin or theme is refused; `new` still accepts that of a theme.
-- Rune follows links to folders when it reads a plugin, and with two that go round it never ends. `test` does too; here it would block the window, so they are refused before reading.
-- **On a copy** of the document, in a window of its own, when the person asks. The agent proposes it when a mistake would cost more, such as with a plugin that changes or deletes many concepts.
-- What the agent tries by itself, such as clicks and tests, never runs on the real document.
-- While a plugin is being written, the format of its data often changes, and Nesso refuses it if there are records of the old one. The error tells the agent to ask the person in the chat, and then to delete them with `nesso run`, which the person can undo.
+**Trying a plugin on a copy** of the document, in a window of its own, when the person asks: `nesso plugin dev` loads it on the real one. The agent proposes it when a mistake would cost more, such as with a plugin that changes or deletes many concepts.
 
 **Scenes** can't yet drag, double click, write in a field, use the color picker, look at what a command returns, expect that one is refused, choose what day it is, try a view as it is drawn for a picture, or show a theme. Each comes when a plugin needs it.
 

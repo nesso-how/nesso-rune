@@ -13,6 +13,7 @@ mod details;
 mod explorer;
 mod filter;
 mod filter_panel;
+mod folders;
 mod graph;
 mod import;
 mod layout;

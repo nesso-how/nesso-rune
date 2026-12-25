@@ -1,9 +1,9 @@
 //! What the person chose on this computer, in `settings.json`.
 
-use crate::{Error, ErrorCode};
+use crate::{Error, ErrorCode, plugins::Agreed};
 use serde_json::{Value as Json, json};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs, io,
     path::{Path, PathBuf},
     sync::{Mutex, PoisonError},
@@ -21,6 +21,8 @@ pub struct Choices {
     pub language: Option<String>,
     /// The ids of the plugins turned off. The others are on, so a new one starts on.
     pub off: BTreeSet<String>,
+    /// The plugins in a folder that the person agreed to, by id, also those turned off.
+    pub folders: BTreeMap<String, Agreed>,
     /// The folder for the backups of this document alone, in the one the person chose.
     pub backups: Option<PathBuf>,
 }
@@ -45,28 +47,53 @@ impl Choices {
             Some(Some(id @ ("en" | "it"))) => Some(id.into()),
             Some(_) => return Err(unreadable("language must be \"en\" or \"it\"")),
         };
+        let (plugins, wrong) = plugins_in(settings)?;
+        if let Some(wrong) = wrong {
+            return Err(wrong);
+        }
         Ok(Self {
             theme,
             dark,
             language,
-            off: off_in(settings)?,
             backups: backups_in(settings)?,
+            ..plugins
         })
     }
 }
 
-fn off_in(settings: &Json) -> Result<BTreeSet<String>, Error> {
-    let mut off = BTreeSet::new();
-    let wrong = || unreadable("plugins must be like { \"review\": false }");
-    let plugins = settings
-        .get("plugins")
-        .map(|it| it.as_object().ok_or_else(wrong));
-    for (id, on) in plugins.transpose()?.into_iter().flatten() {
-        if !on.as_bool().ok_or_else(wrong)? {
-            off.insert(id.clone());
+/// Only [`Choices::off`] and [`Choices::folders`], with the first plugin of which it isn't clear what
+/// the person chose. Each of those is off.
+fn plugins_in(settings: &Json) -> Result<(Choices, Option<Error>), Error> {
+    let (mut choices, mut wrong) = (Choices::default(), None);
+    let plugins = settings.get("plugins").map(|plugins| {
+        let problem = "plugins must be like { \"review\": false }";
+        plugins.as_object().ok_or_else(|| unreadable(problem))
+    });
+    for (id, chosen) in plugins.transpose()?.into_iter().flatten() {
+        let is_on = match chosen {
+            Json::Object(parts) => {
+                let known = ["folder", "on", "read", "write"];
+                let on = parts.get("on").map_or(Some(true), Json::as_bool);
+                let on = on.filter(|_| parts.keys().all(|part| known.contains(&&**part)));
+                on.zip(Agreed::from_json(chosen)).map(|(on, agreed)| {
+                    choices.folders.insert(id.clone(), agreed);
+                    on
+                })
+            }
+            on => on.as_bool(),
+        };
+        if is_on.is_none() && wrong.is_none() {
+            let problem = format!(
+                "plugins.{id} must be true, false, or like {{ \"folder\": \"/full/path\", \"read\": \
+                 [\"concept\"], \"write\": \"all\", \"on\": false }}"
+            );
+            wrong = Some(unreadable(&problem));
+        }
+        if !is_on.unwrap_or_default() {
+            choices.off.insert(id.clone());
         }
     }
-    Ok(off)
+    Ok((choices, wrong))
 }
 
 fn backups_in(settings: &Json) -> Result<Option<PathBuf>, Error> {
@@ -89,12 +116,13 @@ pub fn choices(folder: &Path) -> Result<Choices, Error> {
     Choices::of(&read(folder)?)
 }
 
-/// [`Choices::off`] alone, whatever is wrong with the other choices.
-pub fn off(folder: &Path) -> Result<BTreeSet<String>, Error> {
-    off_in(&read(folder)?)
+/// What they say about plugins alone, whatever is wrong with the other choices. A plugin with
+/// something wrong is off.
+pub fn plugins(folder: &Path) -> Result<Choices, Error> {
+    Ok(plugins_in(&read(folder)?)?.0)
 }
 
-/// The same for [`Choices::backups`].
+/// [`Choices::backups`] alone, in the same way.
 pub fn backups(folder: &Path) -> Result<Option<PathBuf>, Error> {
     backups_in(&read(folder)?)
 }
@@ -114,7 +142,7 @@ pub fn set(settings: &mut Json, name: &str, value: Json) {
         Json::Null => drop(settings.as_object_mut().map(|all| all.remove(name))),
         Json::Object(changes) => {
             let inside = &mut settings[name];
-            if inside.is_null() {
+            if !inside.is_object() {
                 *inside = json!({});
             }
             for (name, value) in changes {
@@ -142,9 +170,13 @@ pub fn read(folder: &Path) -> Result<Json, Error> {
     Ok(settings)
 }
 
+/// Only the window tells the reason, which says how a permission is written: an agent could give
+/// itself one.
 pub fn unreadable(reason: &str) -> Error {
-    Error::because(ErrorCode::InvalidSettings, reason, |reason| {
-        format!("Nesso's settings can't be read ({reason}); ask the person to correct them")
+    Error::because(ErrorCode::InvalidSettings, reason, |_| {
+        "Nesso's settings can't be read; ask the person to look at them in Nesso, which says what \
+         is wrong"
+            .into()
     })
 }
 
@@ -171,6 +203,7 @@ mod tests {
     use super::*;
     use crate::agents::{Access, allow};
     use crate::storage::tests::Folder;
+    use nesso_core::Types;
     use std::thread;
 
     #[test]
@@ -220,6 +253,7 @@ mod tests {
             r#"{ "language": "fr" }"#,
             r#"{ "plugins": ["maps"] }"#,
             r#"{ "plugins": { "maps": "off" } }"#,
+            r#"{ "plugins": { "plan": { "folder": "/plan" } } }"#,
             r#"{ "backups": 7 }"#,
             r#"{ "backups": "copies" }"#,
             r#"{ "backups": "nesso-copies" }"#,
@@ -232,6 +266,76 @@ mod tests {
             let chosen = choose(&folder.0, "theme", json!("mist"));
             assert_eq!(chosen.map_err(code).err(), refused, "{wrong}");
             assert_eq!(fs::read_to_string(folder.0.join(FILE)).unwrap(), wrong);
+        }
+    }
+
+    #[test]
+    fn a_plugin_in_a_folder_keeps_what_the_person_agreed_to() {
+        let folder = Folder::new();
+        let plan = Agreed {
+            folder: "/plan".into(),
+            read: Types::All,
+            write: Types::These(["concept".into()].into()),
+        };
+        let choose = |value: Json| choose(&folder.0, "plugins", json!({ "plan": value })).unwrap();
+        // It was off with no folder, which says nothing about this.
+        choose(json!(false));
+        let chosen = choose(plan.json());
+        assert_eq!(chosen.folders, [("plan".to_owned(), plan.clone())].into());
+        assert!(chosen.off.is_empty());
+        let chosen = choose(json!({ "on": false }));
+        assert_eq!(chosen.folders["plan"], plan);
+        assert!(chosen.off.contains("plan"));
+        let expected = json!({ "plugins": { "plan": {
+            "folder": "/plan", "read": "all", "write": ["concept"], "on": false
+        } } });
+        assert_eq!(read(&folder.0), Ok(expected));
+        // Agreeing to less takes the place of all that was there, and it stays off.
+        let less = Agreed {
+            read: Types::These(["concept".into()].into()),
+            ..plan
+        };
+        let chosen = choose(less.json());
+        assert_eq!(chosen.folders["plan"], less);
+        assert!(chosen.off.contains("plan"));
+        assert!(choose(json!({ "on": null })).off.is_empty());
+        assert_eq!(choose(Json::Null), Choices::default());
+    }
+
+    #[test]
+    fn a_mistake_about_a_plugin_turns_none_on_and_gives_no_more() {
+        let folder = Folder::new();
+        let good = json!({ "folder": "/plan", "read": ["concept"], "write": [] });
+        let with = |name: &str, value: Json| {
+            let mut wrong = good.clone();
+            wrong[name] = value;
+            wrong
+        };
+        for wrong in [
+            json!("on"),
+            json!({}),
+            json!({ "folder": "/plan", "read": ["concept"] }),
+            with("folder", json!("plan")),
+            with("folder", json!(7)),
+            with("read", json!("everything")),
+            with("write", json!(["concept", 7])),
+            with("on", json!("no")),
+            with("of", json!(false)),
+        ] {
+            let all = json!({ "theme": 7, "plugins": {
+                "maps": false, "plan": wrong, "review": true, "tally": good
+            } });
+            fs::write(folder.0.join(FILE), all.to_string()).unwrap();
+            let chosen = plugins(&folder.0).unwrap();
+            assert_eq!(chosen.off, ["maps".into(), "plan".into()].into(), "{wrong}");
+            assert_eq!(chosen.folders["tally"].json(), good);
+            assert_eq!(
+                choices(&folder.0).unwrap_err().code,
+                ErrorCode::InvalidSettings
+            );
+            // An agent reads it.
+            let error = plugins_in(&all).unwrap().1.unwrap();
+            assert!(!error.message.contains("folder"), "{error}");
         }
     }
 

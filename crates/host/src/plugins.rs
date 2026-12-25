@@ -1,6 +1,7 @@
 //! Runs the code of plugins in a sandbox, on the thread of the document, which it reaches only
 //! while one of its commands runs, or one of its views or sections is drawn or used.
 
+mod folder;
 mod functions;
 mod manifest;
 mod scenes;
@@ -11,6 +12,8 @@ use crate::{
     commands::{Action, Dialogs, Returns, commands, find},
     storage::Storage,
 };
+pub use folder::{Agreed, Candidate};
+pub(crate) use folder::{has_id, read as read_folder};
 use functions::{Lent, Look, Reads, register};
 use manifest::owner;
 pub(crate) use manifest::{Manifest, is_plain};
@@ -91,6 +94,8 @@ pub struct About {
     pub label: String,
     /// What it does.
     pub description: Option<String>,
+    /// Whether it is in a folder that the person agreed to, and didn't come with the program.
+    pub in_folder: bool,
 }
 
 /// What the window does with an event of a plugin: from its own state, it calls
@@ -202,10 +207,9 @@ impl Plugins {
         }
     }
 
-    /// Enables the plugin with these files, `package.json` included; [`Sources::from_dir`] reads
-    /// them from a folder. If it can't, the records of the plugin stay as they are. One of those to
-    /// leave [`off`](Self::off) runs no code, but its types are declared, so that its records can
-    /// still be exported and imported.
+    /// Enables the plugin with these files, `package.json` included. If it can't, the records of
+    /// the plugin stay as they are. One of those to leave [`off`](Self::off) runs no code, but its
+    /// types are declared, so that its records can still be exported and imported.
     pub fn enable(&mut self, files: Sources, storage: &mut Storage) -> Result<(), Error> {
         let manifest = Manifest::of(&files, self.language)?;
         let id = manifest.id.clone();
@@ -213,6 +217,7 @@ impl Plugins {
             id: id.to_string(),
             label: manifest.label.clone(),
             description: manifest.description.clone(),
+            in_folder: false,
         });
         if self.off.contains(&*id) {
             // If they can't replace those of its records, that matters only once it is on.
@@ -222,6 +227,65 @@ impl Plugins {
         let result = self.enable_as(manifest, files, storage);
         if let Err(error) = &result {
             self.refused.insert(id, error.clone());
+        }
+        result
+    }
+
+    /// The same for the one that the person agreed to with this id, given what was read of its
+    /// folder. If a version of it is running, this one takes its place, or changes nothing if it
+    /// can't be enabled.
+    pub fn load(
+        &mut self,
+        id: &str,
+        agreed: &Agreed,
+        files: Result<Sources, Error>,
+        storage: &mut Storage,
+    ) -> Result<(), Error> {
+        let place = self.about.iter().position(|plugin| plugin.id == id);
+        if place.is_some_and(|place| !self.about[place].in_folder) {
+            let problem = format!("Nesso already has a plugin called {id}, so it isn't enabled");
+            return Err(Error::new(ErrorCode::InvalidPlugin, problem));
+        }
+        let found = files.and_then(|files| Ok((agreed.check(id, &files, self.language)?, files)));
+        let mut about = About {
+            id: id.into(),
+            label: id.into(),
+            description: None,
+            in_folder: true,
+        };
+        if let Ok((manifest, _)) = &found {
+            about.label.clone_from(&manifest.label);
+            about.description.clone_from(&manifest.description);
+        }
+        let impersonal = self.impersonal.borrow().clone();
+        let before = self.enabled.remove(id);
+        let result = found.and_then(|(manifest, files)| {
+            if self.off.contains(id) {
+                drop(self.declare(manifest.types, &manifest.personal, storage));
+                return Ok(());
+            }
+            self.enable_as(manifest, files, storage)
+        });
+        let result = result.map_err(|error| in_words(error, id));
+        if let (Err(error), Some(before)) = (&result, before) {
+            self.enabled.insert(id.into(), before);
+            self.impersonal.replace(impersonal);
+            let message = format!(
+                "{}. The version from before is still running in Nesso",
+                error.message
+            );
+            return Err(Error {
+                message,
+                ..error.clone()
+            });
+        }
+        match &result {
+            Ok(()) => drop(self.refused.remove(id)),
+            Err(error) => drop(self.refused.insert(id.into(), error.clone())),
+        }
+        match place {
+            Some(place) => self.about[place] = about,
+            None => self.about.push(about),
         }
         result
     }
@@ -282,8 +346,12 @@ impl Plugins {
         personal: &BTreeSet<Name>,
         storage: &mut Storage,
     ) -> Result<(), Error> {
+        let mut all = self.impersonal.borrow_mut();
+        // The version from before can have said otherwise.
+        all.retain(|name| !personal.contains(name));
         let impersonal = types.keys().filter(|name| !personal.contains(*name));
-        self.impersonal.borrow_mut().extend(impersonal.cloned());
+        all.extend(impersonal.cloned());
+        drop(all);
         for (name, declared) in &types {
             storage.document().check_declaration(name, declared)?;
         }
@@ -383,9 +451,7 @@ impl Plugins {
     pub(crate) fn why_missing(&self, command: &str) -> Option<Error> {
         let id = owner(command);
         if self.has(id) && self.off.contains(id) {
-            let why = "is off; ask the person to turn it on in Nesso's settings, in Plugins";
-            let error = format!("The plugin {id} {why}");
-            return Some(Error::new(ErrorCode::PluginOff, error));
+            return Some(is_off(id));
         }
         let mut error = self.refused.get(id)?.clone();
         error.message = format!(
@@ -756,6 +822,29 @@ impl Plugin {
         });
         (transaction, result, stopped)
     }
+}
+
+/// To who needs the plugin with this id.
+pub(crate) fn is_off(id: &str) -> Error {
+    let why = "is off; ask the person to turn it on in Nesso's settings, in Plugins";
+    Error::new(ErrorCode::PluginOff, format!("The plugin {id} {why}"))
+}
+
+/// For who writes the plugin with this id, which has records of its last format: while that changes
+/// they are often only a try, but they are the person's.
+fn in_words(error: Error, id: &str) -> Error {
+    if error.code != ErrorCode::Core(nesso_core::ErrorCode::RecordTypeInUse) {
+        return error;
+    }
+    let reason = error.message;
+    Error::because(error.code, reason, |reason| {
+        format!(
+            "{reason}. Tell the person in the chat which records of {id} would be lost, and ask \
+             whether you can delete them. Only if they agree, delete them with nesso run, as in \
+             nesso.apply(nesso.list(\"{id}.TYPE\").map((it) => ({{ delete: it.id }}))), then \
+             load it again. They can undo that until the new version loads"
+        )
+    })
 }
 
 /// One without parameters, for a script or a scene.

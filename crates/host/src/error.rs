@@ -6,7 +6,7 @@ pub struct Error {
     pub code: ErrorCode,
     pub message: String,
     /// What went wrong, in the words of who refused, for who writes the message in another language.
-    /// The message has it too.
+    /// The message has it too, except for the settings.
     pub reason: Option<String>,
 }
 
@@ -69,6 +69,8 @@ pub enum ErrorCode {
     NewerFormat,
     /// The folder chosen for the backups isn't there. The reason is its path.
     NoBackupFolder,
+    /// The folder of a plugin isn't there, or leads elsewhere. The reason is its path.
+    NoPluginFolder,
     /// Only a person can undo or redo the changes of others.
     NotYourChange,
     /// A backup of the previous Nesso from before its last format.
@@ -79,6 +81,8 @@ pub enum ErrorCode {
     PluginFailed,
     /// The person turned it off in the settings.
     PluginOff,
+    /// One in a folder now asks for more than the person agreed to. The reason is its id.
+    PluginWantsMore,
     /// The same for a script.
     ScriptFailed,
     UnknownCommand,
@@ -104,11 +108,13 @@ impl ErrorCode {
             Self::NameTooLong { .. } => "name-too-long",
             Self::NewerFormat => "newer-format",
             Self::NoBackupFolder => "no-backup-folder",
+            Self::NoPluginFolder => "no-plugin-folder",
             Self::NotYourChange => "not-your-change",
             Self::OlderFormat => "older-format",
             Self::OwnFile => "own-file",
             Self::PluginFailed => "plugin-failed",
             Self::PluginOff => "plugin-off",
+            Self::PluginWantsMore => "plugin-wants-more",
             Self::ScriptFailed => "script-failed",
             Self::UnknownCommand => "unknown-command",
             Self::UnusableBackup => "unusable-backup",

@@ -1,6 +1,6 @@
 # Writing a plugin
 
-How a plugin is made today, for people and agents: `nesso plugin spec` prints this page. The API is at version 0.1 and can still change. For now the window shows only the plugins that come with Nesso, such as Maps and Review, which use nothing that others can't; `nesso plugin test` runs any other, see "Scenes".
+How a plugin is made today, for people and agents: `nesso plugin spec` prints this page. The API is at version 0.1 and can still change. The plugins that come with Nesso, such as Maps and Review, use nothing that others can't. `nesso plugin test` tries any other on made-up documents, see "Scenes", and `nesso plugin dev` loads it in the Nesso that is open, see `nesso help plugin`.
 
 A plugin is a folder with a `package.json` and an `init.tsx`, plus any other files that it imports. It can add record types, commands, views in the center of the window, and sections in the right panel. Or it is a theme, which is only a `package.json`, see "Themes".
 
@@ -48,9 +48,9 @@ It is the `nesso` field of `package.json`, so it can be read without running cod
 - **A record type has a `key`** when there can be only one for the same records, such as one day of study for each concept: `"key": ["concept"]`, the names of the required references that tell it from the others. It then needs no `id` in `create`, which fails with `already-exists` if there is one: look for it with `list`, and update it. Those references can't be changed later.
 - **When a record is deleted,** so are those that refer to it with a required reference, and an optional one is cleared, all as one undo step. So a plugin has nothing to clean up when a concept goes away.
 - What the plugin declares has a short name, to which Nesso adds the plugin's id: `answer` becomes `review.answer`. So a plugin can't declare anything in another's name. Everywhere else names are full, even for its own types.
-- The id can't be the first part of one of Nesso's commands, such as `project`, nor `help`, `mcp`, `plugin`, or `run`, nor that of a plugin already enabled.
+- The id can't be the first part of one of Nesso's commands, such as `project`, nor one of its record types, such as `membership`, nor `help`, `mcp`, `plugin`, or `run`, nor that of a plugin already enabled. With `nesso plugin dev` it can't be the name of an agent either.
 - A section says the record type it is about in `for`, and is there when one record of it is selected, under its label. With `several` it is also there when more than one is, and with `view`, such as `"view": "review"`, only while that view of the same plugin is shown.
-- A label, or the description, is a plain text, or one by language, such as `{ "en": "Review", "it": "Ripasso" }`, as in `nesso.text`. Nesso speaks English and Italian.
+- A label, or the description, is a plain text, or one by language, such as `{ "en": "Review", "it": "Ripasso" }`, as in `nesso.text`. Nesso speaks English and Italian. The label of the plugin is one line of at most 60 characters, all visible.
 - `read` and `write` list record types of Nesso; `write` includes reading. A plugin can always read and write its own types, and can't reach those of others.
 - `"read": "all"` and `"write": "all"`, instead of a list, are every type in the document, those of other plugins too. They are about records only: declaring a type, undoing, and running the commands of other plugins stay as refused as without them.
 - A record type with `"personal": true` holds something about the person who studies and not about the content, such as the ratings of Review. It blocks nothing: it tells a plugin that gives data to others, such as Export, to leave it out unless the person wants it.
