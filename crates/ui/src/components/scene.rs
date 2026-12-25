@@ -14,7 +14,7 @@ use rune::{
 };
 use rune_kit::headless::{
     TextField,
-    node_graph::distance_to_path,
+    node_graph::{distance_to_path, eval_cubic},
     zoom_pan::{CanvasBounds, ZoomPanGeom},
 };
 use std::{
@@ -342,7 +342,7 @@ impl Camera {
             let boxes = boxes.iter().filter(|(_, target)| is_it(&target.id));
             let boxes = boxes.map(move |([x, y, w, h], _)| [x + w * t, y + h * t]);
             let lines = lines.iter().filter(|(_, target)| is_it(&target.id));
-            boxes.chain(lines.map(move |(points, _)| along(points, t)))
+            boxes.chain(lines.map(move |(points, _)| along(*points, t)))
         });
         let taken = |at: &[f32; 2]| self.hit(*at, 0.5).is_some_and(|it| is_it(&it.id));
         let first = points.clone().next().filter(|_| is_there)?;
@@ -823,15 +823,8 @@ fn together(points: &[f32], draw: impl FnOnce(Shape, [f32; 2]) -> Shape) -> Opti
 }
 
 /// The point of a curve at `t`, from 0 to 1.
-fn along([x1, y1, x2, y2, x3, y3, x4, y4]: &[f32; 8], t: f32) -> [f32; 2] {
-    let u = 1.0 - t;
-    let weights = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
-    [[x1, x2, x3, x4], [y1, y2, y3, y4]].map(|on| {
-        on.into_iter()
-            .zip(weights)
-            .map(|(at, weight)| at * weight)
-            .sum()
-    })
+fn along([x1, y1, x2, y2, x3, y3, x4, y4]: [f32; 8], t: f32) -> [f32; 2] {
+    eval_cubic([x1, y1], [x2, y2], [x3, y3], [x4, y4], t)
 }
 
 fn curve(points: [f32; 8], [left, top]: [f32; 2]) -> Path {

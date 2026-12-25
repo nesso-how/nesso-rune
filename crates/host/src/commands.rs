@@ -66,6 +66,15 @@ pub struct Caller {
     pub visit: Option<Visit>,
 }
 
+/// The person, who may change everything.
+pub fn person() -> Caller {
+    Caller {
+        author: Author::Person,
+        permissions: Permissions::All,
+        visit: None,
+    }
+}
+
 /// Parameters already checked against their declaration; `None` for `null`.
 type Params = BTreeMap<Name, Option<Value>>;
 

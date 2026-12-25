@@ -12,9 +12,7 @@ use thread::JoinHandle;
 
 fn open(name: &str) -> (Folder, Window) {
     let folder = Folder::new(name);
-    let mut window = Window::new();
-    window.ui.state.open(Ok(folder.0.clone()), &Json::Null);
-    window.wait_open();
+    let window = Window::in_folder(&folder);
     (folder, window)
 }
 
@@ -77,8 +75,7 @@ impl Window {
             };
             let agent = Caller {
                 author: Author::Agent("claude".into()),
-                permissions: Permissions::All,
-                visit: None,
+                ..person()
             };
             plugins.run(command, params, &agent, storage).unwrap();
             details::show_changes(nesso);
@@ -131,9 +128,7 @@ fn read_only_and_a_refusal_are_not_asked_again() {
     window.quit();
 
     // Reopened, it asks again. This choice lasts, also for the command that was waiting.
-    let mut window = Window::new();
-    window.ui.state.open(Ok(folder.0.clone()), &Json::Null);
-    window.wait_open();
+    let mut window = Window::in_folder(&folder);
     let first = say(&mut window, &folder, CREATE, "Read only");
     for answer in [first, window.answer_to(terminal(&folder, CREATE))] {
         let error = answer.unwrap_err();

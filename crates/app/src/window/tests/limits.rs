@@ -92,16 +92,9 @@ fn long_names(scene: &str) -> (Window, String) {
         )
         .unwrap();
         let import = nesso_host::import::read(&file).unwrap();
-        let person = nesso_host::Caller {
-            author: nesso_core::Author::Person,
-            permissions: nesso_core::Permissions::All,
-            visit: None,
-        };
-        let Phase::Open(storage) = &mut nesso.phase else {
-            panic!()
-        };
-        storage.import(import, &person).unwrap();
-        nesso.show();
+        let imported =
+            nesso.change(|storage, person| storage.import(import, person).map(|()| json!({})));
+        imported.unwrap();
         let named = |all: Vec<std::sync::Arc<Record>>| {
             let found = all.iter().find(|it| it.text("name") == Some(&*name));
             found.unwrap().id.to_string()
@@ -212,10 +205,7 @@ fn a_new_concept_to_connect_to_has_the_same_limit() {
 fn what_is_left_stays_under_the_field_on_the_map() {
     let mut window = Window::scene("limit-map");
     for wheel in [0.0, 400.0, -900.0] {
-        window
-            .ui
-            .wheel_event(rune::WheelEvent::new(0.0, wheel).at(600.0, 300.0));
-        window.frame();
+        window.wheel((600.0, 300.0), wheel);
         let tree = window.ui.accessibility_json();
         let [left, top, width, height] = bounds(&tree, "Name", &["text-input"]).unwrap();
         let hint = find(&tree, "6 characters left", &["status"]).unwrap();

@@ -1,7 +1,8 @@
 use super::*;
 use crate::{
     Plugins, Sources,
-    commands::tests::{agent, person},
+    commands::tests::agent,
+    person,
     storage::tests::{Folder, content},
 };
 use nesso_core::{Document, ErrorCode as Core, Fields};

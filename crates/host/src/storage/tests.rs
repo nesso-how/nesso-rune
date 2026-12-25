@@ -1,5 +1,5 @@
 use super::*;
-use crate::storage::backup::database_path;
+use crate::{commands::create, storage::backup::database_path};
 use nesso_core::{
     Author, Field, FieldKind, Fields, Id, Operation, Permissions, Record, Value, nesso_types,
 };
@@ -156,16 +156,6 @@ pub(crate) fn text(value: &str) -> Value {
 
 pub(crate) fn fields<const N: usize>(fields: [(&str, Value); N]) -> Fields {
     fields.map(|(name, value)| (name.into(), value)).into()
-}
-
-pub(super) fn create(type_name: &str, id: Id, fields: Fields) -> Operation {
-    let id = Some(id);
-    let type_name = type_name.into();
-    Operation::Create {
-        type_name,
-        id,
-        fields,
-    }
 }
 
 pub(super) fn concept(id: Id, name: &str) -> Operation {

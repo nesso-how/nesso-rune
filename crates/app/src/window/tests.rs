@@ -1,6 +1,6 @@
 use super::*;
 use crate::{app, scenes::SCENES};
-use nesso_core::{Document, Fields, Record};
+use nesso_core::{Author, Fields, Record};
 use rune::{Env, Key, Mods, Runtime};
 use std::{
     fs,
@@ -46,6 +46,14 @@ impl Window {
         let ui = app(Settings::default()).headless_runtime((900.0, 640.0), Env::new(false, 1.0));
         let mut window = Self { ui };
         window.frame();
+        window
+    }
+
+    /// With the document in this folder.
+    fn in_folder(folder: &Folder) -> Self {
+        let mut window = Self::new();
+        window.ui.state.open(Ok(folder.0.clone()), &Json::Null);
+        window.wait_open();
         window
     }
 
@@ -490,9 +498,7 @@ fn closing_waits_for_the_disk() {
     ];
     for (field, reason, expected) in cases {
         let folder = Folder::new(&format!("closing-{field}-{}", reason.is_session_end()));
-        let mut window = Window::new();
-        window.ui.state.open(Ok(folder.0.clone()), &Json::Null);
-        window.wait_open();
+        let mut window = Window::in_folder(&folder);
         window.click("New project");
         if field == "note" {
             window.click_on("multiline-text-input", "Note");

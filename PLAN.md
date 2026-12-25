@@ -63,8 +63,7 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 | Host | Where is it saved, who connects? | storage, network, commands, plugin runtime, sync |
 | Core | What is valid? | records, operations, undo, references, permissions |
 
-- The **host** opens no window, but it links Rune, because the part of `rune-psychoscript` that runs scripts requires it.
-- The backend is not a host: it can't read the data, so it can use neither the core's rules nor plugins.
+The backend is not a host: it can't read the data, so it can use neither the core's rules nor plugins.
 
 ### Data
 
@@ -88,7 +87,6 @@ Still to build, each with the part that needs it:
 
 - **When a plugin brings a new version of its type**, the document opens as it is, and the records are converted when the plugin is enabled. If that fails, they stay as they were and only that plugin isn't enabled, which is what happens today whenever there are records.
 - **A lasting history** is designed with agents and sync. Until then the author of a change is only on its undo step, and who made the earlier changes won't be known. It also brings changes from the CLI with the window closed, which until then can only read, because undo steps are lost when the document closes.
-- **One owner at a time:** if the window is open, the CLI talks to it and changes show immediately. No always-on service.
 
 **What is not data**
 
@@ -99,8 +97,6 @@ The open project, selection, open note, zoom, and panels are **app state**: they
 Still to build:
 
 - **A command that needs the window**, such as selecting a concept or opening a note, declares it and returns a clear error without one. All others will work without a window once there is a lasting history (see "Data").
-
-The interface shows "Rename" and "Pin", though both run `project.update`.
 
 ### Plugins
 
@@ -156,7 +152,7 @@ How they work is in [the README of Maps](plugins/maps/README.md); still to build
 The first components are there (see "Components" in [docs/plugins.md](docs/plugins.md)). What remains:
 
 - We offer those that Maps and Review use, and add one when a plugin needs it, because each has to be kept for a long time. Before others start writing plugins there are at least a text field, a checkbox, and a menu: a plugin can draw other controls by itself, but not a text field, which has to keep its cursor and text.
-- **Types** for an editor or `tsc` come with the single definition of the API (see "Agents"), so that nobody keeps a second copy by hand. TSX is the form of the examples and of new plugins because of them: they tell an agent what each function and component takes, and find mistakes before the code runs.
+- **Types** for an editor or `tsc` wait (see "Agents"). When they come, they are generated with the documentation from a single definition of the API, so that nobody keeps a second copy by hand. TSX is the form of the examples and of new plugins because of them: they tell an agent what each function and component takes, and find mistakes before the code runs.
 
 **Languages**
 
@@ -208,11 +204,11 @@ The right panel shows the details of what is selected, whichever view is open. N
 
 The sections still to build, for example:
 
-| Selection | App sections | Plugin sections |
-|---|---|---|
-| Concept | | Review: next date. Reading: linked excerpts |
-| Excerpt | | Reading: text, source, create concept |
-| Nothing | | Reading: project sources |
+| Selection | Plugin sections |
+|---|---|
+| Concept | Review: next date. Reading: linked excerpts |
+| Excerpt | Reading: text, source, create concept |
+| Nothing | Reading: project sources |
 
 Each "…" menu acts on what it sits next to: that of the right panel on what is selected, those of the Explorer on a group or a project. That of the navbar has only commands of plugins, and acts on the open project or on the graph, whatever is selected. It is there because the navbar is the one place that is always there, also with nothing in the document, with the panel hidden, or with a concept selected.
 

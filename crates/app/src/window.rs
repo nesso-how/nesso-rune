@@ -19,10 +19,11 @@ use crate::{
     settings::{self, Settings},
     zoom::{self, Zoom},
 };
-use nesso_core::{Author, Document, Permissions};
+use nesso_core::Document;
 use nesso_host::{
     Caller, Error, Plugins, Sources,
     cli::listen,
+    person,
     storage::{
         Backup, Problems, Recovery, Storage, go_back, recovery, restore, start_from_empty,
         when_free,
@@ -251,13 +252,9 @@ impl Nesso {
             let folders = folders.into_iter();
             let files = folders.map(|(id, agreed)| (id, agreed.read())).collect();
             handle.update(|nesso, _| nesso.folders.files = files);
-            let on_problems = move |problems: &Problems| {
-                let problems = problems.clone();
-                handle.update(|nesso, _| nesso.problems = problems);
-            };
             let folder = folder.map_err(|error| (error, None));
             Event::Opened(folder.and_then(|folder| {
-                let storage = load(&folder, start, on_problems)?;
+                let storage = load(&folder, start, show_problems(handle))?;
                 let arrived = move |command, access| {
                     agents.update(move |nesso, tx| agents::run(nesso, command, access, tx));
                 };
@@ -367,11 +364,7 @@ impl Nesso {
             // The next opening tells its own.
             handle.update(|nesso, _| nesso.problems = Problems::default());
             let done = when_free(|| go_back(&folder, &backup.path, now()));
-            let on_problems = move |problems: &Problems| {
-                let problems = problems.clone();
-                handle.update(|nesso, _| nesso.problems = problems);
-            };
-            let opened = load(&folder, Start::Document, on_problems);
+            let opened = load(&folder, Start::Document, show_problems(handle));
             Event::Restored(opened, done.map(|()| backup))
         }
     }
@@ -426,12 +419,7 @@ impl Nesso {
             self.refused = Some(t!("error.closing").into());
             return None;
         };
-        let person = Caller {
-            author: Author::Person,
-            permissions: Permissions::All,
-            visit: None,
-        };
-        match change(storage, &person) {
+        match change(storage, &person()) {
             Ok(answer) => {
                 self.refused = None;
                 // Its "Undo" would now undo this change.
@@ -492,6 +480,14 @@ impl Nesso {
             self.details.show(storage.document(), open);
             self.graph.show(storage.document(), &self.details, open);
         }
+    }
+}
+
+/// Shows in the window that saving starts or stops failing.
+fn show_problems(handle: AppHandle<Nesso>) -> impl Fn(&Problems) + Clone + Send + 'static {
+    move |problems| {
+        let problems = problems.clone();
+        handle.update(|nesso, _| nesso.problems = problems);
     }
 }
 

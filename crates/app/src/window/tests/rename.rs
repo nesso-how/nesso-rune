@@ -1,11 +1,10 @@
 //! Writing the name of a concept over it, on the map.
 
-use super::{components::with_view, *};
-use rune::WheelEvent;
+use super::components::with_view;
+use super::map::{EMPTY, near};
+use super::*;
 
 const NAME: &str = "Working memory";
-/// On the empty space of the map.
-const EMPTY: (f32, f32) = (420.0, 200.0);
 
 impl Window {
     fn double_click(&mut self, at: (f32, f32)) {
@@ -112,9 +111,7 @@ fn another_window_saves_a_name_on_the_map_and_keeps_its_field() {
 #[test]
 fn a_name_on_the_map_is_saved_before_closing() {
     let folder = Folder::new("renaming");
-    let mut window = Window::new();
-    window.ui.state.open(Ok(folder.0.clone()), &Json::Null);
-    window.wait_open();
+    let mut window = Window::in_folder(&folder);
     window.click("New project");
     window.press(Key::Enter);
     window.click("New concept");
@@ -175,8 +172,7 @@ fn a_new_concept_is_named_on_the_map_without_the_panel() {
     window.double_click(EMPTY);
     window.write("Rest");
     window.press(Key::Enter);
-    let at = window.place("Rest");
-    assert!((at.0 - EMPTY.0).abs() < 1.0 && (at.1 - EMPTY.1).abs() < 1.0);
+    assert!(near(window.place("Rest"), EMPTY));
     assert!(!window.panels()[1]);
 }
 
@@ -211,12 +207,11 @@ fn the_field_follows_the_map_and_stays_readable() {
     let mut window = Window::renaming();
     let middle = |[x, y, w, h]: [f32; 4]| (x + w / 2.0, y + h / 2.0);
     let before = window.field().unwrap();
-    let (x, y) = middle(before);
+    let at = middle(before);
     window.write("Sleep");
     // Also with the pointer on the field.
     for (wheel, larger) in [(400.0, true), (-1200.0, false)] {
-        window.ui.wheel_event(WheelEvent::new(0.0, wheel).at(x, y));
-        window.frame();
+        window.wheel(at, wheel);
         let field = window.field().unwrap();
         assert_eq!(field[3] > before[3] + 1.0, larger);
         // Never smaller than at 100%.

@@ -6,7 +6,7 @@ use rune::PointerPress;
 use std::sync::Arc;
 
 /// On the empty space of the map.
-const EMPTY: (f32, f32) = (420.0, 200.0);
+pub const EMPTY: (f32, f32) = (420.0, 200.0);
 
 impl Window {
     /// The middle of a concept.
@@ -25,6 +25,12 @@ impl Window {
         self.ui.pointer_move(x + dx, y + dy);
         self.frame();
         (x + dx, y + dy)
+    }
+
+    /// Zooms around this point: in, if `by` is positive.
+    pub fn wheel(&mut self, (x, y): (f32, f32), by: f32) {
+        self.ui.wheel_event(rune::WheelEvent::new(0.0, by).at(x, y));
+        self.frame();
     }
 
     pub fn nodes(&self) -> usize {
@@ -153,9 +159,7 @@ fn f_shows_everything_unless_something_else_takes_the_keys() {
     let mut window = Window::scene("concept");
     let fitted = window.place("Working memory");
     let zoom = |window: &mut Window| {
-        let wheel = rune::WheelEvent::new(0.0, -200.0).at(EMPTY.0, EMPTY.1);
-        window.ui.wheel_event(wheel);
-        window.frame();
+        window.wheel(EMPTY, -200.0);
         window.place("Working memory")
     };
     assert!(!near(zoom(&mut window), fitted));
@@ -180,9 +184,7 @@ fn f_shows_everything_unless_something_else_takes_the_keys() {
 fn the_wheel_does_nothing_during_a_drag() {
     let mut window = Window::scene("explorer");
     let end = window.hold("Working memory", (20.0, 90.0));
-    let wheel = rune::WheelEvent::new(0.0, -40.0).at(end.0, end.1);
-    window.ui.wheel_event(wheel);
-    window.frame();
+    window.wheel(end, -40.0);
     window.release(end);
     assert!(near(window.place("Working memory"), end));
 }
@@ -514,9 +516,7 @@ fn a_shared_end_is_moved_for_all_in_one_step_or_for_none() {
     assert_eq!(connections::relations(&window), before);
 
     window.pull(end, load);
-    let moved = |it: &String| it.replace("Memory > includes", "Cognitive load > includes");
-    let mut after: Vec<_> = before.iter().map(moved).collect();
-    after.sort();
+    let after = connections::replaced(&before, "Memory > includes", "Cognitive load > includes");
     assert_eq!(connections::relations(&window), after);
     undo(&mut window);
     assert_eq!(connections::relations(&window), before);
@@ -524,8 +524,7 @@ fn a_shared_end_is_moved_for_all_in_one_step_or_for_none() {
     // Those that reach a concept.
     window.click_on("label", "improves");
     window.pull(window.beside("Attention", -50.0, 0.0), load);
-    let moved = |it: &String| it.replace("improves > Attention", "improves > Cognitive load");
-    let after: Vec<_> = before.iter().map(moved).collect();
+    let after = connections::replaced(&before, "improves > Attention", "improves > Cognitive load");
     assert_eq!(connections::relations(&window), after);
 
     // With another relation selected too, it can't be grabbed: the drag moves the plane.

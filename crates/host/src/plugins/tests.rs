@@ -1,5 +1,6 @@
 use super::*;
-use crate::commands::tests::{agent, editor, person};
+use crate::commands::tests::{agent, editor};
+use crate::person;
 use crate::storage::tests::{Folder, content, id};
 use nesso_core::{ErrorCode as Core, Fields, Record, Value};
 use rune::{Tx, el};
@@ -82,14 +83,18 @@ fn package(nesso: &Json) -> String {
 }
 
 impl Nesso {
-    fn new() -> Self {
-        let folder = Folder::new();
-        let mut nesso = Self {
+    /// The document in this folder, without plugins.
+    fn open(folder: Folder) -> Self {
+        Self {
             storage: folder.open().unwrap(),
             plugins: plugins("en"),
             folder,
             asked: Ok(Asked::default()),
-        };
+        }
+    }
+
+    fn new() -> Self {
+        let mut nesso = Self::open(Folder::new());
         let params = json!({ "id": *id('a'), "name": "Memory" });
         nesso
             .storage
@@ -922,12 +927,7 @@ fn records_outlive_their_plugin() {
     nesso.storage.close().map_err(|(_, error)| error).unwrap();
 
     // Without the plugin, the document opens with its records.
-    let mut nesso = Nesso {
-        storage: folder.open().unwrap(),
-        plugins: plugins("en"),
-        folder,
-        asked: Ok(Asked::default()),
-    };
+    let mut nesso = Nesso::open(folder);
     assert_eq!(nesso.records(), before);
 
     // A new version of the type can't convert them yet, so only the plugin isn't enabled.

@@ -6,12 +6,11 @@ fn all(window: &Window) -> Vec<Backup> {
     backups(&window.ui.state.data_folder()).unwrap()
 }
 
-/// Asks to restore the oldest, whose date is not today nor yesterday.
-fn ask(window: &mut Window) -> Backup {
-    let backup = all(window).pop().unwrap();
-    let asked = backup.clone();
-    window.update(move |nesso| nesso.question = Some(Question::Restore(asked)));
-    backup
+/// Answers the question whether to.
+fn restore(window: &mut Window, backup: Backup) {
+    window.update(move |nesso| nesso.question = Some(Question::Restore(backup)));
+    window.click("Restore");
+    restored(window);
 }
 
 /// Asks to close before the next frame, which is the first that can bring the answer.
@@ -24,6 +23,13 @@ fn restore_and_close(window: &mut Window, backup: Backup) {
 
 fn restored(window: &mut Window) {
     window.wait(|nesso| !matches!(nesso.phase, Phase::Restoring { .. }));
+    window.frame();
+}
+
+/// Answers the system's dialog.
+fn choose(window: &mut Window, path: &Path) {
+    window.ui.resolve_file_dialog(Some(path.into())).unwrap();
+    window.wait(|nesso| nesso.backups.is_idle());
     window.frame();
 }
 
@@ -50,10 +56,7 @@ fn a_backup_takes_the_place_of_the_open_document() {
     // The present one is the latest now, with no older one deleted.
     let after = all(&window);
     assert_eq!(after[1..], before);
-    let latest = after[0].clone();
-    window.update(move |nesso| nesso.question = Some(Question::Restore(latest)));
-    window.click("Restore");
-    restored(&mut window);
+    restore(&mut window, after[0].clone());
     assert_eq!(window.names("project"), now);
 }
 
@@ -63,9 +66,8 @@ fn a_plugin_turned_off_stays_off_after_restoring() {
     let off = json!({ "review": false });
     window.update(|nesso| crate::settings::choose(nesso, "plugins", off));
     window.wait(|nesso| nesso.settings.saving.is_empty());
-    ask(&mut window);
-    window.click("Restore");
-    restored(&mut window);
+    let oldest = all(&window).pop().unwrap();
+    restore(&mut window, oldest);
     let plugins = &window.ui.state.plugins;
     assert!(plugins.off.contains("review"));
     assert!(plugins.about.iter().any(|plugin| plugin.id == "review"));
@@ -85,9 +87,7 @@ fn what_is_being_written_is_in_the_backup_made_before_restoring() {
     window.frame();
     restored(&mut window);
     let latest = all(&window).remove(0);
-    window.update(move |nesso| nesso.question = Some(Question::Restore(latest)));
-    window.click("Restore");
-    restored(&mut window);
+    restore(&mut window, latest);
     let names = window.names("project");
     assert!(names.iter().any(|name| name.contains('!')), "{names:?}");
 }
@@ -96,19 +96,16 @@ fn what_is_being_written_is_in_the_backup_made_before_restoring() {
 fn a_restore_that_fails_leaves_the_document_and_says_why() {
     let mut window = Window::scene("settings-backups");
     let now = window.names("project");
-    let backup = ask(&mut window);
+    let backup = all(&window).pop().unwrap();
     fs::write(&backup.path, "damaged").unwrap();
-    window.click("Restore");
-    restored(&mut window);
+    restore(&mut window, backup);
     assert_eq!(window.names("project"), now);
     let why = window.ui.state.refused.clone().unwrap();
     assert!(why.starts_with("This copy can't be used"), "{why}");
 
     // It goes once another works.
     let latest = all(&window).remove(0);
-    window.update(move |nesso| nesso.question = Some(Question::Restore(latest)));
-    window.click("Restore");
-    restored(&mut window);
+    restore(&mut window, latest);
     assert_eq!(window.ui.state.refused, None);
 }
 
@@ -155,9 +152,7 @@ fn the_folder_and_a_copy_are_chosen_in_the_dialogs_of_the_system() {
     let mut window = Window::scene("settings-backups");
     let before = all(&window);
     window.click("Folder: Change");
-    window.ui.resolve_file_dialog(Some(disk.0.clone())).unwrap();
-    window.wait(|nesso| nesso.backups.is_idle());
-    window.frame();
+    choose(&mut window, &disk.0);
     // Today's is there at once.
     assert_eq!(all(&window).len(), 1);
     assert!(all(&window)[0].path.starts_with(&disk.0));
@@ -168,17 +163,14 @@ fn the_folder_and_a_copy_are_chosen_in_the_dialogs_of_the_system() {
     let name = options.file_name.clone().unwrap();
     assert_eq!(name, format!("Nesso {}.db", language::day(now())));
     let to = disk.0.join(&name);
-    window.ui.resolve_file_dialog(Some(to.clone())).unwrap();
-    window.wait(|nesso| nesso.backups.is_idle());
-    window.frame();
+    choose(&mut window, &to);
     assert!(to.exists());
     assert!(window.shows(&format!("Saved {name}"), &["status"]));
 
     // Over the document itself.
     window.click("Save a copy");
     let own = window.ui.state.data_folder().join("nesso.db");
-    window.ui.resolve_file_dialog(Some(own)).unwrap();
-    window.wait(|nesso| nesso.backups.is_idle());
+    choose(&mut window, &own);
     let why = window.ui.state.refused.clone().unwrap();
     assert!(why.contains("its own files"), "{why}");
 }
