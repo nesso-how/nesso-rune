@@ -3,7 +3,7 @@
 use super::{components::says, *};
 #[cfg(target_os = "macos")]
 use crate::agents::Link;
-use crate::agents::{Effect, Event as Asked, Phase as Request, step};
+use crate::agents::{Effect, Event as Asked, Phase as Request, on_event, step};
 use crate::plugins;
 use crate::scenes::ask;
 use nesso_host::cli::{self, Access, Answer};
@@ -182,14 +182,19 @@ fn a_request_stays_until_the_person_answers() {
     assert_eq!(after(Asked::GiveUp(first)), [Effect::Late('a')]);
     assert_eq!(after(Asked::GiveUp(first)), []);
     assert_eq!(after(Asked::Answer(edit)), [Effect::Save(edit)]);
-    // A second press, and an answer that can't be written: the person is asked again.
+    // A second press, and an answer that can't be written: the next try asks again.
     assert_eq!(after(Asked::Answer(edit)), []);
     assert_eq!(after(Asked::Saved(edit, false)), [Effect::Late('b')]);
+    assert_eq!(after(Asked::Answer(None)), []);
+    assert_eq!(after(Asked::Ask(second, 'b')), []);
     assert_eq!(after(Asked::Answer(edit)), [Effect::Save(edit)]);
     assert_eq!(after(Asked::Ask(first, 'c')), []);
     assert_eq!(
         after(Asked::Saved(edit, true)),
-        [Effect::Run('c', Access::Edit)]
+        [
+            Effect::Run('b', Access::Edit),
+            Effect::Run('c', Access::Edit)
+        ]
     );
     // The person can take the permission away, and it asks again.
     assert_eq!(after(Asked::Ask(second, 'd')), []);
@@ -273,24 +278,52 @@ fn a_permission_changed_in_the_settings_counts_from_the_next_command() {
     window.quit();
 }
 
+#[test]
+fn a_permission_being_taken_away_counts_no_more() {
+    let (folder, mut window) = open("agent-forgotten");
+    say(&mut window, &folder, CREATE, "Read and edit").unwrap();
+    // It is still on disk, as while that is being written.
+    let requests = &mut window.ui.state.agents.requests;
+    requests[0].1 = Request::Saving(None, Vec::new());
+    let command = terminal(&folder, CREATE);
+    window.wait(|nesso| {
+        let request = &nesso.agents.requests[0].1;
+        matches!(request, Request::Saving(None, waiting) if waiting.len() == 1)
+    });
+    let handle = window.ui.state.handle.clone();
+    handle.update(|nesso, tx| on_event(nesso, "claude", Asked::Saved(None, true), tx));
+    let error = window.answer_to(command).unwrap_err();
+    assert!(error.contains("hasn't answered yet"), "{error}");
+    assert_eq!(window.count("concept"), 1);
+    window.quit();
+}
+
 /// In the folder of the scene, never where the terminal of the person looks.
 #[cfg(target_os = "macos")]
 #[test]
 fn the_command_is_installed_and_removed() {
     let mut window = Window::scene("settings-agents-none");
     let path = window.ui.state.data_folder().join("bin/nesso");
+    let shows = |window: &mut Window, expected: fn(&Link) -> bool| {
+        window.wait(|nesso| {
+            let shown = nesso.agents.shown.as_ref().unwrap();
+            matches!(&shown.link, Some((_, Ok(link))) if expected(link))
+        });
+        window.frame();
+    };
+    // Something else is there, until the person takes it away.
+    fs::create_dir_all(&path).unwrap();
+    window.click_on("list-item", "Agents");
+    shows(&mut window, |link| matches!(link, Link::Foreign(None)));
+    fs::remove_dir(&path).unwrap();
+    window.click("The nesso command in the terminal: Retry");
+    shows(&mut window, |link| matches!(link, Link::Missing));
     window.click("The nesso command in the terminal: Install");
     window.wait(|nesso| !nesso.agents.linking);
     let program = fs::canonicalize(std::env::current_exe().unwrap()).unwrap();
     assert_eq!(fs::read_link(&path).unwrap(), program);
     let remove = "The nesso command in the terminal: Remove";
-    window.wait(|nesso| {
-        matches!(
-            &nesso.agents.shown.as_ref().unwrap().link,
-            Some((_, Ok(Link::Here(_))))
-        )
-    });
-    window.frame();
+    shows(&mut window, |link| matches!(link, Link::Here(_)));
     window.click(remove);
     window.wait(|nesso| !nesso.agents.linking);
     assert!(fs::read_link(&path).is_err());

@@ -111,13 +111,14 @@ pub fn step<C>(phase: &mut Phase<C>, event: Event<C>) -> Effects<Effect<C>> {
         (Phase::Saving(Some(access), waiting), Event::Saved(_, true)) => {
             (Phase::Quiet, all(waiting, &|it| Effect::Run(it, access)))
         }
-        // No command waits, so there is nothing to ask the person.
-        (Phase::Saving(_, waiting), Event::Saved(..)) if waiting.is_empty() => {
-            (Phase::Quiet, Effects::none())
-        }
-        // Their minute can have ended while it was being written.
-        (Phase::Saving(_, waiting), Event::Saved(..)) => {
+        // Forgotten, but it still wants something. Their minute can have ended meanwhile.
+        (Phase::Saving(None, waiting), Event::Saved(_, true)) if !waiting.is_empty() => {
             (Phase::Asked(Vec::new()), all(waiting, &Effect::Late))
+        }
+        // The next try asks again only if what is on disk gives no permission: with one there, a
+        // refusal would change nothing.
+        (Phase::Saving(_, waiting), Event::Saved(..)) => {
+            (Phase::Quiet, all(waiting, &Effect::Late))
         }
         (phase, _) => (phase, Effects::none()),
     };
@@ -202,6 +203,10 @@ pub fn run(nesso: &mut Nesso, command: Waiting, access: Option<Access>, tx: &mut
         return;
     };
     let agent = command.agent().to_owned();
+    // What it read on disk can be the permission the person has just taken away.
+    let mut requests = nesso.agents.requests.iter();
+    let saving = requests.any(|(it, phase)| *it == agent && matches!(phase, Phase::Saving(..)));
+    let access = access.filter(|_| !saving);
     // Shared, because a command of theirs changes the rest of the window.
     let plugins = nesso.plugins.clone();
     match command.run(access, &plugins, storage) {

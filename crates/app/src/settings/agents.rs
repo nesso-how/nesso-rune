@@ -1,7 +1,7 @@
 //! The page of the agents: the command they run in the terminal, and what each can do.
 
 use crate::{
-    agents::{Event, Link, Shown, change_link, on_event},
+    agents::{Event, Link, Shown, change_link, on_event, show},
     backups::in_home,
     messages::{About, explain},
     window::Nesso,
@@ -12,7 +12,7 @@ use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::select::select;
 use nesso_ui::components::settings::{heading, rows, setting, setting_with};
 use nesso_ui::{Theme, icons, t};
-use rune::{El, Tx, col, el, row, text};
+use rune::{El, Tx, col, row, text};
 
 pub fn page(nesso: &Nesso, theme: &'static Theme, lists: &mut Vec<El>) -> El {
     let line = |line: &str| text(line.to_owned()).font(theme.ty.ui).wrap();
@@ -57,17 +57,19 @@ fn link(nesso: &Nesso, theme: &'static Theme, shown: &Shown) -> Option<El> {
         Err(error) => (explain(error, About::Document), None),
     };
     let name = t!("agents.command");
-    let control = install.map(|install| {
-        let (label, variant) = match install {
-            true => (t!("agents.install"), ButtonVariant::Submit),
-            false => (t!("agents.remove"), ButtonVariant::Outline),
-        };
-        let press = move |nesso: &mut Nesso| change_link(nesso, install);
-        let button = Button::new(label).variant(variant).on_press(press);
-        let button = button.aria_disabled(nesso.agents.linking).build(theme);
-        button.label(format!("{name}: {label}"))
-    });
-    Some(setting_with(theme, name, &more, control.unwrap_or_else(el)))
+    let (label, variant) = match install {
+        Some(true) => (t!("agents.install"), ButtonVariant::Submit),
+        Some(false) => (t!("agents.remove"), ButtonVariant::Outline),
+        None => (t!("retry"), ButtonVariant::Outline),
+    };
+    let press = move |nesso: &mut Nesso| match install {
+        Some(install) => change_link(nesso, install),
+        None => show(nesso),
+    };
+    let button = Button::new(label).variant(variant).on_press(press);
+    let button = button.aria_disabled(nesso.agents.linking).build(theme);
+    let button = button.label(format!("{name}: {label}"));
+    Some(setting_with(theme, name, &more, button))
 }
 
 fn agent(
