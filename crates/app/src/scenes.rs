@@ -322,7 +322,19 @@ pub const SCENES: &[(&str, Scene)] = &[
     }),
     ("settings-about", |n| {
         concept(n);
-        n.settings.page = Some(3);
+        n.settings.page = Some(4);
+    }),
+    ("settings-agents", |n| {
+        concept(n);
+        // The last one is a mistake.
+        let agents = json!({ "claude": "edit", "codex": "read", "Terminal": "read", "gpt": "all" });
+        let settings = json!({ "agents": agents }).to_string();
+        fs::write(n.data_folder().join("settings.json"), settings).expect("the folder is there");
+        agents_page(n);
+    }),
+    ("settings-agents-none", |n| {
+        concept(n);
+        agents_page(n);
     }),
     ("settings-backups", |n| {
         backups(n);
@@ -778,6 +790,12 @@ fn backups(nesso: &mut Nesso) -> PathBuf {
 fn backups_page(nesso: &mut Nesso) {
     nesso.settings.page = Some(2);
     nesso.backups.shown = Some(Shown::read(&nesso.data_folder()));
+}
+
+/// The same.
+fn agents_page(nesso: &mut Nesso) {
+    nesso.settings.page = Some(3);
+    nesso.agents.shown = Some(agents::Shown::read(&nesso.data_folder()));
 }
 
 fn close(nesso: &mut Nesso) {

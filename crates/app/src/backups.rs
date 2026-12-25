@@ -244,7 +244,7 @@ pub fn restore_key(backup: &Backup) -> String {
 }
 
 /// The home as `~`, or it would take the room of what comes after.
-fn in_home(path: &Path) -> String {
+pub fn in_home(path: &Path) -> String {
     let home = env::home_dir();
     match home.and_then(|home| Some(path.strip_prefix(home).ok()?.display().to_string())) {
         Some(rest) => format!("~/{rest}"),

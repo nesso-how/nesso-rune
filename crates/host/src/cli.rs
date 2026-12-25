@@ -1,15 +1,16 @@
 //! What is typed after `nesso` in a terminal, and its answer. `nesso help` describes it.
 
+pub mod link;
 mod plugin;
 mod socket;
 
-pub use crate::agents::{Access, allow};
+pub use crate::agents::{Access, NAMELESS, agents, allow};
 pub use plugin::{Trial, Tried};
 pub use socket::{Answer, Waiting, listen};
 
 use crate::{
     Caller, Command, Error, ErrorCode, Plugins, Sources,
-    agents::{NAMELESS, access, caller, no_permission, read_only},
+    agents::{access, caller, no_permission, read_only},
     commands::{Returns, commands, expected, find},
     plugins::{Manifest, file, read_file},
     settings::off,

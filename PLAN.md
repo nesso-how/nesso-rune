@@ -21,9 +21,8 @@ Out of the plan for now: mobile, web, real-time collaboration, automatic layout,
 The basic app and review are done. The next ones, in this order for now, each defined when its turn comes:
 
 3. **Agents,** in this order:
-   1. The rest of the settings: the agents connected, with their permissions.
-   2. Trying a plugin in the open window while it is written, with `nesso plugin dev`.
-   3. MCP.
+   1. Trying a plugin in the open window while it is written, with `nesso plugin dev`.
+   2. MCP.
 4. **Sync through a folder.** It comes before the release because the current Nesso has it, and whoever moves to this app would lose it.
 5. **Release:** finding and installing external plugins, publishing, Windows and Linux, updates.
 6. **Reading:** PDF, sources, excerpts. It comes after the release because the current Nesso doesn't have it, so nobody loses anything by moving.
@@ -45,6 +44,7 @@ What needs gestures or a real window is merged after its tests and listed here. 
 - In the same menu, "Export as image", with a map open and then on the graph, in light and in dark: the system's dialog proposes "Memory - Map.png" for the project Memory, and the image, in another program, has everything, sharp, also what was off screen. With a large map, the window goes on answering while the file is written.
 - Cancel both dialogs of the system: nothing changes, no message appears, and the menu works again.
 - In the settings, choose for the backups a folder on an external disk, then open Nesso without the disk: it says so, the document is saved all the same, and connecting the disk and pressing "Retry" makes the backup. The same with a folder on a network share: some may refuse the full flush that `sync` asks for on macOS, and then every backup there would fail.
+- In the settings of the installed app, "Install" for the `nesso` command. macOS asks for the password: giving up changes nothing and shows no message, and with the password the row says "Installed in /usr/local/bin". Then `nesso help` answers in a new terminal, and "Remove" takes the link away. After moving the app to another folder, the row says that the link leads elsewhere, and "Install" corrects it.
 
 ### Technical trials
 
@@ -53,6 +53,7 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 - **CLI** (3). An agent creates, tests, and fixes a plugin without help.
 - **PDF** (6). Try `reader-rune-view` from `anomalyco/darkline` (MIT or Apache 2.0): a viewer that embeds in Rune, with text selection. It uses a different Rune revision from ours. Succeeds if a saved passage is found again after reopening.
 - **Windows and Linux** (5). On Windows, a program with a window doesn't normally write to the terminal: check whether `nesso` needs a small second executable there. The storage locks the data folder, and waits until it is on disk, by opening it as a file: Windows normally refuses, so the document probably won't open there until that is changed. New ids also rest on weaker random sources there: check whether they are enough. On Linux, check that commands run on a machine without a display. There other users may also be able to read the data folder, which on macOS they can't: create it readable only by its owner. On Linux Rune has no native menus, so right-clicking in a note opens nothing until we show its menu with ours, through `Menu::from_popup_menu`.
+- **`nesso` in the terminal** (5). On Windows and Linux the settings don't install it yet: how depends on how the app gets there, and an AppImage, for example, runs from a folder that changes each time. On macOS, an app just downloaded and never moved also runs from such a folder, under `/AppTranslocation/`, and a link to it would soon lead nowhere: refuse to install it from there.
 
 ## 3. Design
 
@@ -208,13 +209,7 @@ The navbar stays as in the current Nesso. A plugin adds nothing to the Explorer,
 - **A little space between what can be highlighted:** the buttons and rows of the Explorer, and the tabs of the navbar, such as Map and Review. Today the background of the one under the pointer touches that of the one that is open.
 - **Groups stay as they were left,** open or closed, when the app opens again. It is state of the window, so it goes in `window.json`.
 
-**Settings** have General, Plugins, Backups, and About. One page is still to build, before the last:
-
-- **Agents:** for each one, whether it can only read or also edit, and a way to forget it, so Nesso asks again the next time. The button for `nesso` in the terminal is here too.
-
-Shortcuts also go in `settings.json`, which will be included in the backup.
-
-**`nesso` in the terminal:** a button in the settings puts it on the `PATH`, since the installed app keeps the program inside its own folder.
+**Shortcuts** also go in `settings.json`, which will be included in the backup.
 
 The right panel shows the details of what is selected, whichever view is open. No plugin takes over the whole panel.
 
@@ -263,7 +258,7 @@ Still to build:
 The CLI, scripts, and the two permissions, read or read and edit, are in `ARCHITECTURE.md`, with how the window asks for them. Still to build:
 
 - **MCP** is a thin adapter (`nesso mcp`) for clients without a terminal, such as Claude Desktop and ChatGPT. It needs very few tools: run a script, read the documentation, work on a plugin.
-- The person can change or revoke the **permissions** of an agent in the settings. Leaving out single projects can come later.
+- Leaving out single projects from the **permissions** of an agent can come later.
 - Installing a plugin, widening permissions, and publishing always need a person's confirmation.
 - Limit: a program running under the user's account can still read Nesso's files. Permissions prevent mistakes and abuse through Nesso, not a hostile program.
 

@@ -1,5 +1,6 @@
 //! The settings, where every choice applies as soon as it is saved.
 
+mod agents;
 mod plugins;
 
 use crate::{
@@ -152,10 +153,11 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
     let Some(shown) = nesso.settings.page else {
         return;
     };
-    let pages: [(&'static Icon, &str, Page); 4] = [
+    let pages: [(&'static Icon, &str, Page); 5] = [
         (&icons::SLIDERS, t!("settings.general"), general),
         (&icons::PACKAGE, t!("settings.plugins"), plugins::page),
         (&icons::HISTORY, t!("settings.backups"), backups::view),
+        (&icons::TERMINAL, t!("settings.agents"), agents::page),
         (&icons::INFO, t!("settings.about"), about),
     ];
     let mut lists = Vec::new();
@@ -172,7 +174,8 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
     };
     let choose = |nesso: &mut Nesso, page| {
         nesso.settings.page = Some(page);
-        // The page of the backups shows what is on disk now.
+        // These pages show what is on disk now.
+        crate::agents::show(nesso);
         let show = |nesso: &mut Nesso, tx: &mut Tx| {
             backups::handle(nesso, backups::Event::Open, tx);
         };
