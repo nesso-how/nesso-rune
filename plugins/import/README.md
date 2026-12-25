@@ -3,9 +3,9 @@
 Adds to the document what is in a JSON file made by [Export](../export/README.md), in one undo step or not at all. It uses only what every plugin can. In a terminal: `nesso import json --file all.json`.
 
 - **It never changes what was there.** What the file adds gets new ids, and projects are always new.
-- **A concept that is already here is used again,** if it has the same name and the same note, or both have none. One without a name is always new. Each is used only once, or two relations of the file could become identical.
+- **A concept that is already here is used again,** if it has the same name and the same note, or both have none. One without a name is always new. If several are the same, the one with the id of the file comes first, so a project goes back to its own concepts. Each is used only once, or two relations of the file could become identical.
 - **What is about something already here** follows its record type, so Import knows none of them by name. It is "about" what its required references point to:
-  - what is identical to a record that is here isn't added again, such as a relation;
+  - what is identical to a record that is here isn't added again, such as a relation. Two of the file need two here, and one that is part of a circle of references can count as different;
   - of personal data, such as reviews, what is here stays and that of the file is left out: two histories can share a part, which would count twice. With none here, that of the file is added;
   - of a type with a `key` there can be only one, so the one here stays;
   - anything else is added.

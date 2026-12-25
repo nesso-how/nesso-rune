@@ -60,7 +60,10 @@ function isSame(a: unknown, b: unknown): boolean {
   return names.length === Object.keys(b).length && names.every((name) => Object.hasOwn(b, name) && isSame(a[name], b[name]));
 }
 
-/** There is nothing yet to convert records with. */
+/**
+ * There is nothing yet to convert records with. The core says what else is wrong, but only of what is added: here is what
+ * would be lost with a record that isn't.
+ */
 function check(records: Item[], theirs: Types, ours: Types) {
   const used = [...new Set(records.map(({ type }) => type))];
   const missing = used.filter((type) => !Object.hasOwn(ours, type)).map((type) => type.split(".")[0]);
@@ -93,6 +96,10 @@ function check(records: Item[], theirs: Types, ours: Types) {
       }),
     );
   }
+  for (const { id, type, fields } of records) {
+    const unknown = Object.keys(fields).find((name) => !Object.hasOwn(ours[type].fields, name));
+    if (unknown !== undefined) throw new Error(`${type} ${id} has no field ${unknown}; remove it`);
+  }
 }
 
 /** A concept of the document for each one of the file with its same name and note. */
@@ -106,9 +113,13 @@ function sameConcepts(records: Item[]) {
     // Two that nobody named yet aren't the same one.
     if (type !== "concept" || !String(fields.name).trim()) continue;
     const others = here.get(fields.name) ?? [];
-    const at = others.findIndex((it) => (nesso.get(it, ["note"]).fields.note ?? "") === (fields.note ?? ""));
+    const alike = others.filter((it) => (nesso.get(it, ["note"]).fields.note ?? "") === (fields.note ?? ""));
+    // If several are, the one that the file comes from.
+    const found = alike.includes(id) ? id : alike[0];
+    if (!found) continue;
+    same.set(id, found);
     // Each only once, or two relations of the file could become the same.
-    if (at >= 0) same.set(id, others.splice(at, 1)[0]);
+    here.set(fields.name, others.filter((it) => it !== found));
   }
   return same;
 }
@@ -131,7 +142,7 @@ function sameRelationTypes(records: Item[]) {
 }
 
 /** What each record of the file becomes. */
-function match(records: Item[], types: Types) {
+function match(records: Item[], theirs: Types, types: Types) {
   const byId = new Map(records.map((it) => [it.id, it]));
   if (byId.size < records.length) {
     const seen = new Set<string>();
@@ -149,7 +160,7 @@ function match(records: Item[], types: Types) {
   const ids = new Map<string, string | null>([...sameConcepts(records), ...sameRelationTypes(records)]);
   /** Those that are one that was already here. */
   const existing = new Set(ids.keys());
-  /** What the records that gave way to those already here are about. */
+  /** What was here, and has data that stayed in place of that of the file. */
   const kept = new Set<string>();
 
   /** The record that this field points to. */
@@ -171,48 +182,56 @@ function match(records: Item[], types: Types) {
     }
     return fields;
   };
-  const about = (it: Item): string[] =>
-    required[it.type].length > 0 ? required[it.type].flatMap((name) => about(target(it, name))) : [it.id];
 
-  const near = new Map<string, Item[]>();
-  /** The records of the document that need the same ones. */
+  const near = new Map<string, { some: boolean; left: Item[] }>();
+  /** The records of the document that need the same ones, without those already taken. */
   const others = (type: string, fields: Fields) => {
     const needed = required[type].map((name) => [name, fields[name]]);
     const place = JSON.stringify([type, needed]);
-    if (!near.has(place)) near.set(place, nesso.list(type, Object.fromEntries(needed)));
+    if (!near.has(place)) {
+      const left = nesso.list(type, Object.fromEntries(needed));
+      near.set(place, { some: left.length > 0, left });
+    }
     return near.get(place);
   };
 
+  /** It follows only the required references: the optional ones can come back to the record. */
   const decide = (it: Item) => {
     if (ids.has(it.id)) return;
     const { key, personal } = types[it.type];
-    // First, in case what it points to points back to it.
+    const needed = required[it.type].map((name) => target(it, name));
+    // First, in case they need each other.
     ids.set(it.id, crypto.randomUUID());
-    for (const name of refs[it.type]) {
-      if (it.fields[name] || required[it.type].includes(name)) decide(target(it, name));
-    }
-    const needed = required[it.type].map((name) => target(it, name).id);
-    if (needed.some((id) => ids.get(id) === null)) {
+    needed.forEach(decide);
+    if (needed.some(({ id }) => ids.get(id) === null)) {
       ids.set(it.id, null);
       return;
     }
-    // As Nesso makes them.
-    if (key.length > 0) ids.set(it.id, [it.type, ...key.map((name) => ids.get(target(it, name).id))].join(":"));
-    // Only what is about something that was here can be here too.
-    if (needed.length === 0 || !needed.every((id) => existing.has(id))) return;
+    const about = needed.filter(({ id }) => existing.has(id));
     const fields = fieldsOf(it);
-    const next = others(it.type, fields);
-    const same = next.find((other) => isSame(other.fields, fields));
-    const only = key.length > 0 ? nesso.get(ids.get(it.id)) : null;
-    if (same || only) {
-      ids.set(it.id, (same ?? only).id);
-      existing.add(it.id);
-    } else if (personal && next.length > 0) {
-      ids.set(it.id, null);
+    let found: Item | undefined;
+    let isKept = false;
+    if (key.length > 0) {
+      // As Nesso makes them.
+      ids.set(it.id, [it.type, ...key.map((name) => fields[name]["@id"])].join(":"));
+      found = nesso.get(ids.get(it.id)) ?? undefined;
+      isKept = found !== undefined && !isSame(found.fields, fields);
+    } else if (needed.length > 0 && about.length === needed.length) {
+      const { some, left } = others(it.type, fields);
+      const at = left.findIndex((other) => isSame(other.fields, fields));
+      // Each only once, or what is about two of the file could become the same.
+      if (at >= 0) [found] = left.splice(at, 1);
+      // Here every type whose plugin isn't on is personal.
+      else isKept = some && personal && theirs[it.type].personal !== false;
     }
-    if (!same && (only || ids.get(it.id) === null)) about(it).forEach((id) => kept.add(id));
+    if (found) existing.add(it.id);
+    if (found || isKept) ids.set(it.id, found?.id ?? null);
+    if (isKept) about.forEach(({ id }) => kept.add(id));
   };
-  records.forEach(decide);
+  // After the others, those that point to one still to be decided, which could be one that is here.
+  const isReady = (it: Item) => refs[it.type].every((name) => !it.fields[name] || ids.has(target(it, name).id));
+  const later = records.filter((it) => !isReady(it) || decide(it));
+  later.forEach(decide);
   return { ids, existing, kept, fieldsOf };
 }
 
@@ -264,7 +283,7 @@ export const commands = {
     const { types, records } = read(file);
     const ours: Types = nesso.types();
     check(records, types, ours);
-    const { ids, existing, kept, fieldsOf } = match(records, ours);
+    const { ids, existing, kept, fieldsOf } = match(records, types, ours);
     const orders = { group: after("group", records), project: after("project", records) };
     const added = records.filter(({ id }) => !existing.has(id) && ids.get(id) !== null);
     const operations = added.map((it) => {
