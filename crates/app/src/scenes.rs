@@ -53,7 +53,8 @@ pub const SCENES: &[(&str, Scene)] = &[
     }),
     ("command", |n| {
         sample(n);
-        let export = commands::requests(n).find(|it| it.command.id == "export.json");
+        let export =
+            commands::requests(n, nesso_ui::theme(false)).find(|it| it.command.id == "export.json");
         n.commands.phase = commands::Phase::Asking(export.expect("it comes with the program"));
     }),
     ("command-failed", |n| {

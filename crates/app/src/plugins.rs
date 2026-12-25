@@ -2,10 +2,10 @@
 //! are made of and where they go, and what their events do.
 
 use crate::{center, clipboard, components, details, window::Nesso, window::Phase, window::now};
-use nesso_host::{self as host, Caller, Plugins, Sources, storage::Storage};
+use nesso_host::{self as host, Caller, Context, Plugins, Sources, View, storage::Storage};
 use nesso_ui::components::button::Button;
 use nesso_ui::components::empty_state::empty_state;
-use nesso_ui::components::scene::Camera;
+use nesso_ui::components::scene::{Camera, Layer};
 use nesso_ui::components::section::section;
 use nesso_ui::{Theme, chosen_color, language, t, theme};
 use rune::{Color, El, Tx};
@@ -164,8 +164,13 @@ pub fn draw(
     };
     let (plugins, project) = (&nesso.plugins, nesso.explorer.open.as_deref());
     let was_stopped = plugins.is_stopped(id);
-    let cut = clipboard::cut_here(nesso);
-    let drawn = plugins.draw::<Nesso>(id, project, selected, &cut, theme.dark, storage);
+    let context = Context {
+        project,
+        selection: selected,
+        cut: &clipboard::cut_here(nesso),
+        picture: false,
+    };
+    let drawn = plugins.draw::<Nesso>(id, &context, theme.dark, storage);
     if drawn.is_err() && !was_stopped {
         // The script has started again, so what it drew before in this frame doesn't answer.
         nesso.handle.update(|_, _| {});
@@ -177,6 +182,32 @@ pub fn draw(
         let title = t!("plugin.stopped", name = label);
         empty_state(theme, &title, &problem, Some(retry.build(theme)))
     }))
+}
+
+/// What a view of the open project has in its scene, for a picture, or none if it isn't a scene.
+pub fn layers(
+    nesso: &Nesso,
+    theme: &'static Theme,
+    view: &View,
+) -> Result<Option<Vec<Layer>>, String> {
+    let Phase::Open(storage) = &nesso.phase else {
+        return Ok(None);
+    };
+    let context = Context {
+        project: nesso.explorer.open.as_deref(),
+        picture: true,
+        ..Context::default()
+    };
+    let on_screen = nesso.handlers.borrow().clone();
+    let draw = || {
+        let plugins = &nesso.plugins;
+        plugins.draw::<Nesso>(&view.id, &context, theme.dark, storage)
+    };
+    let (drawn, layers) = components::scene::layers_of(draw);
+    // The buttons of the picture took the place of those on screen.
+    nesso.handlers.replace(on_screen);
+    let stopped = |problem| format!("{}: {problem}", t!("plugin.stopped", name = view.label));
+    drawn.map(|_| layers).map_err(stopped)
 }
 
 /// Those about what is selected, for the panel.

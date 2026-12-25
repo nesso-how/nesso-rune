@@ -130,11 +130,13 @@ mod tests {
 
     /// Its size, and the color of the pixel at this point of the plane.
     fn drawn(layers: Vec<Layer>) -> ([f32; 2], impl Fn(f32, f32) -> Color) {
-        let picture = Picture::new(theme(false), layers).unwrap();
-        let [x, y, width, height] = picture.bounds;
-        // As the app does.
-        let pixels = thread::spawn(|| picture.pixels()).join().unwrap().unwrap();
-        let (w, h, rgba) = pixels.to_rgba().unwrap();
+        // As in the window.
+        let _fonts = with_fonts(FONTS, FAMILIES);
+        let picture = Picture::new(theme(false), layers).expect("there is something");
+        let [x, y, width, _] = picture.bounds;
+        let pixels = thread::spawn(|| picture.pixels()).join();
+        let pixels = pixels.expect("it draws").expect("it fits");
+        let (w, h, rgba) = pixels.to_rgba().expect("it has pixels");
         let scale = w as f32 / (width + 2.0 * MARGIN);
         let at = move |px: f32, py: f32| {
             let [left, top] = [px - x, py - y].map(|it| ((it + MARGIN) * scale) as usize);
@@ -180,12 +182,16 @@ mod tests {
             column.any(|y| at(x, y).g < 0.5)
         };
         let mut columns = (0..200).map(|i| (i as f32 / 100.0 - 1.0) * (right - 1.0));
-        let [first, last] = [
+        let edges = [
             columns.clone().find(|x| written(*x)),
             columns.rfind(|x| written(*x)),
         ];
+        let edges = edges.map(|x| x.expect("it is written").abs());
         let edge = right - MARGIN;
-        assert!((first.unwrap() + edge).abs() < 4.0 && (last.unwrap() - edge).abs() < 4.0);
+        assert!(
+            edges.iter().all(|x| (x - edge).abs() < 3.0),
+            "{edges:?} {edge}"
+        );
     }
 
     #[test]

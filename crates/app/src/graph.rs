@@ -246,6 +246,35 @@ struct Look {
 }
 
 pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
+    let graph = &nesso.graph;
+    if graph.names.is_empty() {
+        let (title, text) = (t!("graph.empty.title"), t!("graph.empty.text"));
+        return empty_state(theme, title, text, None);
+    }
+    let layers = layers(
+        graph,
+        theme,
+        &nesso.details.selected,
+        graph.hovered.as_ref(),
+        graph.pointed.as_ref(),
+    );
+    let on_hover = |nesso: &mut Nesso, id| nesso.graph.hovered = id;
+    let (camera, filter) = (&graph.camera, &graph.filter);
+    graph.follow();
+    let scene = scene(theme, camera, layers, "", None, Some(on_hover), on_event);
+    let buttons = (!filter.is_empty()).then(|| filter_button(filter, &graph.places).build(theme));
+    let buttons = buttons.into_iter().collect();
+    with_controls(theme, camera, t!("show-all"), show_all, buttons, scene)
+}
+
+/// Everything in it, with these selected, and this under the pointer or its row in the panel.
+pub fn layers(
+    graph: &Graph,
+    theme: &'static Theme,
+    selected: &[String],
+    hovered: Option<&String>,
+    part: Option<&Part>,
+) -> Vec<Layer> {
     let c = &theme.c;
     let Graph {
         layout,
@@ -254,13 +283,8 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
         places,
         filter,
         ..
-    } = &nesso.graph;
-    if names.is_empty() {
-        let (title, text) = (t!("graph.empty.title"), t!("graph.empty.text"));
-        return empty_state(theme, title, text, None);
-    }
-    let selected: BTreeSet<_> = nesso.details.selected.iter().collect();
-    let hovered = nesso.graph.hovered.as_ref();
+    } = graph;
+    let selected: BTreeSet<_> = selected.iter().collect();
     let index = |id: &String| layout.index(id);
     let chosen: BTreeSet<_> = selected.iter().filter_map(|id| index(id)).collect();
     let pointed_at = hovered.and_then(index);
@@ -295,7 +319,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
     let [faded, usual, pointed, lit] = [0, 1, 2, 3];
     // First, so under the others, those that the filter leaves in the background.
     let looks = [looks.map(|look| fades(look, UNFOCUSED)), looks];
-    let mut focus = filter.in_focus(places, nesso.graph.pointed.as_ref());
+    let mut focus = filter.in_focus(places, part);
     let mut shown = filter.visible(places);
     for i in &chosen {
         (focus[*i], shown[*i]) = (true, true);
@@ -338,7 +362,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
         // Over the lines in the background, which would cut them, and under the others.
         if at == 4 {
             let fade = |color| fade(color, UNFOCUSED);
-            layers.extend(rings(&nesso.graph, &focus, &shown, fade));
+            layers.extend(rings(graph, &focus, &shown, fade));
         }
         let (mut curves, mut triangles, mut ids) = (Vec::new(), Vec::new(), Vec::new());
         for (id, ends) in lines {
@@ -413,13 +437,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme) -> El {
         hides: false,
         edge: Some((c.bg_base, 0.5)),
     });
-    let on_hover = |nesso: &mut Nesso, id| nesso.graph.hovered = id;
-    let camera = &nesso.graph.camera;
-    nesso.graph.follow();
-    let scene = scene(theme, camera, layers, "", None, Some(on_hover), on_event);
-    let buttons = (!filter.is_empty()).then(|| filter_button(filter, places).build(theme));
-    let buttons = buttons.into_iter().collect();
-    with_controls(theme, camera, t!("show-all"), show_all, buttons, scene)
+    layers
 }
 
 /// Says what the filter does, and clears it.

@@ -10,9 +10,13 @@ const VIEW: &str = "tally.views.test";
 const OTHER: &str = r#"export const tag = () => <row />;"#;
 
 fn draw(nesso: &Nesso, _: &mut Cx<Nesso>) -> El {
+    let context = Context {
+        project: Some(CONCEPT),
+        ..Context::default()
+    };
     let view = nesso
         .plugins
-        .draw::<Nesso>(VIEW, Some(CONCEPT), &[], &[], false, &nesso.storage);
+        .draw::<Nesso>(VIEW, &context, false, &nesso.storage);
     view.unwrap_or_else(rune::text)
 }
 

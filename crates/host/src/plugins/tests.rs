@@ -596,7 +596,7 @@ fn a_wrong_manifest_says_what_to_fix() {
         ),
         (
             command("returns", json!("text")),
-            "nesso.commands.do.returns can only be \"file\"",
+            "nesso.commands.do.returns can be \"file\" or \"picture\"",
         ),
         (
             command("params", json!({ "of": { "type": "file" } })),

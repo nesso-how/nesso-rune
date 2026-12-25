@@ -1,8 +1,8 @@
 //! The center of the window, where a plugin shows the open project.
 
-use crate::{components, details, plugins, window::Nesso};
+use crate::{components, details, graph, plugins, window::Nesso};
 use nesso_host::View;
-use nesso_ui::components::scene::{FIELD, field_over};
+use nesso_ui::components::scene::{FIELD, Picture, field_over};
 use nesso_ui::components::text_field::characters_left_over;
 use nesso_ui::components::{icon_button::icon_button, tabs};
 use nesso_ui::{ScrollBar, Theme, icons, t};
@@ -76,6 +76,29 @@ pub fn tabs(nesso: &Nesso, theme: &'static Theme) -> Option<El> {
         }
     };
     (labels.len() > 1).then(|| tabs::tabs(theme, t!("views"), &labels, at, choose))
+}
+
+/// All of what the center shows, with nothing selected, and the label of it. The error says why it
+/// can't be a picture.
+pub fn picture(nesso: &Nesso, theme: &'static Theme) -> Result<(String, Picture), String> {
+    let is_graph = nesso.explorer.open.is_none();
+    let (label, layers) = if is_graph {
+        let layers = graph::layers(&nesso.graph, theme, &[], None, None);
+        (t!("graph").to_owned(), layers)
+    } else {
+        let no_picture = || t!("error.no-picture").to_owned();
+        let view = shown(nesso).ok_or_else(no_picture)?;
+        let layers = plugins::layers(nesso, theme, view)?;
+        (view.label.clone(), layers.ok_or_else(no_picture)?)
+    };
+    let picture = Picture::new(theme, layers).ok_or_else(|| {
+        if is_graph && !nesso.details.concepts.is_empty() {
+            t!("error.all-hidden")
+        } else {
+            t!("error.nothing-to-save")
+        }
+    })?;
+    Ok((label, picture))
 }
 
 /// The open project as a plugin shows it, or why it can't.

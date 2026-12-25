@@ -262,6 +262,20 @@ fn a_plugin_that_does_not_work_stops_only_itself() {
 }
 
 #[test]
+fn a_picture_is_left_to_the_window() {
+    let commands = json!({ "it": { "label": "Draw it", "returns": "picture" } });
+    let nesso = json!({ "id": "draw", "api": "0.1", "commands": commands });
+    let package = json!({ "name": "nesso-plugin-draw", "nesso": nesso }).to_string();
+    let draw = Sources::single("throw Error('it ran')").with("package.json", package);
+    let terminal = Terminal::new();
+    let ask = |args: &[&str]| terminal.run_with(args, "", draw.clone());
+    let error = ask(&["draw", "it", "--as", "claude"]).unwrap_err();
+    assert_eq!(error.message, format!("draw.it: {ONLY_WINDOW}"));
+    let help = ask(&["help", "draw", "it"]).unwrap();
+    assert_eq!(help, format!("nesso draw it\nDraw it\n{ONLY_WINDOW}"));
+}
+
+#[test]
 fn help_needs_no_document() {
     let ask = |args: &[&str]| {
         let args = args.iter().map(|&arg| arg.into()).collect();

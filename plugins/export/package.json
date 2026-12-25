@@ -18,6 +18,11 @@
           }
         },
         "returns": "file"
+      },
+      "image": {
+        "label": { "en": "Export as image", "it": "Esporta come immagine" },
+        "params": { "project": { "ref": "project", "optional": true } },
+        "returns": "picture"
       }
     }
   }

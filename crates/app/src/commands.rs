@@ -1,12 +1,13 @@
 //! The commands of plugins in the "…" menu of the header, from what they ask to the file they give.
 
-use crate::{explorer, messages, remembered::write_whole, window::Nesso};
+use crate::{center, explorer, messages, remembered::write_whole, window::Nesso};
 use nesso_core::FieldKind;
-use nesso_host::{Command, file, read_file};
+use nesso_host::{Command, Returns, file, file_name, read_file};
 use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::checkbox::Checkbox;
 use nesso_ui::components::context_menu::{MenuItem, context_menu, menu_button};
 use nesso_ui::components::dialog::dialog;
+use nesso_ui::components::scene::Picture;
 use nesso_ui::{Theme, t};
 use rune::machine::Effects;
 use rune::{El, FileDialogOptions, PointerPress, Tx, col};
@@ -34,8 +35,7 @@ pub enum Phase {
     /// In the system's dialog, like `Saving`.
     Choosing(Request),
     Reading(Request),
-    /// The text of the file.
-    Saving(String),
+    Saving(Contents),
     Writing,
 }
 
@@ -44,6 +44,15 @@ pub enum Phase {
 pub struct Request {
     pub command: Command,
     params: Map<String, Json>,
+    /// The one on screen, for a picture.
+    theme: &'static Theme,
+}
+
+/// Of the file to save.
+pub enum Contents {
+    Text(String),
+    /// Drawn only when it is written, off the UI thread.
+    Picture(Picture),
 }
 
 pub enum Event {
@@ -55,11 +64,8 @@ pub enum Event {
     /// None if the person gave up.
     Chosen(Result<Option<PathBuf>, String>),
     Read(Result<String, String>),
-    /// The command returned this file.
-    Returned {
-        name: String,
-        contents: String,
-    },
+    /// The command returned this file, with this name.
+    Returned(String, Contents),
     /// The name of the file.
     Written(Result<String, String>),
 }
@@ -71,7 +77,7 @@ pub enum Effect {
     Run(Request),
     /// Asks where to save the file with this name.
     Save(String),
-    Write(PathBuf, String),
+    Write(PathBuf, Contents),
     Say(String),
     Refuse(String),
 }
@@ -106,7 +112,7 @@ pub fn step(phase: &mut Phase, event: Event) -> Effects<Effect> {
             }
             (Phase::Idle, Some(Effect::Run(request)))
         }
-        (Phase::Idle, Event::Returned { name, contents }) => {
+        (Phase::Idle, Event::Returned(name, contents)) => {
             (Phase::Saving(contents), Some(Effect::Save(name)))
         }
         (Phase::Saving(contents), Event::Chosen(Ok(Some(path)))) => {
@@ -159,8 +165,13 @@ pub fn handle(nesso: &mut Nesso, event: Event, tx: &mut Tx) {
             Effect::Write(path, contents) => {
                 let write = move || {
                     let name = path.file_name().unwrap_or_default().to_string_lossy();
-                    let written = write_whole(&path, &contents).map(|()| name.into_owned());
-                    Event::Written(written.map_err(|error| error.to_string()))
+                    let contents = match contents {
+                        Contents::Text(text) => Ok(text.into_bytes()),
+                        Contents::Picture(picture) => picture.to_png(),
+                    };
+                    let write =
+                        |contents| write_whole(&path, contents).map_err(|error| error.to_string());
+                    Event::Written(contents.and_then(write).map(|()| name.into_owned()))
                 };
                 nesso.work("write file", write, handle);
             }
@@ -177,7 +188,12 @@ fn chosen(nesso: &mut Nesso, file: rune::FileDialogResult, tx: &mut Tx) {
 }
 
 /// If it is refused, the window says why, as for any other change.
-fn run(nesso: &mut Nesso, Request { command, params }: Request, tx: &mut Tx) {
+fn run(nesso: &mut Nesso, request: Request, tx: &mut Tx) {
+    let Request {
+        command,
+        params,
+        theme,
+    } = request;
     let plugins = nesso.plugins.clone();
     let mut can_undo = false;
     let answer = nesso.change(|storage, person| {
@@ -187,16 +203,37 @@ fn run(nesso: &mut Nesso, Request { command, params }: Request, tx: &mut Tx) {
         answer
     });
     let Some(answer) = answer else { return };
-    if let Some((name, contents)) = file(&answer).filter(|_| command.dialogs.saves) {
-        let (name, contents) = (name.to_owned(), contents.to_owned());
-        return handle(nesso, Event::Returned { name, contents }, tx);
+    let returned = match command.dialogs.returns {
+        None => None,
+        Some(Returns::File) => file(&answer)
+            .map(|(name, text)| Event::Returned(name.into(), Contents::Text(text.into()))),
+        Some(Returns::Picture) => match center::picture(nesso, theme) {
+            Ok((label, picture)) => file_name(&answer).map(|name| {
+                let name = format!("{name} - {}.png", for_a_file(&label));
+                Event::Returned(name, Contents::Picture(picture))
+            }),
+            Err(why) => {
+                nesso.refused = Some(why);
+                return;
+            }
+        },
+    };
+    if let Some(returned) = returned {
+        return handle(nesso, returned, tx);
     }
     messages::say(nesso, t!("notice.done", what = command.label), can_undo, tx);
 }
 
+/// Without what the name of a file can't have on some system.
+pub fn for_a_file(name: &str) -> String {
+    let is_out = |c: char| c.is_control() || c.is_whitespace() || r#"\/:*?"<>|"#.contains(c);
+    let parts = name.split(is_out).filter(|part| !part.is_empty());
+    parts.collect::<Vec<_>>().join(" ")
+}
+
 /// Those that need nothing else than what the window can give them: the open project, a file, and
 /// the answers to their questions.
-pub fn requests(nesso: &Nesso) -> impl Iterator<Item = Request> {
+pub fn requests(nesso: &Nesso, theme: &'static Theme) -> impl Iterator<Item = Request> {
     let project = &nesso.explorer.open;
     nesso.plugins.own_commands().filter_map(move |command| {
         let mut params = Map::new();
@@ -212,14 +249,18 @@ pub fn requests(nesso: &Nesso) -> impl Iterator<Item = Request> {
             }
         }
         let command = command.clone();
-        Some(Request { command, params })
+        Some(Request {
+            command,
+            params,
+            theme,
+        })
     })
 }
 
 /// The button of the menu, about the open project or the graph, and the menu when it is open.
 /// Nothing without commands.
 pub fn menu(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) -> Option<El> {
-    let mut requests = requests(nesso).peekable();
+    let mut requests = requests(nesso, theme).peekable();
     requests.peek()?;
     let menu = context_menu("commands", nesso.commands.menu, MENU);
     let menu = requests.fold(menu, |menu, request| {
@@ -240,7 +281,10 @@ fn start(request: Request) -> impl Fn(&mut Nesso, &mut Tx) {
 }
 
 pub fn view(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
-    let Phase::Asking(Request { command, params }) = &nesso.commands.phase else {
+    let Phase::Asking(Request {
+        command, params, ..
+    }) = &nesso.commands.phase
+    else {
         return;
     };
     let boxes = command.dialogs.labels.iter().map(|(name, label)| {

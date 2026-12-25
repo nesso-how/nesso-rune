@@ -13,9 +13,14 @@ mod relation_types;
 mod settings;
 pub mod storage;
 
-pub use commands::{Caller, Command, Dialogs, Transaction, commands, name_limit, orphans, records};
+pub use commands::{
+    Caller, Command, Dialogs, Returns, Transaction, commands, name_limit, orphans, records,
+};
 pub use error::{Error, ErrorCode};
 pub use order::ordered;
-pub use plugins::{Around, Asked, Plugins, Section, Select, Sources, Theme, View, file, read_file};
+pub use plugins::{
+    Around, Asked, Context, Plugins, Section, Select, Sources, Theme, View, file, file_name,
+    read_file,
+};
 pub use relation_types::suggested;
 pub use settings::chosen_theme;
