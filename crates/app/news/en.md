@@ -1,3 +1,7 @@
+### 0.1.2 · December 25, 2026
+
+- After an update, Nesso offers to show you **what's new**. You can find it again at any time in Settings, under About.
+
 ### 0.1.1 · December 25, 2026
 
 - The first version that arrives by itself: Nesso downloads it, then asks you when to restart.
