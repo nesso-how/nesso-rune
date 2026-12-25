@@ -14,6 +14,8 @@ It is the `nesso` field of `package.json`, so it can be read without running cod
   "nesso": {
     "id": "review",
     "api": "0.1",
+    "label": "Review",
+    "description": "Questions about your concepts, when you are about to forget them",
     "types": {
       "answer": {
         "version": 1,
@@ -39,12 +41,12 @@ It is the `nesso` field of `package.json`, so it can be read without running cod
 }
 ```
 
-- Only `id` and `api` are required. Anything unknown is refused, so a typing mistake isn't silently ignored.
+- Only `id`, `api`, and `label`, the name people read, are required. `description` says in a sentence what the plugin does. Anything unknown is refused, so a typing mistake isn't silently ignored.
 - A field is `text`, `number`, `boolean`, `date`, or a reference, and required unless it says `"optional": true`. An optional reference is `{ "ref": "group", "optional": true }`. A record type with a key adds `"key": ["membership"]`.
 - What the plugin declares has a short name, to which Nesso adds the plugin's id: `answer` becomes `review.answer`. So a plugin can't declare anything in another's name. Everywhere else names are full, even for its own types.
 - The id can't be the first part of one of Nesso's commands, such as `project`, nor `help`, `mcp`, `plugin`, or `run`, nor that of a plugin already enabled.
 - A section says the record type it is about in `for`. With `several` it is also there when more than one is selected, and with `view`, such as `"view": "review"`, only while that view of the same plugin is shown.
-- A label is a plain text, or one by language, such as `{ "en": "Review", "it": "Ripasso" }`, as in `nesso.text`.
+- A label, or the description, is a plain text, or one by language, such as `{ "en": "Review", "it": "Ripasso" }`, as in `nesso.text`.
 - `read` and `write` list record types of Nesso; `write` includes reading. A plugin can always read and write its own types, and can't reach those of others.
 - `"read": "all"` and `"write": "all"`, instead of a list, are every type in the document, those of other plugins too. They are about records only: declaring a type, undoing, and running the commands of other plugins stay as refused as without them.
 - A record type with `"personal": true` holds something about the person who studies and not about the content, such as the ratings of Review. It blocks nothing: it tells a plugin that gives data to others, such as Export, to leave it out unless the person wants it.
@@ -254,14 +256,14 @@ If `from` is the open project and they weren't cut, it makes copies. What it doe
 
 ## Themes
 
-A theme is a plugin that is only data: the colors of the interface, light and dark. Its manifest has `id`, `api`, and `theme`, and nothing else. [Mist](../plugins/mist) is one:
+A theme is a plugin that is only data: the colors of the interface, light and dark. Its manifest has `id`, `api`, `label`, and `theme`, and a `description` if it helps, but nothing else. [Mist](../plugins/mist) is one:
 
 ```json
 {
   "id": "mist",
   "api": "0.1",
+  "label": "Mist",
   "theme": {
-    "label": "Mist",
     "light": {
       "background": "#fbfdff",
       "surface": "#eaf0f6",

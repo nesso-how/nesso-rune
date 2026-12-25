@@ -5,6 +5,11 @@
   "nesso": {
     "api": "0.1",
     "id": "import",
+    "label": { "en": "Import", "it": "Importa" },
+    "description": {
+      "en": "Adds what is in an exported JSON file",
+      "it": "Aggiunge ciò che c'è in un file JSON esportato"
+    },
     "write": "all",
     "commands": {
       "json": {

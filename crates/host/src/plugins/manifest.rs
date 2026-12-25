@@ -48,7 +48,17 @@ impl Manifest {
             ));
         }
         let known = [
-            "api", "commands", "id", "read", "sections", "theme", "types", "views", "write",
+            "api",
+            "commands",
+            "description",
+            "id",
+            "label",
+            "read",
+            "sections",
+            "theme",
+            "types",
+            "views",
+            "write",
         ];
         only("nesso", &nesso, &known)?;
 
@@ -59,8 +69,12 @@ impl Manifest {
         if own || commands().iter().any(|command| owner(&command.id) == id) {
             return Err(format!("nesso.id can't be {id:?}, which is Nesso's"));
         }
+        let name = label("nesso", &nesso, language)?;
+        if nesso.contains_key("description") {
+            text("nesso", "description", &nesso, language)?;
+        }
         let is_theme = nesso.contains_key("theme");
-        let theme = is_theme.then(|| Theme::read(id, &nesso, language));
+        let theme = is_theme.then(|| Theme::read(id, name, &nesso));
         let full = |name: &str| format!("{id}.{name}");
 
         let declared = object("nesso.types", nesso.get("types"))?;
@@ -243,20 +257,26 @@ fn dialogs(at: &str, params: &mut Map<String, Json>, language: &str) -> Result<D
     Ok(dialogs)
 }
 
+fn label(at: &str, json: &Map<String, Json>, language: &str) -> Result<String, String> {
+    text(at, "label", json, language)
+}
+
 /// Plain, or by language.
-pub fn label(at: &str, json: &Map<String, Json>, language: &str) -> Result<String, String> {
-    let label = match json.get("label") {
-        Some(Json::Object(texts)) if texts.values().all(Json::is_string) => {
+fn text(at: &str, name: &str, json: &Map<String, Json>, language: &str) -> Result<String, String> {
+    let text = match json.get(name) {
+        Some(Json::Object(texts))
+            if texts.contains_key("en") && texts.values().all(Json::is_string) =>
+        {
             texts.get(language).or(texts.get("en"))
         }
-        label => label,
+        text => text,
     };
-    let label = label.and_then(Json::as_str).ok_or_else(|| {
+    let text = text.and_then(Json::as_str).ok_or_else(|| {
         format!(
-            r#"{at}.label must be the text people read, or one by language with English, like {{ "en": "Map" }}"#
+            r#"{at}.{name} must be the text people read, or one by language with English, like {{ "en": "Map" }}"#
         )
     })?;
-    Ok(label.into())
+    Ok(text.into())
 }
 
 pub fn is_plain(name: &str) -> bool {

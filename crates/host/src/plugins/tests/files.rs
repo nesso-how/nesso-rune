@@ -141,6 +141,7 @@ fn add_notes(nesso: &mut Nesso) {
     let manifest = json!({
         "id": "notes",
         "api": "0.1",
+        "label": "Notes",
         "types": {
             "page": { "version": 1, "fields": { "title": "text" } },
             "line": { "version": 1, "fields": { "page": to("notes.page"), "concept": to("concept"), "mood": mood } },

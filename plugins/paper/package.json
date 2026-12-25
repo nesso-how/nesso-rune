@@ -5,8 +5,8 @@
   "nesso": {
     "api": "0.1",
     "id": "paper",
+    "label": "Paper",
     "theme": {
-      "label": "Paper",
       "light": {
         "background": "#fffdf8",
         "surface": "#f5f0e8",

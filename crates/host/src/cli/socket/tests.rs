@@ -86,7 +86,7 @@ fn a_change_is_made_in_the_window_and_answered_once_saved() {
 
 #[test]
 fn the_terminal_reads_and_prints_the_files_of_a_command() {
-    let nesso = json!({ "id": "copy", "api": "0.1", "commands": { "file": {
+    let nesso = json!({ "id": "copy", "api": "0.1", "label": "Copy", "commands": { "file": {
         "label": "Copy",
         "params": { "of": { "type": "file", "extensions": ["txt"] } },
         "returns": "file"

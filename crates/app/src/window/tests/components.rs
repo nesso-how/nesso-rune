@@ -19,6 +19,7 @@ pub fn plugin(package: &str, code: &str) -> Window {
 pub fn with_view(code: &str) -> Window {
     let package = json!({ "nesso": {
         "api": "0.1",
+        "label": "Test",
         "id": "test",
         "commands": { "fail": { "label": "Fail" } },
         "views": { "view": { "label": "Test" } },

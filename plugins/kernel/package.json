@@ -5,8 +5,8 @@
   "nesso": {
     "api": "0.1",
     "id": "kernel",
+    "label": "Kernel",
     "theme": {
-      "label": "Kernel",
       "light": {
         "background": "#ffffff",
         "surface": "#f4f5f6",

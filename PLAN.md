@@ -129,12 +129,9 @@ Built when a plugin first reads another's data, probably with Reading and Review
 Still to add to the one in `docs/plugins.md`; until they work, declaring them is an error:
 
 ```json
-"label": { "en": "Maps", "it": "Mappe" },
-"description": { "en": "A map for each project, with its concepts and relations" },
 "uses": { "reading.excerpt": { "version": 1, "optional": true } }
 ```
 
-- `label` and `description` come with the settings, which list the plugins. A theme then has its name there too, instead of inside `theme`.
 - TypeScript types are generated from the declared fields, which the core checks.
 - The id never changes after publishing, because it ends up in saved data.
 

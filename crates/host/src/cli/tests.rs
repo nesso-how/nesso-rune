@@ -9,6 +9,7 @@ pub(super) fn plugin(id: &str, code: &str) -> Sources {
     let nesso = json!({
         "id": id,
         "api": "0.1",
+        "label": "Test",
         "write": ["project"],
         "commands": { "test": { "label": "Test it", "params": fields } },
     });
@@ -264,7 +265,7 @@ fn a_plugin_that_does_not_work_stops_only_itself() {
 #[test]
 fn a_picture_is_left_to_the_window() {
     let commands = json!({ "it": { "label": "Draw it", "returns": "picture" } });
-    let nesso = json!({ "id": "draw", "api": "0.1", "commands": commands });
+    let nesso = json!({ "id": "draw", "api": "0.1", "label": "Draw", "commands": commands });
     let package = json!({ "name": "nesso-plugin-draw", "nesso": nesso }).to_string();
     let code = "exports.commands = { it() { throw Error('it ran') } }";
     let draw = Sources::single(code).with("package.json", package);
