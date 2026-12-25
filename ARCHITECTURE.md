@@ -314,6 +314,7 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 - **Only a copy signed by our team updates itself.** One made on a computer never looks for updates, or a release would take the place of what is being tried.
 - **Only the window updates, never a command.** A command must not use the network without being asked, nor find another version under it halfway. "Restart" isn't a command either: it would let an agent close the window while the person writes.
 - **"Restart" quits as the person would.** The update starts only once the document is saved and closed (`Phase::Closed`). If saving fails, the app stays open and the update waits. If the update can't start, the document opens again.
+- **The news** are in `crates/app/news`, one file for each language, and a test wants every version in all of them. The app shows them, and a release takes its notes from there. A toast offers them once, when `window.json` has another version: it doesn't open them, because who has just restarted wants to go on with what they were doing.
 - **Commands go on while the app is replaced.** They run the same program, which `rune-update` would otherwise stop.
 - **An update can come with a document it can't open,** until this app replaces the current Nesso.
 

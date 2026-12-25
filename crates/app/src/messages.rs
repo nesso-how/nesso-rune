@@ -5,7 +5,7 @@ use crate::{
     backups::{in_home, restore_key},
     details,
     explorer::{self, name},
-    folders, settings, updates,
+    folders, news, settings, updates,
     window::{Event, Nesso, NotOpen, Phase, Start, now},
 };
 use nesso_core::Id;
@@ -290,12 +290,14 @@ pub fn toasts(nesso: &Nesso, theme: &'static Theme, window: (f32, f32)) -> El {
         problem("backup", t!("notice.backup"), &nesso.problems.backup),
         refused,
         nesso.done.as_ref().map(|done| done.toast(theme)),
+        news::notice(nesso, theme),
         updates::notice(nesso, theme),
         // Last, at the bottom: when another goes away this doesn't move under the pointer.
         agents::request(nesso, theme).or_else(|| folders::request(nesso, theme)),
     ];
-    // A question is over them, and Rune draws what is part of a dialog over everything.
-    let dialog = nesso.settings.page.filter(|_| nesso.question.is_none());
+    // These are over them, and Rune draws what is part of a dialog over everything.
+    let is_covered = nesso.question.is_some() || nesso.news.is_open;
+    let dialog = nesso.settings.page.filter(|_| !is_covered);
     let dialog = dialog.map(|_| (settings::DIALOG, window));
     toast::toasts(theme, dialog, shown.into_iter().flatten())
 }

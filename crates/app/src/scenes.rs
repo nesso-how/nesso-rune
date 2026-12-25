@@ -357,6 +357,15 @@ pub const SCENES: &[(&str, Scene)] = &[
         n.settings.page = Some(4);
         n.updates.view = View::Ready("0.2.0".into());
     }),
+    ("news", |n| {
+        concept(n);
+        n.settings.page = Some(4);
+        n.news.is_open = true;
+    }),
+    ("news-updated", |n| {
+        concept(n);
+        n.news.is_new = true;
+    }),
     ("settings-agents", |n| {
         concept(n);
         // The last one is a mistake.

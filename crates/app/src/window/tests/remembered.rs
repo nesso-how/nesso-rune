@@ -77,6 +77,28 @@ fn the_window_reopens_as_it_was() {
 }
 
 #[test]
+fn a_new_version_tells_its_news_once() {
+    let folder = Folder::new("news");
+    let mut window = open(&folder);
+    assert!(
+        !window.ui.state.news.is_new,
+        "nothing is new the first time"
+    );
+    window.quit();
+    let mut remembered = read(&folder.0);
+    remembered["version"] = json!("0.0.1");
+    write(&folder.0, &remembered).unwrap();
+
+    let mut window = open(&folder);
+    window.click("What's new");
+    assert!(window.ui.state.news.is_open);
+    window.click("Close");
+    assert!(!window.ui.state.has_dialog());
+    window.quit();
+    assert!(!open(&folder).ui.state.news.is_new);
+}
+
+#[test]
 fn what_cannot_be_read_keeps_its_default() {
     let folder = Folder::new("unreadable-window");
     fs::create_dir_all(&folder.0).unwrap();

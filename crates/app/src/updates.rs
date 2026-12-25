@@ -1,6 +1,7 @@
 //! New versions of the app, which `rune-update` looks for, downloads, checks, and puts in place.
 
 use crate::{
+    news::VERSION,
     settings::choose,
     window::{Event, Nesso, Phase},
 };
@@ -40,7 +41,7 @@ impl Default for Updates {
 impl Updates {
     pub fn start(nesso: &Nesso) -> Self {
         let handle = &nesso.handle;
-        let mut config = UpdaterConfig::new("Nesso Next", env!("CARGO_PKG_VERSION"));
+        let mut config = UpdaterConfig::new("Nesso Next", VERSION);
         config.bundle_id = "dev.nesso.next".into();
         config.auto_check = is_automatic(nesso.settings.choices.updates);
         // Besides soon after opening. The default, ten minutes, is more than we need.

@@ -6,6 +6,7 @@ mod plugins;
 use crate::{
     backups, commands, details, explorer,
     messages::{About, explain},
+    news,
     plugins::{bundled, themes, use_theme},
     updates,
     window::{Nesso, Phase},
@@ -299,10 +300,13 @@ fn about(nesso: &Nesso, theme: &'static Theme, _: &mut Vec<El>) -> El {
         link(t!("settings.license"), "MIT", license),
     ];
     let line = |line: String| text(line).font(theme.ty.ui).wrap();
-    let version = t!("settings.version", version = env!("CARGO_PKG_VERSION"));
+    let version = t!("settings.version", version = news::VERSION);
     let version = line(version).color(theme.c.text_muted);
     let what = line(t!("settings.what").into()).color(theme.c.text_base);
     let title = col().gap(8.0).children([logo(theme), version]);
-    let updates = rows(theme, updates::rows(nesso, theme));
+    let updates = updates::rows(nesso, theme)
+        .into_iter()
+        .chain([news::row(theme)]);
+    let updates = rows(theme, updates);
     col().children([title, what, updates, rows(theme, links)])
 }
