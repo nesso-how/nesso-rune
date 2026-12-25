@@ -27,7 +27,7 @@ mod zoom;
 
 use messages::{About, explain};
 use nesso_host::{
-    Choices, choices,
+    Choices,
     cli::unknown_option,
     storage::{data_folder, previous_folder},
 };
@@ -79,18 +79,18 @@ fn main() -> ExitCode {
         Err(_) => Vec::new(),
     };
     let folder = data_folder();
-    let choices = match &folder {
-        _ if !is_real => Ok(Choices {
-            theme: env::var("NESSO_THEME").ok(),
-            ..Choices::default()
-        }),
-        Ok(folder) => choices(folder),
+    let (choices, unreadable) = match &folder {
+        _ if !is_real => {
+            let theme = env::var("NESSO_THEME").ok();
+            let choices = Choices {
+                theme,
+                ..Choices::default()
+            };
+            (choices, None)
+        }
+        Ok(folder) => settings::read(folder),
         // The window says why.
-        Err(_) => Ok(Choices::default()),
-    };
-    let (choices, unreadable) = match choices {
-        Ok(choices) => (choices, None),
-        Err(error) => (Choices::default(), Some(error)),
+        Err(_) => Default::default(),
     };
     let settings = Settings::new(choices, languages);
     settings.use_language();

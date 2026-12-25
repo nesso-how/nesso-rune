@@ -268,6 +268,40 @@ fn a_plugin_that_does_not_work_stops_only_itself() {
 }
 
 #[test]
+fn a_plugin_that_is_off_has_no_commands() {
+    let terminal = Terminal::new();
+    let run = |args: &[&str]| terminal.run_with(args, "", plugin("tally", "null.x"));
+    let help = ["help", "tally", "test"];
+    assert!(run(&["help"]).unwrap().contains("tally"));
+    run(&help).unwrap();
+    crate::settings::choose(&terminal.0.0, "plugins", json!({ "tally": false })).unwrap();
+    assert!(!run(&["help"]).unwrap().contains("tally"));
+    for help in [&help[..], &help[..2]] {
+        assert_eq!(run(help).unwrap_err().code, ErrorCode::UnknownCommand);
+    }
+    let error = run(&["tally", "test", "--as", "claude"]).unwrap_err();
+    assert_eq!(error.code, ErrorCode::PluginOff);
+    assert!(error.message.contains("turn it on"), "{error}");
+    // Its name is still taken.
+    let error = run(&["run", "-e", "1", "--as", "tally"]).unwrap_err();
+    assert_eq!(error.code, ErrorCode::InvalidParameter);
+    let list = ["project", "list", "--as", "claude"];
+    let with = |name: &str, value: Json| {
+        let mut settings = json!({ "agents": { "claude": "edit" }, "plugins": { "tally": false } });
+        settings[name] = value;
+        fs::write(terminal.0.0.join("settings.json"), settings.to_string()).unwrap();
+    };
+    // What is wrong elsewhere in the settings turns nothing on, and stops nothing.
+    with("theme", json!(true));
+    assert!(!run(&["help"]).unwrap().contains("tally"));
+    run(&list).unwrap();
+    // Without knowing which are off, help shows them all and nothing runs.
+    with("plugins", json!(["tally"]));
+    assert!(run(&["help"]).unwrap().contains("tally"));
+    assert_eq!(run(&list).unwrap_err().code, ErrorCode::InvalidSettings);
+}
+
+#[test]
 fn a_picture_is_left_to_the_window() {
     let commands = json!({ "it": { "label": "Draw it", "returns": "picture" } });
     let nesso = json!({ "id": "draw", "api": "0.1", "label": "Draw", "commands": commands });
@@ -287,7 +321,7 @@ fn help_needs_no_document() {
     let ask = |args: &[&str]| {
         let args = args.iter().map(|&arg| arg.into()).collect();
         let plugins = Plugins::new(ScriptOptions::new(), |_, _, _, _| {}, "en", || 0);
-        let folder = || unreachable!("it was asked for the folder");
+        let folder = || Err(Error::new(ErrorCode::Missing, "no folder"));
         let files = [plugin("tally", CODE)];
         answer(args, "".as_bytes(), folder, plugins, files, no_scene).map(Result::unwrap)
     };

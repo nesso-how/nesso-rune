@@ -312,9 +312,16 @@ pub const SCENES: &[(&str, Scene)] = &[
         concept(n);
         n.settings.page = Some(0);
     }),
+    // Review is off, and so has no tab nor section.
+    ("settings-plugins", |n| {
+        concept(n);
+        n.settings.choices.off.insert("review".into());
+        n.enable_plugins(plugins::bundled());
+        n.settings.page = Some(1);
+    }),
     ("settings-about", |n| {
         concept(n);
-        n.settings.page = Some(1);
+        n.settings.page = Some(2);
     }),
     ("settings-unreadable", |n| {
         concept(n);

@@ -14,7 +14,7 @@ use crate::{
 use functions::{Lent, Look, Reads, register};
 use manifest::owner;
 pub(crate) use manifest::{Manifest, is_plain};
-use nesso_core::{Author, Name};
+use nesso_core::{Author, Name, RecordType};
 use rune::{El, Tx};
 pub use rune_psychoscript::Sources;
 use rune_psychoscript::psychoscript::{CompileOptions, CompiledModule, Runtime};
@@ -69,9 +69,13 @@ const FILE_LIMITS: Limits = Limits {
 /// The plugins that are enabled.
 pub struct Plugins {
     enabled: BTreeMap<Name, Plugin>,
-    /// Why the others couldn't be.
+    /// Why others couldn't be.
     refused: BTreeMap<Name, Error>,
-    /// The record types of those enabled that aren't about the person.
+    /// The ids of those to leave off.
+    pub off: BTreeSet<String>,
+    /// All of them, in the order they were given, also those that are off or couldn't be enabled.
+    pub about: Vec<About>,
+    /// The record types that aren't about the person, also of those that are off.
     impersonal: Rc<RefCell<BTreeSet<Name>>>,
     options: ScriptOptions,
     around: Around,
@@ -79,6 +83,14 @@ pub struct Plugins {
     pub(crate) clock: fn() -> i64,
     /// [`FILE_LIMITS`], except in tests.
     file_limits: Limits,
+}
+
+/// How a person knows a plugin.
+pub struct About {
+    pub id: String,
+    pub label: String,
+    /// What it does.
+    pub description: Option<String>,
 }
 
 /// What the window does with an event of a plugin: from its own state, it calls
@@ -179,6 +191,8 @@ impl Plugins {
         Self {
             enabled: BTreeMap::new(),
             refused: BTreeMap::new(),
+            off: BTreeSet::new(),
+            about: Vec::new(),
             impersonal: Rc::default(),
             options,
             around,
@@ -189,10 +203,22 @@ impl Plugins {
     }
 
     /// Enables the plugin with these files, `package.json` included; [`Sources::from_dir`] reads
-    /// them from a folder. If it can't, the records of the plugin stay as they are.
+    /// them from a folder. If it can't, the records of the plugin stay as they are. One of those to
+    /// leave [`off`](Self::off) runs no code, but its types are declared, so that its records can
+    /// still be exported and imported.
     pub fn enable(&mut self, files: Sources, storage: &mut Storage) -> Result<(), Error> {
         let manifest = Manifest::of(&files, self.language)?;
         let id = manifest.id.clone();
+        self.about.push(About {
+            id: id.to_string(),
+            label: manifest.label.clone(),
+            description: manifest.description.clone(),
+        });
+        if self.off.contains(&*id) {
+            // If they can't replace those of its records, that matters only once it is on.
+            drop(self.declare(manifest.types, &manifest.personal, storage));
+            return Ok(());
+        }
         let result = self.enable_as(manifest, files, storage);
         if let Err(error) = &result {
             self.refused.insert(id, error.clone());
@@ -243,17 +269,27 @@ impl Plugins {
             )));
         }
 
-        for (name, declared) in &manifest.types {
-            storage.document().check_declaration(name, declared)?;
-        }
-        for (name, declared) in manifest.types {
-            if !manifest.personal.contains(&name) {
-                self.impersonal.borrow_mut().insert(name.clone());
-            }
-            storage.declare(name, declared)?;
-        }
+        self.declare(manifest.types, &manifest.personal, storage)?;
         (plugin.commands, plugin.views, plugin.sections) = (commands, views, sections);
         self.enabled.insert(id, plugin);
+        Ok(())
+    }
+
+    /// All of them, or none. Which are personal is known in any case.
+    fn declare(
+        &self,
+        types: BTreeMap<Name, RecordType>,
+        personal: &BTreeSet<Name>,
+        storage: &mut Storage,
+    ) -> Result<(), Error> {
+        let impersonal = types.keys().filter(|name| !personal.contains(*name));
+        self.impersonal.borrow_mut().extend(impersonal.cloned());
+        for (name, declared) in &types {
+            storage.document().check_declaration(name, declared)?;
+        }
+        for (name, declared) in types {
+            storage.declare(name, declared)?;
+        }
         Ok(())
     }
 
@@ -338,14 +374,19 @@ impl Plugins {
         })
     }
 
-    /// Whether a plugin has this id, also if it couldn't be enabled.
+    /// Whether a plugin has this id, also if it isn't enabled.
     pub(crate) fn has(&self, id: &str) -> bool {
-        self.enabled.contains_key(id) || self.refused.contains_key(id)
+        self.about.iter().any(|plugin| plugin.id == id)
     }
 
-    /// Why the plugin of this command couldn't be enabled, if that is why the command is missing.
+    /// Why the plugin of this command isn't enabled, if that is why the command is missing.
     pub(crate) fn why_missing(&self, command: &str) -> Option<Error> {
         let id = owner(command);
+        if self.has(id) && self.off.contains(id) {
+            let why = "is off; ask the person to turn it on in Nesso's settings, in Plugins";
+            let error = format!("The plugin {id} {why}");
+            return Some(Error::new(ErrorCode::PluginOff, error));
+        }
         let mut error = self.refused.get(id)?.clone();
         error.message = format!(
             "The plugin {id} couldn't be enabled, so its commands are missing; tell the person why: {}",
@@ -543,14 +584,17 @@ impl Plugins {
     }
 
     /// Runs an event of a view or a section of this plugin, and returns what it asks for, or why
-    /// it failed. Nothing stops then: which of them it came from isn't known.
+    /// it failed. Nothing stops then: which of them it came from isn't known. A plugin turned off
+    /// after it was drawn asks for nothing.
     pub fn event(
         &self,
         plugin: &str,
         storage: &Storage,
         run: impl FnOnce(),
     ) -> Result<Asked, String> {
-        let plugin = &self.enabled[plugin];
+        let Some(plugin) = self.enabled.get(plugin) else {
+            return Ok(Asked::default());
+        };
         plugin.logged.take();
         let ((), look) = plugin.look(storage, Some(Asked::default()), run);
         let asked = look.asked.unwrap_or_default();
@@ -585,7 +629,9 @@ impl Plugins {
 
     /// Shows again a view or a section that stopped.
     pub fn retry(&self, id: &str) {
-        self.enabled[owner(id)].problems.borrow_mut().remove(id);
+        if let Some(plugin) = self.enabled.get(owner(id)) {
+            plugin.problems.borrow_mut().remove(id);
+        }
     }
 }
 

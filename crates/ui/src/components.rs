@@ -22,6 +22,7 @@ pub mod section;
 pub mod select;
 pub mod settings;
 pub mod split_view;
+pub mod switch;
 pub mod tabs;
 pub mod text_field;
 pub mod theme_cards;

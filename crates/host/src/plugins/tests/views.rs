@@ -287,6 +287,15 @@ fn an_event_that_fails_says_why_and_stops_nothing() {
 }
 
 #[test]
+fn a_plugin_turned_off_after_it_was_drawn_does_nothing() {
+    let nesso = Nesso::new();
+    nesso.plugins.retry(VIEW);
+    let run = || unreachable!("it ran");
+    let asked = nesso.plugins.event("tally", &nesso.storage, run);
+    assert_eq!(asked.unwrap().select, None);
+}
+
+#[test]
 fn a_text_is_as_wide_as_it_is_drawn() {
     let code = r#"const [small, large] = [14, 28].map((size) => nesso.measure("Memory", { size }));
         const bold = nesso.measure("Memory", { size: 28, bold: true });

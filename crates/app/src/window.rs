@@ -356,6 +356,7 @@ impl Nesso {
     pub fn enable_plugins(&mut self, files: impl IntoIterator<Item = Sources>) {
         if let Phase::Open(storage) = &mut self.phase {
             let mut plugins = plugins::none(self.camera.clone(), self.handlers.clone());
+            plugins.off.clone_from(&self.settings.choices.off);
             for plugin in files {
                 if let Err(error) = plugins.enable(plugin, storage) {
                     self.refused = Some(explain(&error, About::Document));

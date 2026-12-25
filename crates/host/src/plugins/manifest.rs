@@ -15,6 +15,8 @@ const API: &str = "0.1";
 
 pub struct Manifest {
     pub id: Name,
+    pub label: String,
+    pub description: Option<String>,
     /// By full name, like everything below.
     pub types: BTreeMap<Name, RecordType>,
     /// Those of them about the person who studies, and not about the content.
@@ -70,11 +72,10 @@ impl Manifest {
             return Err(format!("nesso.id can't be {id:?}, which is Nesso's"));
         }
         let name = label("nesso", &nesso, language)?;
-        if nesso.contains_key("description") {
-            text("nesso", "description", &nesso, language)?;
-        }
+        let description = nesso.get("description");
+        let description = description.map(|_| text("nesso", "description", &nesso, language));
         let is_theme = nesso.contains_key("theme");
-        let theme = is_theme.then(|| Theme::read(id, name, &nesso));
+        let theme = is_theme.then(|| Theme::read(id, name.clone(), &nesso));
         let full = |name: &str| format!("{id}.{name}");
 
         let declared = object("nesso.types", nesso.get("types"))?;
@@ -166,6 +167,8 @@ impl Manifest {
         })?;
         Ok(Self {
             id: id.into(),
+            label: name,
+            description: description.transpose()?,
             types,
             personal,
             permissions: Permissions::Only { read, write },

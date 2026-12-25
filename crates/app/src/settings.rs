@@ -1,13 +1,15 @@
 //! The settings, where every choice applies as soon as it is saved.
 
+mod plugins;
+
 use crate::{
-    details, explorer,
+    commands, details, explorer,
     messages::{About, explain},
-    plugins,
+    plugins::{bundled, themes, use_theme},
     window::{Nesso, Phase},
     zoom,
 };
-use nesso_host::{Choices, Error, choose as write};
+use nesso_host::{Choices, Error, choices, choose as write, off};
 use nesso_ui::components::logo::logo;
 use nesso_ui::components::select::{SelectState, select};
 use nesso_ui::components::settings::{
@@ -18,7 +20,7 @@ use nesso_ui::components::theme_cards::{ThemeCard, theme_cards};
 use nesso_ui::{Theme, icons, language, t};
 use rune::{ColorScheme, El, Icon, MenuItem, Tx, col, text};
 use serde_json::{Value as Json, json};
-use std::{collections::VecDeque, mem};
+use std::{collections::VecDeque, mem, path::Path};
 
 /// What opens them.
 pub const KEY: &str = "settings";
@@ -51,7 +53,7 @@ impl Settings {
 
     /// If it can't, says why.
     pub fn use_theme(&self) -> Result<(), String> {
-        plugins::use_theme(self.theme())
+        use_theme(self.theme())
     }
 
     fn theme(&self) -> &str {
@@ -81,7 +83,22 @@ pub fn menu() -> impl Iterator<Item = MenuItem<Nesso>> {
     [settings].into_iter().chain(zoom::menu())
 }
 
-fn choose(nesso: &mut Nesso, name: &'static str, value: Json) {
+/// If something is wrong, says what, and only the plugins turned off are kept, if they can be read.
+pub fn read(folder: &Path) -> (Choices, Option<Error>) {
+    match choices(folder) {
+        Ok(choices) => (choices, None),
+        Err(error) => {
+            let off = off(folder).unwrap_or_default();
+            let choices = Choices {
+                off,
+                ..Choices::default()
+            };
+            (choices, Some(error))
+        }
+    }
+}
+
+pub fn choose(nesso: &mut Nesso, name: &'static str, value: Json) {
     nesso.settings.saving.push_back((name, value));
     if nesso.settings.saving.len() == 1 {
         save(nesso);
@@ -96,32 +113,34 @@ fn save(nesso: &Nesso) {
     nesso.work("save settings", move || write(&folder, name, value), saved);
 }
 
-fn saved(nesso: &mut Nesso, choices: Result<Choices, Error>, _: &mut Tx) {
+fn saved(nesso: &mut Nesso, choices: Result<Choices, Error>, tx: &mut Tx) {
     nesso.settings.saving.pop_front();
     match choices {
-        Ok(choices) => apply(nesso, choices),
+        Ok(choices) => apply(nesso, choices, tx),
         Err(error) => nesso.refused = Some(explain(&error, About::Document)),
     }
     save(nesso);
 }
 
-fn apply(nesso: &mut Nesso, choices: Choices) {
+fn apply(nesso: &mut Nesso, choices: Choices, tx: &mut Tx) {
     let before = mem::replace(&mut nesso.settings.choices, choices);
     let now = &nesso.settings;
-    let new_language = before.language != now.choices.language;
+    let new_plugins = before.language != now.choices.language || before.off != now.choices.off;
     nesso.handle.set_color_scheme(now.color_scheme());
     nesso.refused = None;
     if before.theme != now.choices.theme {
         nesso.refused = now.use_theme().err();
         nesso.plugins.redraw();
     }
-    if new_language {
+    if new_plugins {
+        // It could be of a plugin turned off.
+        commands::handle(nesso, commands::Event::Close, tx);
         // Showing the document again would lose it.
         explorer::finish_rename(nesso);
         nesso.settings.use_language();
         // Where there are no menus, there is nothing to translate.
         nesso.handle.set_menu(menu()).ok();
-        nesso.enable_plugins(plugins::bundled());
+        nesso.enable_plugins(bundled());
         details::show_changes(nesso);
     }
 }
@@ -133,8 +152,9 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
     let Some(shown) = nesso.settings.page else {
         return;
     };
-    let pages: [(&'static Icon, &str, Page); 2] = [
+    let pages: [(&'static Icon, &str, Page); 3] = [
         (&icons::SLIDERS, t!("settings.general"), general),
+        (&icons::PACKAGE, t!("settings.plugins"), plugins::page),
         (&icons::INFO, t!("settings.about"), about),
     ];
     let mut lists = Vec::new();
@@ -164,7 +184,7 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
 fn general(nesso: &Nesso, theme: &'static Theme, lists: &mut Vec<El>) -> El {
     let Settings { choices, .. } = &nesso.settings;
     // They come with the program, and a test reads them.
-    let themes = plugins::themes().unwrap_or_default();
+    let themes = themes().unwrap_or_default();
     let colors: Vec<_> = themes
         .iter()
         .map(|it| |name: &str| it.color(name, theme.dark))

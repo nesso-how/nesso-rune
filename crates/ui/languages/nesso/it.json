@@ -216,6 +216,8 @@
   "settings": "Impostazioni",
   "settings.menu": "Impostazioni…",
   "settings.general": "Generali",
+  "settings.plugins": "Plugin",
+  "settings.plugins-off": "Se ne spegni uno, i suoi dati restano nel documento e tornano quando lo riaccendi.",
   "settings.about": "Informazioni",
   "settings.theme": "Tema",
   "settings.appearance": "Aspetto",

@@ -149,6 +149,10 @@ const SCENES: &[(&str, Open)] = &[
     ("checkbox", |g| g.show(messages::checkboxes)),
     ("scene", |g| g.show(plane::view)),
     ("select", |g| g.show(settings::selects)),
+    ("switch", |g| {
+        g.show(|g, theme, _| settings::switches(g, theme));
+        g.settings.is_off[1] = true;
+    }),
     ("select-open", |g| {
         g.show(settings::selects);
         g.settings.menu.step(SelectEvent::Open);

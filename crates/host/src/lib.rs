@@ -19,8 +19,8 @@ pub use commands::{
 pub use error::{Error, ErrorCode};
 pub use order::ordered;
 pub use plugins::{
-    Around, Asked, Context, Plugins, Scene, Section, Select, Sources, Theme, View, file, file_name,
-    read_file,
+    About, Around, Asked, Context, Plugins, Scene, Section, Select, Sources, Theme, View, file,
+    file_name, read_file,
 };
 pub use relation_types::suggested;
-pub use settings::{Choices, choices, choose};
+pub use settings::{Choices, choices, choose, off};

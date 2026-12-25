@@ -8,8 +8,8 @@ use rune::theme::{for_blend, srgb_encode};
 use rune::{Color, Shadow, TextStyle, color::hex, color::oklch};
 use rune_kit::{
     ButtonMetrics, CheckboxColors, DialogMetrics, FieldMetrics, IconButtonMetrics, Kit,
-    MenuMetrics, PaletteFocus, PaletteSeed, PopupRowMetrics, TooltipAppearance, TooltipStyle,
-    legible, over,
+    MenuMetrics, PaletteFocus, PaletteSeed, PopupRowMetrics, SwitchMetrics, TooltipAppearance,
+    TooltipStyle, legible, over,
 };
 
 use crate::icons;
@@ -172,6 +172,8 @@ fn build(color: &impl Fn(&str, bool) -> Color, dark: bool) -> Kit {
     (c.bg_icon_button_contrast, c.submit_fg) = (primary, on_primary);
     (c.submit_hover, c.contrast_pressed) = (primary_hover, primary_hover);
     c.submit_highlight = Color::TRANSPARENT;
+    // A switch, off and on.
+    (c.layer_04, c.knob, c.knob_on) = (line, background, background);
     kit.elevation.button_contrast = Vec::new();
     // Text fields too.
     kit.elevation.button_neutral = vec![Shadow {
@@ -229,6 +231,15 @@ fn build(color: &impl Fn(&str, bool) -> Color, dark: bool) -> Kit {
         radius: 4.0,
         ..CheckboxColors::kit(&kit)
     });
+    let mut switches = SwitchMetrics::NS_SWITCH;
+    switches.mini = SwitchMetrics {
+        track_width: 32.0,
+        track_height: 18.0,
+        knob_width: 14.0,
+        knob_height: 14.0,
+        inset: 2.0,
+    };
+    kit.metrics.switch = Some(switches);
     kit.metrics.popup_row = Some(PopupRowMetrics {
         height: 36.0,
         ..PopupRowMetrics::kit(&kit)

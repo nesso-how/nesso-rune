@@ -3,6 +3,7 @@
 use crate::{Error, ErrorCode};
 use serde_json::{Value as Json, json};
 use std::{
+    collections::BTreeSet,
     fs, io,
     path::Path,
     sync::{Mutex, PoisonError},
@@ -18,6 +19,8 @@ pub struct Choices {
     pub dark: Option<bool>,
     /// The id of a language of the interface.
     pub language: Option<String>,
+    /// The ids of the plugins turned off. The others are on, so a new one starts on.
+    pub off: BTreeSet<String>,
 }
 
 impl Choices {
@@ -44,26 +47,58 @@ impl Choices {
             theme,
             dark,
             language,
+            off: off_in(settings)?,
         })
     }
+}
+
+fn off_in(settings: &Json) -> Result<BTreeSet<String>, Error> {
+    let mut off = BTreeSet::new();
+    let wrong = || unreadable("plugins must be like { \"review\": false }");
+    let plugins = settings
+        .get("plugins")
+        .map(|it| it.as_object().ok_or_else(wrong));
+    for (id, on) in plugins.transpose()?.into_iter().flatten() {
+        if !on.as_bool().ok_or_else(wrong)? {
+            off.insert(id.clone());
+        }
+    }
+    Ok(off)
 }
 
 pub fn choices(folder: &Path) -> Result<Choices, Error> {
     Choices::of(&read(folder)?)
 }
 
-/// Sets one of [`Choices`] by its name in the file, or takes it away if it is null. Returns them
-/// all.
+/// [`Choices::off`] alone, whatever is wrong with the other choices.
+pub fn off(folder: &Path) -> Result<BTreeSet<String>, Error> {
+    off_in(&read(folder)?)
+}
+
+/// Sets one of [`Choices`] by its name in the file, or takes it away if it is null. An object does
+/// the same with what is in it, and keeps the rest. Returns them all.
 pub fn choose(folder: &Path, name: &str, value: Json) -> Result<Choices, Error> {
     change(folder, |settings| {
         Choices::of(settings)?;
-        if value.is_null() {
-            settings.as_object_mut().map(|all| all.remove(name));
-        } else {
-            settings[name] = value;
-        }
+        set(settings, name, value);
         Choices::of(settings)
     })
+}
+
+fn set(settings: &mut Json, name: &str, value: Json) {
+    match value {
+        Json::Null => drop(settings.as_object_mut().map(|all| all.remove(name))),
+        Json::Object(changes) => {
+            let inside = &mut settings[name];
+            if inside.is_null() {
+                *inside = json!({});
+            }
+            for (name, value) in changes {
+                set(inside, &name, value);
+            }
+        }
+        value => settings[name] = value,
+    }
 }
 
 /// An object, whose `agents` is one too if it is there.
@@ -123,18 +158,28 @@ mod tests {
         choose(&folder.0, "dark", json!(true)).unwrap();
         choose(&folder.0, "language", json!("it")).unwrap();
         choose(&folder.0, "theme", Json::Null).unwrap();
+        for (plugin, on) in [
+            ("maps", Json::Null),
+            ("maps", json!(false)),
+            ("review", json!(false)),
+            ("maps", Json::Null),
+        ] {
+            choose(&folder.0, "plugins", json!({ plugin: on })).unwrap();
+        }
         allow(&folder.0, "codex", Access::Edit).unwrap();
         let expected = json!({
             "agents": { "claude": "read", "codex": "edit" },
             "dark": true,
             "language": "it",
             "later": [1],
+            "plugins": { "review": false },
         });
         assert_eq!(read(&folder.0), Ok(expected));
         let expected = Choices {
             theme: None,
             dark: Some(true),
             language: Some("it".into()),
+            off: ["review".to_owned()].into(),
         };
         assert_eq!(choices(&folder.0), Ok(expected));
     }
@@ -148,6 +193,8 @@ mod tests {
             r#"{ "theme": true }"#,
             r#"{ "dark": "yes" }"#,
             r#"{ "language": "fr" }"#,
+            r#"{ "plugins": ["maps"] }"#,
+            r#"{ "plugins": { "maps": "off" } }"#,
         ] {
             fs::write(folder.0.join(FILE), wrong).unwrap();
             let code = |error: Error| error.code;

@@ -21,7 +21,7 @@ Out of the plan for now: mobile, web, real-time collaboration, automatic layout,
 The basic app and review are done. The next ones, in this order for now, each defined when its turn comes:
 
 3. **Agents,** in this order:
-   1. The rest of the settings: active plugins, backups, and the agents connected, with their permissions.
+   1. The rest of the settings: backups, and the agents connected, with their permissions.
    2. Trying a plugin in the open window while it is written, with `nesso plugin dev`.
    3. MCP.
 4. **Sync through a folder.** It comes before the release because the current Nesso has it, and whoever moves to this app would lose it.
@@ -207,13 +207,12 @@ The navbar stays as in the current Nesso. A plugin adds nothing to the Explorer,
 - **A little space between what can be highlighted:** the buttons and rows of the Explorer, and the tabs of the navbar, such as Map and Review. Today the background of the one under the pointer touches that of the one that is open.
 - **Groups stay as they were left,** open or closed, when the app opens again. It is state of the window, so it goes in `window.json`.
 
-**Settings** have General and About. Three pages are still to build, between those two:
+**Settings** have General, Plugins, and About. Two pages are still to build, between the last two:
 
-- **Plugins:** a switch for each one, with its name and what it does. The data of one that is off stays in the document. Themes aren't there, because they are chosen in General.
 - **Backups:** see below.
 - **Agents:** for each one, whether it can only read or also edit, and a way to forget it, so Nesso asks again the next time. The button for `nesso` in the terminal is here too.
 
-Shortcuts and active plugins also go in `settings.json`, which will be included in the backup.
+Shortcuts also go in `settings.json`, which will be included in the backup.
 
 **Backups in the settings:** restoring any of the backups, also when the document opens, once the person confirms and after saving the current one; saving a copy anywhere; and choosing the folder they go in, for example on another disk.
 

@@ -12,11 +12,18 @@ use crate::{
     agents::{NAMELESS, access, caller, no_permission, read_only},
     commands::{Returns, commands, expected, find},
     plugins::{Manifest, file, read_file},
+    settings::off,
     storage::{Storage, when_free},
 };
 use nesso_core::{ErrorCode as Core, FieldKind, Permissions, nesso_types};
 use serde_json::{Map, Number, Value as Json, json};
-use std::{collections::BTreeMap, fmt::Write, fs, io::Read, path::PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write,
+    fs,
+    io::Read,
+    path::PathBuf,
+};
 
 const ONLY_WINDOW: &str = "Only the window can draw its picture; ask the person to choose it from \
                            the \"…\" menu at the top of the window";
@@ -70,9 +77,13 @@ fn answer(
     try_scene: plugin::TryScene,
 ) -> Result<Answer, Error> {
     let mut request = Request::read(args, input)?;
-    // Before the folder of the document is even known.
     match &request.asked {
-        Asked::Help(words) => return help(words, files).map(Ok),
+        Asked::Help(words) => {
+            // Without a folder, or without knowing, none is off.
+            let off = folder().and_then(|folder| off(&folder));
+            return help(words, files, &off.unwrap_or_default()).map(Ok);
+        }
+        // Before the folder of the document is even known.
         Asked::Plugin(words) => return plugin::answer(words, files, try_scene),
         _ => {}
     }
@@ -94,6 +105,7 @@ fn answer(
         // First, so that who has no permission leaves no trace, not even an empty document.
         let access = access(&folder, &request.agent)?;
         let access = access.ok_or_else(|| no_permission(&request.agent))?;
+        plugins.off = off(&folder)?;
         let storage = Storage::open(&folder, plugins.clock, |_| {})?;
         Ok(Answers::Us(caller(&request.agent, access), storage))
     })?;
@@ -335,12 +347,19 @@ fn params(command: &Command, flags: &[String]) -> Result<Json, Error> {
     Ok(params.into())
 }
 
-/// Of everything in short, of scripts with all that an agent needs, or of some commands. It needs no
-/// document.
-fn help(words: &[String], files: impl IntoIterator<Item = Sources>) -> Result<String, Error> {
+/// Of everything in short, of scripts with all that an agent needs, or of some commands, without
+/// the plugins that are off. It needs no document.
+fn help(
+    words: &[String],
+    files: impl IntoIterator<Item = Sources>,
+    off: &BTreeSet<String>,
+) -> Result<String, Error> {
     let (mut commands, mut types) = (commands(), nesso_types());
     for files in files {
         let manifest = Manifest::of(&files, "en")?;
+        if off.contains(&*manifest.id) {
+            continue;
+        }
         commands.extend(manifest.commands);
         types.extend(manifest.types);
     }

@@ -216,6 +216,8 @@
   "settings": "Settings",
   "settings.menu": "Settings…",
   "settings.general": "General",
+  "settings.plugins": "Plugins",
+  "settings.plugins-off": "If you turn one off, its data stays in the document, and comes back when you turn it on again.",
   "settings.about": "About",
   "settings.theme": "Theme",
   "settings.appearance": "Appearance",

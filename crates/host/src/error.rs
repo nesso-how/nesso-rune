@@ -73,6 +73,8 @@ pub enum ErrorCode {
     OlderFormat,
     /// The code of a plugin threw an error, or was stopped.
     PluginFailed,
+    /// The person turned it off in the settings.
+    PluginOff,
     /// The same for a script.
     ScriptFailed,
     UnknownCommand,
@@ -98,6 +100,7 @@ impl ErrorCode {
             Self::NotYourChange => "not-your-change",
             Self::OlderFormat => "older-format",
             Self::PluginFailed => "plugin-failed",
+            Self::PluginOff => "plugin-off",
             Self::ScriptFailed => "script-failed",
             Self::UnknownCommand => "unknown-command",
             Self::WindowClosed => "window-closed",
