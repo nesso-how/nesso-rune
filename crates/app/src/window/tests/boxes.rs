@@ -57,6 +57,7 @@ fn a_box_is_around_neighbors_related_to_the_same_concept_in_the_same_way() {
     let mut window = Window::scene("map-boxes");
     let package = json!({ "nesso": {
         "api": "0.1",
+        "label": "Test",
         "id": "test",
         "commands": { "enclose": {
             "label": "Enclose",

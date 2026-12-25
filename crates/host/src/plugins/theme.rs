@@ -1,6 +1,6 @@
 //! A theme: a plugin that is only data, the colors of the interface.
 
-use super::manifest::{Manifest, label, object, only};
+use super::manifest::{Manifest, object, only};
 use crate::{Error, ErrorCode, Sources};
 use nesso_core::Name;
 use rune::{Color, color::hex};
@@ -46,22 +46,20 @@ impl Theme {
         self.colors[usize::from(dark)][name]
     }
 
-    pub(super) fn read(
-        id: &str,
-        nesso: &Map<String, Json>,
-        language: &str,
-    ) -> Result<Self, String> {
+    pub(super) fn read(id: &str, label: String, nesso: &Map<String, Json>) -> Result<Self, String> {
         let mut others = nesso.keys().map(String::as_str);
-        if let Some(other) = others.find(|name| !["api", "id", "theme"].contains(name)) {
+        if let Some(other) =
+            others.find(|name| !["api", "description", "id", "label", "theme"].contains(name))
+        {
             return Err(format!(
                 "remove nesso.{other}, or move it to another plugin: a theme is only data"
             ));
         }
         let theme = object("nesso.theme", nesso.get("theme"))?;
-        only("nesso.theme", &theme, &["dark", "label", "light"])?;
+        only("nesso.theme", &theme, &["dark", "light"])?;
         Ok(Self {
             id: id.into(),
-            label: label("nesso.theme", &theme, language)?,
+            label,
             colors: [colors("light", &theme)?, colors("dark", &theme)?],
         })
     }

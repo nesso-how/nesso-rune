@@ -323,6 +323,7 @@ fn components(nesso: &mut Nesso) {
     let section = json!({ "label": "Components", "for": "concept" });
     let package = json!({ "nesso": {
         "api": "0.1",
+        "label": "Components",
         "id": "components",
         "read": ["concept", "project", "membership"],
         "views": { "all": label },

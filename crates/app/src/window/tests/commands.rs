@@ -222,6 +222,7 @@ fn drawing(view: &str) -> Window {
     let draw = json!({ "label": "Draw", "params": { "project": project }, "returns": "picture" });
     let package = json!({ "nesso": {
         "api": "0.1",
+        "label": "Test",
         "id": "test",
         "write": ["project"],
         "commands": { "draw": draw },

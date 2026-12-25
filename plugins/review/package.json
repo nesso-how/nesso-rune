@@ -5,6 +5,11 @@
   "nesso": {
     "api": "0.1",
     "id": "review",
+    "label": { "en": "Review", "it": "Ripasso" },
+    "description": {
+      "en": "Questions about your concepts, when you are about to forget them",
+      "it": "Domande sui tuoi concetti, quando stai per dimenticarli"
+    },
     "types": {
       "answer": {
         "version": 1,

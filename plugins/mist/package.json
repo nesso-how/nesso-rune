@@ -5,8 +5,8 @@
   "nesso": {
     "api": "0.1",
     "id": "mist",
+    "label": "Mist",
     "theme": {
-      "label": "Mist",
       "light": {
         "background": "#fbfdff",
         "surface": "#eaf0f6",

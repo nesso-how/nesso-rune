@@ -13,6 +13,7 @@ fn with_sections(scene: &str) -> Window {
     let mut window = Window::scene(scene);
     let package = json!({ "nesso": {
         "api": "0.1",
+        "label": "Test",
         "id": "test",
         "read": ["concept", "relation"],
         "views": { "center": { "label": "Center" } },

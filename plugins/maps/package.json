@@ -5,6 +5,11 @@
   "nesso": {
     "api": "0.1",
     "id": "maps",
+    "label": { "en": "Maps", "it": "Mappe" },
+    "description": {
+      "en": "A map for each project, with its concepts and relations",
+      "it": "Una mappa per ogni progetto, con i concetti e le relazioni"
+    },
     "types": {
       "node": {
         "version": 1,

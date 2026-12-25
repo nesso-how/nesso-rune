@@ -46,7 +46,7 @@ fn the_dates_are_those_of_ts_fsrs() {
             for (const [after, rating] of {ratings}) memory = next(memory, after, rating);
             export const views = {{ view: () => <Text>days {{interval(memory, 0.9)}}</Text> }};"
         );
-        let package = r#"{ "nesso": { "api": "0.1", "id": "test",
+        let package = r#"{ "nesso": { "api": "0.1", "id": "test", "label": "Test",
             "views": { "view": { "label": "Test" } } } }"#;
         let fsrs = include_str!("../../../../../plugins/review/fsrs.ts");
         let files = Sources::new().with("package.json", package);

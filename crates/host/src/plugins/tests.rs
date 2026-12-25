@@ -19,6 +19,7 @@ fn manifest() -> Json {
     json!({
         "id": "tally",
         "api": "0.1",
+        "label": "Tally",
         "types": {
             "count": {
                 "version": 1,
@@ -533,7 +534,7 @@ fn a_wrong_manifest_says_what_to_fix() {
         (changed("/api", json!("2.0")), "nesso.api must be \"0.1\""),
         (
             changed("/panels", json!({})),
-            "remove nesso.panels; nesso can have api, commands, id",
+            "remove nesso.panels; nesso can have api, commands, description, id",
         ),
         (
             changed("/id", json!("Tally")),
@@ -589,6 +590,11 @@ fn a_wrong_manifest_says_what_to_fix() {
         (
             changed("/commands", json!({ "do": {} })),
             "nesso.commands.do.label must be",
+        ),
+        (changed("/label", Json::Null), "nesso.label must be"),
+        (
+            changed("/description", json!({ "it": "Conta" })),
+            "nesso.description must be",
         ),
         (
             changed(&format!("{count}/personal"), json!(1)),
@@ -684,7 +690,7 @@ fn a_wrong_theme_says_what_to_fix() {
     for (parent, name, value, problem) in [
         ("", "views", json!({}), "remove nesso.views, or move it"),
         (theme, "font", json!("Geist"), "remove nesso.theme.font"),
-        (theme, "label", Json::Null, "nesso.theme.label must be"),
+        ("", "label", Json::Null, "nesso.label must be"),
         (
             theme,
             "dark",
