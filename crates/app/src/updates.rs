@@ -43,8 +43,8 @@ impl Updates {
         let mut config = UpdaterConfig::new("Nesso Next", env!("CARGO_PKG_VERSION"));
         config.bundle_id = "dev.nesso.next".into();
         config.auto_check = is_automatic(nesso.settings.choices.updates);
-        // Besides soon after opening. The default is ten minutes, too often for how rarely we release.
-        config.check_interval = Duration::from_secs(6 * 60 * 60);
+        // Besides soon after opening. The default, ten minutes, is more than we need.
+        config.check_interval = Duration::from_secs(60 * 60);
         // The CLI has the same program, and a command must not be stopped halfway.
         config.excluded_sibling_binaries = vec!["nesso".into()];
         let make = platform(config.clone());
