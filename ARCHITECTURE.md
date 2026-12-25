@@ -299,7 +299,7 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 
 `crates/app` is the program, `nesso`. Without arguments, or with Rune's, such as `--scene`, it opens the window; otherwise it is the CLI, which would be no lighter as a program of its own, since running plugins requires Rune. `NESSO_DATA=/some/folder cargo run -p nesso-app` opens it on another document.
 
-`rune bundle -p nesso-app` makes the app to install, `target/bundle/Nesso Next.app`. The name, the id, and the green icon, set in `crates/app/Cargo.toml`, keep it apart from the current Nesso, so both can be installed. It is signed only for the computer that makes it, not by Apple. It ignores `--scene` and opens the real document, so agents don't open it.
+`rune bundle -p nesso-app` makes the app to install, `target/bundle/Nesso Next.app`. The name, the id, and the green icon, set in `crates/app/Cargo.toml`, keep it apart from the current Nesso, so both can be installed. It is signed only for the computer that makes it. The one of a release is built by `.github/workflows/release.yml`, only for Apple silicon, and approved by Apple. It ignores `--scene` and opens the real document, so agents don't open it.
 
 | Rule | Checked by |
 |---|---|

@@ -275,10 +275,9 @@ The server receives **encrypted** data and can't read it. The declarations of pl
 
 ### Releases and updates
 
-First for macOS with Apple silicon, one piece at a time:
+Releases for macOS with Apple silicon are built. Still to build:
 
-1. **Releases:** a `v*` tag makes a GitHub release with the app, signed and approved by Apple. Its notes are the titles of the pull requests since the one before, written by GitHub, so there is no `CHANGELOG.md` to keep.
-2. **Updates,** with `rune-update`, which is part of Rune. Nesso looks for a new version on GitHub by itself, downloads it without asking, checks its signature, and says in a toast that it is ready, with "Restart". The settings show the version, "Check now", and a switch to turn this off. `rune-update` is recent, so try it with care: a failed update must leave the app that was there.
+**Updates,** with `rune-update`, which is part of Rune. Nesso looks for a new version on GitHub by itself, downloads it without asking, checks its signature, and says in a toast that it is ready, with "Restart". The settings show the version, "Check now", and a switch to turn this off. `rune-update` is recent, so try it with care: a failed update must leave the app that was there.
 
 Until this app replaces the current Nesso, a new version may not open the document of the one before, as [Compatibility](#compatibility) says: an update doesn't change that.
 
@@ -330,8 +329,6 @@ Prefer configuration of existing tools over scripts of our own.
 |---|---|
 | `nesso plugin check` on bundled plugins | with that command |
 | `retro`, a skill that looks at past sessions for repeated corrections | when there are enough sessions to learn from |
-| `SECURITY.md` | with the release workflow |
-| A `release` skill | with the release workflow |
 
 ## 5. Postponed and risks
 
