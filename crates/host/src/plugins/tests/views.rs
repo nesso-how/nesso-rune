@@ -164,7 +164,11 @@ fn a_view_is_drawn_again_when_the_theme_changes() {
 #[test]
 fn a_view_that_shows_the_time_is_drawn_again_every_minute() {
     let nothing = ("concept.update", json!({ "id": CONCEPT, "note": "" }));
-    for (code, times) in [("nesso.now()", 2), ("nesso.fromNow(0)", 2), ("0", 1)] {
+    for (code, times) in [
+        ("nesso.now()", 2),
+        ("nesso.fromNow(0)", 2),
+        ("nesso.date(0)", 1),
+    ] {
         NOW.set(5 * MINUTE + 1);
         let mut window = Window::new(code, "");
         let next = (times == 2).then_some(6 * MINUTE);

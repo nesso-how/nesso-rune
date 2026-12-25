@@ -15,7 +15,7 @@ let running = false;
 const finite = (_, value) =>
   typeof value === "number" && !Number.isFinite(value) ? { notFinite: String(value) } : value;
 
-for (const name of ["get", "list", "apply", "run", "select", "measure", "now", "fromNow", "types"]) {
+for (const name of ["get", "list", "apply", "run", "select", "measure", "now", "fromNow", "date", "types"]) {
   nesso[name] = (a, b, c) => {
     let args = "";
     let problem = "";

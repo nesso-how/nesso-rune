@@ -781,6 +781,32 @@ fn a_date_is_as_far_as_its_largest_unit_says() {
 }
 
 #[test]
+fn a_day_is_written_in_words() {
+    for (at, text) in [
+        ("'2026-12-25'", "Friday, 25 December 2026"),
+        ("'2028-02-29', { short: true }", "Tue, 29 Feb"),
+        // Another day in UTC, where the clock is ahead of it.
+        (
+            "new Date(2026, 11, 25, 0, 1).getTime()",
+            "Friday, 25 December 2026",
+        ),
+    ] {
+        let mut nesso = Nesso::with(&format!("return nesso.date({at});"));
+        assert_eq!(nesso.run("tally.test", json!({})).unwrap(), text);
+    }
+    for wrong in [
+        "",
+        "'2026-02-29'",
+        "'25/12/2026'",
+        "'2026-12-25T10:00:00Z'",
+        "NaN",
+    ] {
+        let error = Nesso::with(&format!("nesso.date({wrong});")).refused();
+        assert!(error.message.contains("date needs"), "{error}");
+    }
+}
+
+#[test]
 fn a_plugin_speaks_the_language_of_the_window_or_english() {
     let code = r#"
         const nesso = require("nesso");
@@ -790,13 +816,31 @@ fn a_plugin_speaks_the_language_of_the_window_or_english() {
           try { nesso.text(text); } catch (error) { return error.message.includes("English"); }
         };
         const later = () => nesso.fromNow(nesso.now() + 3 * 24 * 60 * 60 * 1000);
-        const test = () => [start, nesso.text("FSRS"), wrong.every(refused), later()];
+        const test = () => [start, nesso.text("FSRS"), wrong.every(refused), later(), nesso.date("2026-12-25")];
         module.exports = { commands: { test } };
     "#;
-    for (language, label, start, later) in [
-        ("en", "Test", "Start", "in 3 days"),
-        ("it", "Prova", "Inizia", "tra 3 giorni"),
-        ("de", "Test", "Start", "in 3 Tagen"),
+    for (language, label, start, later, day) in [
+        (
+            "en",
+            "Test",
+            "Start",
+            "in 3 days",
+            "Friday, 25 December 2026",
+        ),
+        (
+            "it",
+            "Prova",
+            "Inizia",
+            "tra 3 giorni",
+            "venerdì 25 dicembre 2026",
+        ),
+        (
+            "de",
+            "Test",
+            "Start",
+            "in 3 Tagen",
+            "Freitag, 25. Dezember 2026",
+        ),
     ] {
         let mut nesso = Nesso::new();
         nesso.plugins = plugins(language);
@@ -809,7 +853,7 @@ fn a_plugin_speaks_the_language_of_the_window_or_english() {
         nesso.add(&manifest, code).unwrap();
         assert_eq!(nesso.plugins.commands().last().unwrap().label, label);
         let answer = nesso.run("tally.test", json!({})).unwrap();
-        assert_eq!(answer, json!([start, "FSRS", true, later]));
+        assert_eq!(answer, json!([start, "FSRS", true, later, day]));
     }
 }
 
