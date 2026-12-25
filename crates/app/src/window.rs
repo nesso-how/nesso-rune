@@ -17,6 +17,7 @@ use crate::{
     remembered,
     search::{self, Search},
     settings::{self, Settings},
+    updates::Updates,
     zoom::{self, Zoom},
 };
 use nesso_core::Document;
@@ -82,6 +83,7 @@ pub struct Nesso {
     pub zoom: Zoom,
     /// The view of the open project, the first until the person chooses.
     pub view: Option<String>,
+    pub updates: Updates,
 }
 
 pub enum Phase {
@@ -90,6 +92,8 @@ pub enum Phase {
     NotOpen(NotOpen),
     /// The storage is with the task that closes it.
     Closing,
+    /// Nothing is left to save: the app quits, or an update takes its place first.
+    Closed,
     /// The same for the one that puts a backup in place of the document. Then it closes, if the
     /// person has asked meanwhile and it worked.
     Restoring {
@@ -116,6 +120,8 @@ pub enum Event {
     Restored(Result<Box<Storage>, NotOpen>, Result<Backup, Error>),
     Close,
     Closed(Result<(), (Box<Storage>, Error)>),
+    /// The update that the app closed for didn't start.
+    Reopen(PathBuf),
 }
 
 enum Effect {
@@ -166,7 +172,13 @@ fn step(phase: &mut Phase, event: Event) -> Effects<Effect> {
         // Until it is open, there is nothing to lose: replacing it can stop anywhere.
         | (Phase::Opening | Phase::NotOpen(_), Event::Close)
         | (Phase::Restoring { close: true }, Event::Restored(Err(_), Ok(_))) => {
-            (Phase::Closing, Effects::one(Effect::Quit))
+            (Phase::Closed, Effects::one(Effect::Quit))
+        }
+        // An update asks again once it is ready to take the place of the app.
+        (Phase::Closed, Event::Close) => (Phase::Closed, Effects::one(Effect::Quit)),
+        (Phase::Closed, Event::Reopen(folder)) => {
+            let open = Effect::Open(folder, Start::Document);
+            (Phase::Opening, Effects::one(open))
         }
         (phase, _) => (phase, Effects::none()),
     };
@@ -206,6 +218,7 @@ impl Nesso {
             place: None,
             zoom: Zoom::default(),
             view: None,
+            updates: Updates::default(),
         }
     }
 
@@ -286,6 +299,13 @@ impl Nesso {
     pub fn handle(&mut self, event: Event, tx: &mut Tx) {
         for effect in step(&mut self.phase, event) {
             self.apply(effect, tx);
+        }
+        // An update that waits for the app to close must know that it won't.
+        if !matches!(
+            self.phase,
+            Phase::Closing | Phase::Closed | Phase::Restoring { close: true }
+        ) {
+            tx.cancel_quit();
         }
     }
 
@@ -679,7 +699,7 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
                 Some(why),
             )
         }
-        Phase::Open(_) | Phase::Closing | Phase::Restoring { .. } => {
+        Phase::Open(_) | Phase::Closing | Phase::Closed | Phase::Restoring { .. } => {
             search::view(nesso, theme, &mut overlays);
             import::view(nesso, theme, &mut overlays);
             commands::view(nesso, theme, &mut overlays);

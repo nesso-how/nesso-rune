@@ -16,6 +16,7 @@ use nesso_host::{
     storage::Storage,
 };
 use rune::{PointerPress, TextEdit};
+use rune_update::machine::View;
 use serde_json::{Value as Json, json};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::{
@@ -350,6 +351,11 @@ pub const SCENES: &[(&str, Scene)] = &[
     ("settings-about", |n| {
         concept(n);
         n.settings.page = Some(4);
+    }),
+    ("settings-update", |n| {
+        concept(n);
+        n.settings.page = Some(4);
+        n.updates.view = View::Ready("0.2.0".into());
     }),
     ("settings-agents", |n| {
         concept(n);

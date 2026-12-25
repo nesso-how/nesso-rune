@@ -21,7 +21,7 @@ Out of the plan for now: mobile, web, real-time collaboration, automatic layout,
 The basic app, review, and agents are done. The next ones, in this order for now, each defined when its turn comes:
 
 4. **Sync through a folder.** It comes before the release because the current Nesso has it, and whoever moves to this app would lose it.
-5. **Release:** finding and installing external plugins, publishing, Windows and Linux. [Releases for macOS and updates](#releases-and-updates) are built earlier, next to folder sync, because the two have little code in common.
+5. **Release:** finding and installing external plugins, publishing, Windows and Linux.
 6. **Reading:** PDF, sources, excerpts. It comes after the release because the current Nesso doesn't have it, so nobody loses anything by moving.
 7. **Backend:** sign-in and encrypted sync.
 
@@ -43,6 +43,8 @@ What needs gestures or a real window is merged after its tests and listed here. 
 - Cancel both dialogs of the system: nothing changes, no message appears, and the menu works again.
 - In the settings, choose for the backups a folder on an external disk, then open Nesso without the disk: it says so, the document is saved all the same, and connecting the disk and pressing "Retry" makes the backup. The same with a folder on a network share: some may refuse the full flush that `sync` asks for on macOS, and then every backup there would fail.
 - In the settings of the installed app, "Remove" takes the `nesso` command away. Then "Install" again: giving up at the password changes nothing and shows no message. After moving the app to another folder, the row says that the link leads elsewhere, and "Install" corrects it. Installing with the password went well.
+- The first release that comes after another one, from an app installed with the dmg in Applications: the toast comes by itself, "Restart" opens the new version with what you were writing, macOS asks nothing, and `nesso help` still works in a terminal. Only then is it known that the app accepts what Apple signed, and that GitHub serves the files as expected.
+- With the same app opened from the dmg, without installing it: the settings offer "Download", which opens the dmg of the new version in the browser.
 
 ### Technical trials
 
@@ -276,14 +278,6 @@ The server receives **encrypted** data and can't read it. The declarations of pl
 - Sign-in and key are separate: recovering the account isn't enough to recover the data. That takes another connected device or a recovery key.
 - The server still sees accounts, devices, times, and sizes.
 - A future web version will have to decrypt in the browser.
-
-### Releases and updates
-
-Releases for macOS with Apple silicon are built. Still to build:
-
-**Updates,** with `rune-update`, which is part of Rune. Nesso looks for a new version on GitHub by itself, downloads it without asking, checks its signature, and says in a toast that it is ready, with "Restart". The settings show the version, "Check now", and a switch to turn this off. `rune-update` is recent, so try it with care: a failed update must leave the app that was there.
-
-Until this app replaces the current Nesso, a new version may not open the document of the one before, as [Compatibility](#compatibility) says: an update doesn't change that.
 
 ### Compatibility
 

@@ -7,6 +7,7 @@ use crate::{
     backups, commands, details, explorer,
     messages::{About, explain},
     plugins::{bundled, themes, use_theme},
+    updates,
     window::{Nesso, Phase},
     zoom,
 };
@@ -94,11 +95,13 @@ pub fn menu() -> impl Iterator<Item = MenuItem<Nesso>> {
 }
 
 /// If something is wrong, says what, and only what they say about plugins is kept, if it can be read.
+/// The person may have turned updates off, so they are.
 pub fn read(folder: &Path) -> (Choices, Option<Error>) {
     match choices(folder) {
         Ok(choices) => (choices, None),
         Err(error) => {
-            let choices = chosen_plugins(folder).unwrap_or_default();
+            let mut choices = chosen_plugins(folder).unwrap_or_default();
+            choices.updates = Some(false);
             (choices, Some(error))
         }
     }
@@ -154,6 +157,7 @@ fn apply(nesso: &mut Nesso, choices: Choices, tx: &mut Tx) {
         before.language != now.choices.language || before.off != now.choices.off || forgotten;
     nesso.handle.set_color_scheme(now.color_scheme());
     nesso.refused = None;
+    nesso.updates.set_automatic(now.choices.updates);
     if before.theme != now.choices.theme {
         nesso.refused = now.use_theme().err();
         nesso.plugins.redraw();
@@ -281,7 +285,7 @@ fn general(nesso: &Nesso, theme: &'static Theme, lists: &mut Vec<El>) -> El {
     col().children([title, cards, rows])
 }
 
-fn about(_: &Nesso, theme: &'static Theme, _: &mut Vec<El>) -> El {
+fn about(nesso: &Nesso, theme: &'static Theme, _: &mut Vec<El>) -> El {
     let link = |name, place, url| {
         outside_link(theme, name, place, move |_: &mut Nesso, tx| {
             tx.open_url(url).expect("the link is written here");
@@ -299,5 +303,6 @@ fn about(_: &Nesso, theme: &'static Theme, _: &mut Vec<El>) -> El {
     let version = line(version).color(theme.c.text_muted);
     let what = line(t!("settings.what").into()).color(theme.c.text_base);
     let title = col().gap(8.0).children([logo(theme), version]);
-    col().children([title, what, rows(theme, links)])
+    let updates = rows(theme, updates::rows(nesso, theme));
+    col().children([title, what, updates, rows(theme, links)])
 }

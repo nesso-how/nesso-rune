@@ -19,6 +19,8 @@ pub struct Choices {
     pub dark: Option<bool>,
     /// The id of a language of the interface.
     pub language: Option<String>,
+    /// Whether to look for new versions of the app. None does.
+    pub updates: Option<bool>,
     /// The ids of the plugins turned off. The others are on, so a new one starts on.
     pub off: BTreeSet<String>,
     /// The plugins in a folder that the person agreed to, by id, also those turned off.
@@ -37,10 +39,10 @@ impl Choices {
                 return Err(unreadable(problem));
             }
         };
-        let dark = match settings.get("dark") {
-            None => None,
-            Some(Json::Bool(dark)) => Some(*dark),
-            Some(_) => return Err(unreadable("dark must be true or false")),
+        let on_or_off = |name| match settings.get(name) {
+            None => Ok(None),
+            Some(Json::Bool(on)) => Ok(Some(*on)),
+            Some(_) => Err(unreadable(&format!("{name} must be true or false"))),
         };
         let language = match settings.get("language").map(Json::as_str) {
             None => None,
@@ -53,8 +55,9 @@ impl Choices {
         }
         Ok(Self {
             theme,
-            dark,
+            dark: on_or_off("dark")?,
             language,
+            updates: on_or_off("updates")?,
             backups: backups_in(settings)?,
             ..plugins
         })
@@ -214,6 +217,7 @@ mod tests {
         fs::write(folder.0.join(FILE), text).unwrap();
         choose(&folder.0, "dark", json!(true)).unwrap();
         choose(&folder.0, "language", json!("it")).unwrap();
+        choose(&folder.0, "updates", json!(false)).unwrap();
         choose(&folder.0, "theme", Json::Null).unwrap();
         for (plugin, on) in [
             ("maps", Json::Null),
@@ -230,12 +234,14 @@ mod tests {
             "language": "it",
             "later": [1],
             "plugins": { "review": false },
+            "updates": false,
         });
         assert_eq!(read(&folder.0), Ok(expected));
         let expected = Choices {
             theme: None,
             dark: Some(true),
             language: Some("it".into()),
+            updates: Some(false),
             off: ["review".to_owned()].into(),
             ..Choices::default()
         };
@@ -251,6 +257,7 @@ mod tests {
             r#"{ "theme": true }"#,
             r#"{ "dark": "yes" }"#,
             r#"{ "language": "fr" }"#,
+            r#"{ "updates": "no" }"#,
             r#"{ "plugins": ["maps"] }"#,
             r#"{ "plugins": { "maps": "off" } }"#,
             r#"{ "plugins": { "plan": { "folder": "/plan" } } }"#,

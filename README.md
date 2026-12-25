@@ -2,7 +2,7 @@
 
 This repo is a redesign of [Nesso](https://github.com/nesso-how/nesso), the desktop app for learning with a personal knowledge graph, rewritten in Rust on [Rune](https://github.com/anomalyco/rune).
 
-The basic app works, and we are now opening it to agents. There is no release to download yet: to use Nesso, get the [current app](https://github.com/nesso-how/nesso).
+The basic app works, also with agents. You can try it on a Mac with Apple silicon from the [releases](https://github.com/nesso-how/nesso-rune/releases), but not for real work yet: a new version may not open the document of the one before. For that, get the [current app](https://github.com/nesso-how/nesso).
 
 <!-- Made by scripts/animation.py: run it again when the interface shown here changes. -->
 <img src=".github/app.webp" width="840" alt="A project about learning: a note written in Markdown, a new relation on the map, a review, and the graph of every concept.">
@@ -24,7 +24,7 @@ Nesso today is built around concepts and maps. The redesign covers the whole pat
 2. **Review** (done): questions about each concept, when you are about to forget it.
 3. **Agents** (done): agents and scripts work from the terminal, and read or edit only if you let them. They can also write plugins, try them on made-up documents, and load them in the open window for you to try: start from `nesso help plugin`.
 4. **Folder sync** (now): the same document on all your computers, through a folder they already share.
-5. **Release:** plugins made by others, Windows and Linux, and updates. From here on it can replace the current Nesso.
+5. **Release:** plugins made by others, and Windows and Linux. From here on it can replace the current Nesso.
 6. **Reading:** PDFs and other sources, with excerpts to keep.
 7. **Server:** sync through a server that can't read your data.
 
