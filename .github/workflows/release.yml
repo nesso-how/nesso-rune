@@ -66,13 +66,38 @@ jobs:
           spctl --assess --type execute --verbose=2 "$app"
           xcrun stapler validate target/bundle/*.dmg
           "$app/Contents/MacOS/nesso" help >/dev/null
+      # `latest.json` is where the app looks for a new version. It needs no signature: the app
+      # accepts only what Apple says is signed by us. The dmg is for who has the app where it can't
+      # replace itself.
+      - name: Make what the app updates itself with
+        working-directory: target/bundle
+        run: |
+          version=$(jq -r .version nesso.bundle.json)
+          archive=nesso-macos-aarch64.tar.zst
+          tar --no-xattrs --no-mac-metadata -cf - "Nesso Next.app" | zstd -19 -o "$archive"
+          jq -n \
+            --arg version "$version" \
+            --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version" \
+            --arg archive "$archive" \
+            --arg sha256 "$(shasum -a 256 "$archive" | cut -d ' ' -f 1)" \
+            --argjson size "$(stat -f %z "$archive")" \
+            '{ $version, platforms: {
+              "darwin-aarch64": { url: "\($url)/\($archive)", $sha256, $size },
+              "macos-arm64-dmg": { url: "\($url)/nesso-macos-aarch64.dmg" }
+            } }' >latest.json
       - if: github.ref_type != 'tag'
         uses: actions/upload-artifact@v7
         with:
           name: nesso-macos
-          path: target/bundle/*.dmg
+          path: |
+            target/bundle/*.dmg
+            target/bundle/*.tar.zst
+            target/bundle/latest.json
           if-no-files-found: error
+      # It stays a draft until every file is there, so nobody finds a release without `latest.json`.
       - if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" target/bundle/*.dmg --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+        run: |
+          cd target/bundle
+          gh release create "$GITHUB_REF_NAME" *.dmg *.tar.zst latest.json --title "$GITHUB_REF_NAME" --generate-notes --verify-tag

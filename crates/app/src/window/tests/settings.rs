@@ -104,6 +104,7 @@ fn a_mistake_in_the_settings_turns_no_plugin_on() {
     fs::write(file(&window), settings.to_string()).unwrap();
     let (choices, error) = crate::settings::read(&window.ui.state.data_folder());
     assert_eq!(choices.off, ["review".to_owned()].into());
+    assert_eq!(choices.updates, Some(false));
     assert!(error.unwrap().reason.unwrap().contains("theme"));
 }
 

@@ -24,6 +24,7 @@ mod scenes;
 mod search;
 mod settings;
 mod trial;
+mod updates;
 mod window;
 mod zoom;
 
@@ -38,6 +39,7 @@ use nesso_ui::{FAMILIES, FONTS, language};
 use rune::{App, AppSpec, Titlebar, tooling::Args};
 use settings::Settings;
 use std::{env, process::ExitCode};
+use updates::Updates;
 use window::Nesso;
 
 fn app(settings: Settings) -> App<Nesso> {
@@ -63,6 +65,9 @@ fn app(settings: Settings) -> App<Nesso> {
 }
 
 fn main() -> ExitCode {
+    // First, because the new version starts as a helper that puts itself in place of this one.
+    #[cfg(target_os = "macos")]
+    rune_update::macos::run_if_asked(|| None);
     if let Some(args) = cli::args() {
         return cli::run(args);
     }
@@ -121,6 +126,7 @@ fn main() -> ExitCode {
                 nesso.import.previous = previous_folder().ok();
                 nesso.open(folder, &window);
                 nesso.refused = refused;
+                nesso.updates = Updates::start(nesso);
                 let scheme = nesso.settings.color_scheme();
                 nesso.handle.set_color_scheme(scheme);
             });

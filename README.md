@@ -24,7 +24,7 @@ Nesso today is built around concepts and maps. The redesign covers the whole pat
 2. **Review** (done): questions about each concept, when you are about to forget it.
 3. **Agents** (done): agents and scripts work from the terminal, and read or edit only if you let them. They can also write plugins, try them on made-up documents, and load them in the open window for you to try: start from `nesso help plugin`.
 4. **Folder sync** (now): the same document on all your computers, through a folder they already share.
-5. **Release:** plugins made by others, Windows and Linux, and updates. From here on it can replace the current Nesso.
+5. **Release:** plugins made by others, and Windows and Linux. From here on it can replace the current Nesso.
 6. **Reading:** PDFs and other sources, with excerpts to keep.
 7. **Server:** sync through a server that can't read your data.
 

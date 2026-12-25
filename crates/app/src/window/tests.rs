@@ -33,6 +33,7 @@ mod search;
 mod sections;
 mod selection;
 mod settings;
+mod updates;
 
 /// A project of the sample.
 const METHODS: &str = "Methods of research in the cognitive sciences";
@@ -541,7 +542,7 @@ fn closing_while_opening_quits_at_once() {
     assert!(matches!(effects, Effects::One(Effect::Quit)));
     let opened = Event::Opened(load(&folder.0, Start::Document, |_| {}));
     assert!(matches!(step(&mut phase, opened), Effects::None));
-    assert!(matches!(phase, Phase::Closing));
+    assert!(matches!(phase, Phase::Closed));
 }
 
 /// Those of the projects and concepts whose note isn't empty.

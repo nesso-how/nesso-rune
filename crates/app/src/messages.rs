@@ -5,7 +5,7 @@ use crate::{
     backups::{in_home, restore_key},
     details,
     explorer::{self, name},
-    folders, settings,
+    folders, settings, updates,
     window::{Event, Nesso, NotOpen, Phase, Start, now},
 };
 use nesso_core::Id;
@@ -290,6 +290,7 @@ pub fn toasts(nesso: &Nesso, theme: &'static Theme, window: (f32, f32)) -> El {
         problem("backup", t!("notice.backup"), &nesso.problems.backup),
         refused,
         nesso.done.as_ref().map(|done| done.toast(theme)),
+        updates::notice(nesso, theme),
         // Last, at the bottom: when another goes away this doesn't move under the pointer.
         agents::request(nesso, theme).or_else(|| folders::request(nesso, theme)),
     ];
