@@ -156,7 +156,6 @@ How they work is in [the README of Maps](plugins/maps/README.md); still to build
 The first components are there (see "Components" in [docs/plugins.md](docs/plugins.md)). What remains:
 
 - We offer those that Maps and Review use, and add one when a plugin needs it, because each has to be kept for a long time. Before others start writing plugins there are at least a text field, a checkbox, and a menu: a plugin can draw other controls by itself, but not a text field, which has to keep its cursor and text.
-- **`nesso.date`** writes a day in the language of the window, such as "Friday, December 25": `Date` in a plugin knows no names of days and months, so each plugin would translate them by itself. It is a function like `nesso.fromNow`.
 - **Types** for an editor or `tsc` come with the single definition of the API (see "Agents"), so that nobody keeps a second copy by hand. TSX is the form of the examples and of new plugins because of them: they tell an agent what each function and component takes, and find mistakes before the code runs.
 
 **Languages**

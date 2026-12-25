@@ -11,7 +11,9 @@ use nesso_core::{
     Value,
 };
 use rune::TextStyle;
-use rune_i18n::{LocaleFormats, RelativeNumeric, RelativeUnit};
+use rune_i18n::{
+    CivilDateTime, DateSkeleton, LocaleFormats, RelativeNumeric, RelativeUnit, TimeZone,
+};
 use rune_psychoscript::{Host, Val};
 use serde_json::{Value as Json, json};
 use std::{
@@ -85,9 +87,11 @@ pub fn register(
     language: &str,
     clock: fn() -> i64,
 ) -> Val {
-    let formats = LocaleFormats::new(language);
-    let time = move |name: &str, at: Json| match name {
+    // Dates like those that the window writes by itself.
+    let formats = LocaleFormats::new(if language == "en" { "en-GB" } else { language });
+    let time = move |name: &str, at: Json, how: Json| match name {
         "now" => Ok(clock().to_string()),
+        "date" => date(at, &how, &formats),
         _ => from_now(at, clock(), &formats),
     };
     let ui = host.get_module("@rune/ui").expect("scripts can draw");
@@ -146,7 +150,7 @@ fn call(
     problem: &str,
     running: bool,
     impersonal: &BTreeSet<Name>,
-    time: &dyn Fn(&str, Json) -> Result<String, Error>,
+    time: &dyn Fn(&str, Json, Json) -> Result<String, Error>,
 ) -> Result<String, Error> {
     let late = "The functions of nesso work only while a command runs or a view is drawn or used, \
                 not after it returns";
@@ -159,12 +163,12 @@ fn call(
         // Even reading, when late, fails the command: what follows it would be lost in silence.
         (Lent::Change(transaction), _) if !running => transaction.attempt(|_| Err(refuse(late))),
         (_, "measure") => measure(args()?),
-        (lent, "now" | "fromNow") => {
+        (lent, "now" | "fromNow" | "date") => {
             if let Lent::Look(look) = lent {
-                look.reads.clock = true;
+                look.reads.clock |= name != "date";
             }
-            let [at, ..] = args()?;
-            time(name, at)
+            let [at, how, _] = args()?;
+            time(name, at, how)
         }
         (Lent::Change(transaction), "types") => Ok(types(
             transaction.document(),
@@ -258,6 +262,25 @@ fn from_now(at: Json, now: i64, formats: &LocaleFormats) -> Result<String, Error
     let count = count(*length).copysign(if away > 0.0 { 1.0 } else { -1.0 });
     let text = formats.relative(count as i64, *unit, RelativeNumeric::Always);
     Ok(json!(text).to_string())
+}
+
+/// The day of a date, or one written like "2026-12-25", which is the same in every time zone.
+fn date(at: Json, how: &Json, formats: &LocaleFormats) -> Result<String, Error> {
+    let day = |day: &str| {
+        let start = CivilDateTime::parse_rfc3339(&format!("{day}T00:00:00Z")).ok()?;
+        Some((start.to_unix_secs().ok()? * 1000, TimeZone::Utc))
+    };
+    let instant = || Some((at.as_f64()? as i64, TimeZone::Local));
+    let at = at.as_str().map_or_else(instant, day);
+    let (at, zone) = at.ok_or_else(|| {
+        refuse("date needs a date, in milliseconds since 1970 UTC, or a day like \"2026-12-25\"")
+    })?;
+    let look = if how["short"] == true {
+        DateSkeleton::MMMEd
+    } else {
+        DateSkeleton::YMMMMEEEEd
+    };
+    Ok(json!(formats.date(at, look, zone)).to_string())
 }
 
 fn refuse(problem: &str) -> Error {
