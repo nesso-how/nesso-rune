@@ -1,7 +1,8 @@
 use super::*;
 use crate::{
     ErrorCode,
-    commands::tests::{Nesso, agent, person},
+    commands::tests::{Nesso, agent},
+    person,
     storage::tests::apply,
 };
 use nesso_core::ErrorCode as Core;

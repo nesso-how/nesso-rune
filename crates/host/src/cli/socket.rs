@@ -218,7 +218,7 @@ impl Waiting {
         } = plugin;
         let agreed = choices.folders.get(id);
         if agreed.is_some() && choices.off.contains(id) {
-            self.fail(&is_off(id));
+            self.fail(is_off(id));
             return Ok(false);
         }
         let Some(agreed) = agreed.filter(|agreed| wants.is_within(agreed)) else {
@@ -235,7 +235,7 @@ impl Waiting {
                 agreed.folder.display()
             )
         });
-        self.reply(answer.map_err(|error| failure(&error)), None);
+        self.reply(answer, None);
         Ok(is_kept)
     }
 
@@ -250,7 +250,7 @@ impl Waiting {
         } else {
             format!("those there are: {}", known.join(", "))
         };
-        self.fail(&refuse(&format!(
+        self.fail(refuse(&format!(
             "No plugin in a folder has the id {id:?}; {known}"
         )));
         None
@@ -261,7 +261,7 @@ impl Waiting {
         let answer = result.map(|()| {
             "Nesso has forgotten the plugin. Its records stay in the document".to_owned()
         });
-        self.reply(answer.map_err(|error| failure(&error)), None);
+        self.reply(answer, None);
     }
 
     /// Does it, and answers once its changes are on disk. Says whether it changed the document, or
@@ -273,7 +273,7 @@ impl Waiting {
         storage: &mut Storage,
     ) -> Result<bool, Self> {
         if let Err(error) = self.request.check_agent(plugins) {
-            self.fail(&error);
+            self.fail(error);
             return Ok(false);
         }
         let Some(access) = access else {
@@ -288,7 +288,7 @@ impl Waiting {
         let changed = storage.changes() != before;
         let saved = changed.then(|| storage.saved());
         let answer = answer.map(|answer| answer.to_string());
-        self.reply(answer.map_err(|error| failure(&error)), saved);
+        self.reply(answer, saved);
         Ok(changed)
     }
 
@@ -332,17 +332,18 @@ impl Waiting {
     }
 
     fn deny(self, message: String) {
-        self.fail(&Error::new(
+        self.fail(Error::new(
             ErrorCode::Core(nesso_core::ErrorCode::PermissionDenied),
             message,
         ));
     }
 
-    fn fail(self, error: &Error) {
-        self.reply(Err(failure(error)), None);
+    fn fail(self, error: Error) {
+        self.reply(Err(error), None);
     }
 
-    fn reply(self, answer: Answer, saved: Option<Receiver<Result<(), Error>>>) {
+    fn reply(self, answer: Result<String, Error>, saved: Option<Receiver<Result<(), Error>>>) {
+        let answer = answer.map_err(|error| failure(&error));
         // Its thread waits for this as long as the process runs.
         self.reply.send((answer, saved)).ok();
     }

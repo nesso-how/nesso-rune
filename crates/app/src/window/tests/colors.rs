@@ -72,12 +72,10 @@ impl Window {
     fn is_as_before(&mut self) {
         assert!(!self.ui.state.picker.is_open());
         assert_eq!(self.colors(["sand"]), [Some("sand")]);
-        let concepts = self.ui.state.details.concepts.iter();
-        let sand = concepts.filter(|it| it.text("name") == Some("sand"));
-        let sand: Vec<_> = sand.map(|it| it.id.to_string()).collect();
+        let sand = self.concept("sand");
         self.update(|nesso| {
             nesso.details.closed.clear();
-            details::select(nesso, sand);
+            details::select(nesso, Some(sand));
         });
         assert!(self.shows("Sand", BUTTONS));
     }

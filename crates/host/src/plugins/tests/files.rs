@@ -11,13 +11,7 @@ fn bundled(name: &str) -> Sources {
 }
 
 fn open(with: &[&str]) -> Nesso {
-    let folder = Folder::new();
-    let mut nesso = Nesso {
-        storage: folder.open().unwrap(),
-        plugins: plugins("en"),
-        folder,
-        asked: Ok(Asked::default()),
-    };
+    let mut nesso = Nesso::open(Folder::new());
     for name in with {
         nesso
             .plugins

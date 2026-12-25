@@ -166,12 +166,7 @@ fn records_of_an_old_format_are_deleted_by_hand() {
                 storage, folder, ..
             } = nesso;
             storage.close().map_err(|(_, error)| error).unwrap();
-            nesso = Nesso {
-                storage: folder.open().unwrap(),
-                plugins: plugins("en"),
-                folder,
-                asked: Ok(Asked::default()),
-            };
+            nesso = Nesso::open(folder);
         }
         let error = nesso.load(&agreed, answering("2", &changed)).unwrap_err();
         let old = ErrorCode::Core(Core::RecordTypeInUse);

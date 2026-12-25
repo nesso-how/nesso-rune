@@ -14,7 +14,7 @@ mod settings;
 pub mod storage;
 
 pub use commands::{
-    Caller, Command, Dialogs, Returns, Transaction, commands, name_limit, orphans, records,
+    Caller, Command, Dialogs, Returns, Transaction, commands, name_limit, orphans, person, records,
 };
 pub use error::{Error, ErrorCode};
 pub use order::ordered;

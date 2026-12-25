@@ -8,14 +8,6 @@ pub(crate) struct Nesso {
     _folder: Folder,
 }
 
-pub(crate) fn person() -> Caller {
-    Caller {
-        author: Author::Person,
-        permissions: Permissions::All,
-        visit: None,
-    }
-}
-
 /// One that can edit everything.
 pub(crate) fn editor(name: &str) -> Caller {
     Caller {

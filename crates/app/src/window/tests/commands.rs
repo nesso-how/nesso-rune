@@ -214,12 +214,7 @@ fn what_is_on_screen_goes_to_an_image() {
     window.write("g");
     assert!(window.save_image().1 != dark);
 
-    let mut window = Window::scene("graph-few");
-    window.update(|nesso| {
-        while nesso.graph.layout.is_moving() {
-            nesso.graph.layout.step()
-        }
-    });
+    let mut window = Window::graph();
     let (name, image) = window.save_image();
     assert_eq!(name, "Nesso - Graph.png");
     window.shortcut('a');

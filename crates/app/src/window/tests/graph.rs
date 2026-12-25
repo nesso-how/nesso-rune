@@ -10,17 +10,22 @@ impl Window {
     }
 
     /// The graph of four concepts, once it is still: three with a relation to "Memory 0".
-    fn graph() -> Self {
+    pub fn graph() -> Self {
         let mut window = Self::scene("graph-few");
         window.settle();
         window
     }
 
-    /// It moves at every frame. The rest of the way isn't drawn, which would take seconds.
+    /// It moves at every frame.
     fn settle(&mut self) {
         let before = self.ui.state.graph.bounds("Memory 0");
         self.frame();
         assert_ne!(self.ui.state.graph.bounds("Memory 0"), before);
+        self.stop_moving();
+    }
+
+    /// The rest of the way isn't drawn, which would take seconds.
+    pub fn stop_moving(&mut self) {
         self.update(|nesso| {
             while nesso.graph.layout.is_moving() {
                 nesso.graph.layout.step();
@@ -93,10 +98,8 @@ fn f_shows_every_concept() {
     window.press(Key::Text("f".into()));
     window.frame();
     let fitted = window.place("Sleep 1");
-    let (x, y) = window.bubble("Memory 0");
-    let wheel = rune::WheelEvent::new(0.0, -200.0).at(x, y);
-    window.ui.wheel_event(wheel);
-    window.frame();
+    let hub = window.bubble("Memory 0");
+    window.wheel(hub, -200.0);
     assert!(!map::near(window.place("Sleep 1"), fitted));
     window.press(Key::Text("f".into()));
     window.frame();
@@ -185,9 +188,7 @@ fn a_row_of_the_panel_includes_a_project_or_hides_it() {
     window.shortcut('a');
     assert_eq!(window.ui.state.details.selected.len(), 2);
     // Those selected come back while they are.
-    let mut hidden = window.ui.state.details.concepts.iter();
-    let hidden = hidden.find(|it| it.text("name") == Some("Memory 0"));
-    let hidden = hidden.unwrap().id.to_string();
+    let hidden = window.concept("Memory 0");
     window.update(|nesso| details::select(nesso, Some(hidden)));
     assert!(window.shows("Memory 0", &["label"]));
     window.press(Key::Escape);

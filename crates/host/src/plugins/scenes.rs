@@ -1,8 +1,8 @@
 //! The scenes of a plugin that is being written, for `nesso plugin test`.
 
 use super::{Plugin, Plugins, function};
-use crate::{Caller, Error, ErrorCode, storage::Storage};
-use nesso_core::{Author, Permissions};
+use crate::{Error, ErrorCode, person, storage::Storage};
+use nesso_core::Author;
 use rune_psychoscript::Sources;
 use serde_json::{Value as Json, json};
 
@@ -24,14 +24,9 @@ impl Plugins {
              }}
              exports.commands = scene;"
         );
-        let caller = Caller {
-            author: Author::Person,
-            permissions: Permissions::All,
-            visit: None,
-        };
         let files = files.clone().with("init.js", start);
         // Nobody waits for it at the window.
-        let mut scene = self.start(&name.into(), files, caller, None, self.file_limits);
+        let mut scene = self.start(&name.into(), files, person(), None, self.file_limits);
         let refuse = |problem: String| Error::new(ErrorCode::PluginFailed, problem);
         let exported = scene.exported().map_err(refuse)?;
         let known = ["prepare", "check"];

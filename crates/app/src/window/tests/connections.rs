@@ -18,6 +18,13 @@ pub fn relations(window: &Window) -> Vec<String> {
     relations
 }
 
+/// Those of `relations` with `to` in place of `from`.
+pub fn replaced(relations: &[String], from: &str, to: &str) -> Vec<String> {
+    let mut changed: Vec<_> = relations.iter().map(|it| it.replace(from, to)).collect();
+    changed.sort();
+    changed
+}
+
 const SPACED: &str = "Spaced repetition > slows down > Forgetting curve";
 
 #[test]

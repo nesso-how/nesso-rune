@@ -65,11 +65,7 @@ fn measure() {
         let mut names = names.filter(shown).collect::<Vec<_>>().into_iter();
         let name = names.next().unwrap();
         let (x, y) = window.hold(&name, (10.0, 10.0));
-        for i in 1..=20 {
-            times
-                .of("Drag one of 200 concepts")
-                .push(window.time(|ui| ui.pointer_move(x + i as f32, y)));
-        }
+        window.drag_right((x, y), times.of("Drag one of 200 concepts"));
         assert!((window.place(&name).0 - x - 20.0).abs() < 1.0);
         window.ui.pointer_up(x + 20.0, y);
         window.frame();
@@ -89,11 +85,7 @@ fn measure() {
             .push(window.time(|ui| ui.key(KeyEvent { key, mods })));
         window.frame();
         let (x, y) = window.hold(&name, (10.0, 10.0));
-        for i in 1..=20 {
-            times
-                .of("Drag all 200 concepts")
-                .push(window.time(|ui| ui.pointer_move(x + i as f32, y)));
-        }
+        window.drag_right((x, y), times.of("Drag all 200 concepts"));
         times
             .of("Drop them")
             .push(window.time(|ui| ui.pointer_up(x + 20.0, y)));
@@ -102,11 +94,7 @@ fn measure() {
         times.of("Make them bold").push(window.make_bold());
         window.open_picker("No color");
         let (left, top) = window.hold_at(window.square(), (10.0, 10.0));
-        for i in 1..=20 {
-            times
-                .of("Try a color on them")
-                .push(window.time(|ui| ui.pointer_move(left + i as f32, top)));
-        }
+        window.drag_right((left, top), times.of("Try a color on them"));
         times
             .of("Give it to them")
             .push(window.time(|ui| ui.pointer_up(left + 20.0, top)));
@@ -153,11 +141,8 @@ fn measure() {
         let pair = pair.filter(|it| details.selected.contains(&it.id.to_string()));
         let pair: Vec<_> = pair.map(|it| it.text("name").unwrap().to_owned()).collect();
         // Near enough to click between them.
-        let (x, y) = window.place(&pair[0]);
-        window
-            .ui
-            .wheel_event(rune::WheelEvent::new(0.0, 1800.0).at(x, y));
-        window.frame();
+        let at = window.place(&pair[0]);
+        window.wheel(at, 1800.0);
         let ((x, top), (_, bottom)) = (window.place(&pair[0]), window.place(&pair[1]));
         window.press(Key::Escape);
         window.click_at((x - 40.0, (top + bottom) / 2.0));
@@ -166,11 +151,7 @@ fn measure() {
         window.click("Show everything");
         for time in ["Drag one, on a map with boxes", "Drag all of them there"] {
             let (x, y) = window.hold(&pair[0], (10.0, 10.0));
-            for i in 1..=20 {
-                times
-                    .of(time)
-                    .push(window.time(|ui| ui.pointer_move(x + i as f32, y)));
-            }
+            window.drag_right((x, y), times.of(time));
             window.release((x + 20.0, y));
             window.shortcut('a');
         }
@@ -192,11 +173,7 @@ fn measure() {
                 .push(window.time(|_| {}));
         }
         assert!(window.ui.state.graph.layout.is_moving());
-        window.update(|nesso| {
-            while nesso.graph.layout.is_moving() {
-                nesso.graph.layout.step();
-            }
-        });
+        window.stop_moving();
         // Not the one whose concepts were cut.
         let others = window.ui.state.graph.places.projects.iter().skip(3);
         let others = others.filter(|place| place.concepts.len() == 200).take(2);
@@ -258,6 +235,13 @@ impl Window {
         time
     }
 
+    /// Moves what is held here by 20 points, one at a time.
+    fn drag_right(&mut self, (x, y): (f32, f32), times: &mut Vec<Duration>) {
+        for i in 1..=20 {
+            times.push(self.time(|ui| ui.pointer_move(x + i as f32, y)));
+        }
+    }
+
     /// The 200 concepts selected.
     fn make_bold(&mut self) -> Duration {
         let bold = |window: &Self| {
@@ -283,8 +267,7 @@ fn change_many(nesso: &mut Nesso) {
     };
     let agent = Caller {
         author: Author::Agent("claude".into()),
-        permissions: Permissions::All,
-        visit: None,
+        ..person()
     };
     let code = "nesso.apply(nesso.list('concept').slice(0, 500)
         .map(({ id }) => ({ update: id, fields: { note: 'Changed' } })))";

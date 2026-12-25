@@ -1,5 +1,5 @@
 use super::*;
-use crate::{commands::tests::person, storage::tests::Folder};
+use crate::{commands::tests::editor, person, storage::tests::Folder};
 use nesso_core::{Author, ErrorCode as Core};
 use rune_psychoscript::ScriptOptions;
 
@@ -179,13 +179,7 @@ fn an_agent_runs_the_commands_of_plugins_as_itself() {
     plugins.enable(plugin("tally", CODE), &mut storage).unwrap();
     for (caller, author) in [
         (person(), Author::Plugin("tally".into())),
-        (
-            Caller {
-                author: Author::Agent("claude".into()),
-                ..person()
-            },
-            Author::Agent("claude".into()),
-        ),
+        (editor("claude"), Author::Agent("claude".into())),
     ] {
         let asked = Asked::Command(vec!["tally".into(), "test".into()]);
         let request = Request {

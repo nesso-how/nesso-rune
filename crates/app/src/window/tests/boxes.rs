@@ -1,7 +1,7 @@
 //! The boxes around concepts that are near each other on the map.
 
 use super::components::with_view;
-use super::connections::relations;
+use super::connections::{relations, replaced};
 use super::map::{ELSEWHERE, enable, near};
 use super::*;
 use nesso_host::Sources;
@@ -288,18 +288,13 @@ fn a_box_closes_and_opens_while_a_concept_is_dragged() {
 fn the_arrow_of_a_box_stands_for_its_relations() {
     let mut window = Window::boxes();
     let before = relations(&window);
-    let change = |from: &str, to: &str| {
-        let changed = before.iter().map(|it| it.replace(from, to));
-        let mut changed: Vec<_> = changed.collect();
-        changed.sort();
-        changed
-    };
     window.click_on("label", "helps");
     assert_eq!(window.counted(), "3 relations");
     // Its outer end, with a dot; there is none at the box.
     let end = window.beside("Recall", 0.0, 22.0);
     window.pull(end, window.place("Exercise"));
-    assert_eq!(relations(&window), change("> Recall", "> Exercise"));
+    let moved = replaced(&before, "> Recall", "> Exercise");
+    assert_eq!(relations(&window), moved);
     undo(&mut window);
     assert_eq!(relations(&window), before);
     window.pull(end, window.place(INSIDE[0]));
@@ -310,7 +305,7 @@ fn the_arrow_of_a_box_stands_for_its_relations() {
     window.shortcut('a');
     window.write("feeds");
     window.press(Key::Enter);
-    assert_eq!(relations(&window), change("helps", "feeds"));
+    assert_eq!(relations(&window), replaced(&before, "helps", "feeds"));
     undo(&mut window);
     window.click("Invert");
     let inverted = |it: &&String| it.starts_with("Recall > helps > ");
@@ -332,11 +327,7 @@ fn a_shared_arrow_branches_to_a_box() {
     window.click_on("label", "includes");
     assert_eq!(window.counted(), "4 relations");
     window.pull(window.beside("Memory", 50.0, 0.0), window.place("Sleep"));
-    let moved = before
-        .iter()
-        .map(|it| it.replace("Memory > includes", "Sleep > includes"));
-    let mut moved: Vec<_> = moved.collect();
-    moved.sort();
+    let moved = replaced(&before, "Memory > includes", "Sleep > includes");
     assert_eq!(relations(&window), moved);
     undo(&mut window);
 

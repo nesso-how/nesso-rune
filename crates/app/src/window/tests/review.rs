@@ -125,23 +125,13 @@ fn undo_takes_back_a_rating_and_shows_its_concept_again() {
 fn a_concept_with_nothing_left_to_recall_leaves_the_round() {
     let mut window = round();
     assert_eq!(question(&window), "Attention");
-    window.update(|nesso| {
-        let document = nesso.document().unwrap();
-        let concepts = document.list("concept", &Fields::new()).unwrap();
-        let mut concepts = concepts.iter();
-        let attention = concepts.find(|it| it.text("name") == Some("Attention"));
-        let id = attention.unwrap().id.to_string();
-        let relations = document.list("relation", &Fields::new()).unwrap();
-        nesso.run("concept.update", json!({ "id": id, "note": "" }));
-        for relation in relations {
-            if ["source", "target"]
-                .iter()
-                .any(|end| **relation.reference(end).unwrap() == *id)
-            {
-                nesso.run("relation.delete", json!({ "id": *relation.id }));
-            }
+    let id = window.concept("Attention");
+    window.run("concept.update", json!({ "id": id, "note": "" }));
+    for end in ["source", "target"] {
+        for relation in window.records("relation", Some((end, &id))) {
+            window.run("relation.delete", json!({ "id": *relation.id }));
         }
-    });
+    }
     assert_eq!(question(&window), "Sleep");
 }
 
@@ -155,11 +145,7 @@ fn a_round_can_end_before() {
     // Another project isn't in the round.
     window.write(" ");
     assert!(says(&window).contains("6 left"));
-    window.update(|nesso| {
-        let project = nesso.run("project.create", json!({ "name": "Empty" }));
-        let id = project.unwrap()["id"].as_str().unwrap().to_owned();
-        crate::details::go(nesso, Some(id), None);
-    });
+    window.open_new_project();
     assert!(says(&window).contains("Nothing to review now"));
 }
 
