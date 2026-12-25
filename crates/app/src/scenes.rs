@@ -10,7 +10,11 @@ use crate::search;
 use crate::window::{Nesso, Phase, Start, load, now};
 use crate::zoom::Zoom;
 use crate::{agents, clipboard, commands, connections, details, plugins};
-use nesso_host::{Error, ErrorCode, Sources, import::read, ordered, records, storage::Storage};
+use nesso_core::Types;
+use nesso_host::{
+    Agreed, Error, ErrorCode, Sources, cli::Candidate, import::read, ordered, records,
+    storage::Storage,
+};
 use rune::{PointerPress, TextEdit};
 use serde_json::{Value as Json, json};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -277,6 +281,13 @@ pub const SCENES: &[(&str, Scene)] = &[
         concept(n);
         ask(n);
     }),
+    ("folder", |n| {
+        concept(n);
+        let plan = plan("/home/ada/plugins/study-plan");
+        n.folders
+            .requests
+            .push((plan, agents::Phase::Asked(Vec::new())));
+    }),
     ("agent-below", |n| {
         concept(n);
         n.problems.save = Some(full_disk());
@@ -313,10 +324,26 @@ pub const SCENES: &[(&str, Scene)] = &[
         concept(n);
         n.settings.page = Some(0);
     }),
-    // Review is off, and so has no tab nor section.
+    // Review is off, and so has no tab nor section. The last two are in a folder, one of which is
+    // gone.
     ("settings-plugins", |n| {
         concept(n);
         n.settings.choices.off.insert("review".into());
+        let gone = "/home/ada/plugins/reading-list";
+        let why = Error {
+            code: ErrorCode::NoPluginFolder,
+            message: String::new(),
+            reason: Some(gone.into()),
+        };
+        let (plan, gone) = (plan("/home/ada/plugins/study-plan"), plan(gone));
+        for (id, plugin, files) in [
+            ("reading-list", gone, Err(why)),
+            ("study-plan", plan.clone(), Ok(plan.files)),
+        ] {
+            let folders = &mut n.settings.choices.folders;
+            folders.insert(id.into(), plugin.wants);
+            n.folders.files.insert(id.into(), files);
+        }
         n.enable_plugins(plugins::bundled());
         n.settings.page = Some(1);
     }),
@@ -369,6 +396,26 @@ pub const SCENES: &[(&str, Scene)] = &[
 pub fn ask(nesso: &mut Nesso) {
     let request = ("claude".into(), agents::Phase::Asked(Vec::new()));
     nesso.agents.requests.push(request);
+}
+
+/// A plugin in this folder, which isn't there.
+fn plan(folder: &str) -> Candidate {
+    let package = json!({ "nesso": {
+        "api": "0.1",
+        "id": "study-plan",
+        "label": "Study plan",
+        "description": "What to study each day, up to an exam",
+    } });
+    let these = |names: &[&str]| Types::These(names.iter().map(|&name| name.into()).collect());
+    Candidate {
+        id: "study-plan".into(),
+        wants: Agreed {
+            folder: folder.into(),
+            read: these(&["concept", "project", "relation"]),
+            write: these(&["project"]),
+        },
+        files: Sources::single("").with("package.json", package.to_string()),
+    }
 }
 
 /// What plugins can be made of, in a view and in a section.

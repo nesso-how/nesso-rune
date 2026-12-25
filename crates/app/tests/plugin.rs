@@ -1,4 +1,4 @@
-//! `nesso plugin new` and `test`, as typed in a terminal.
+//! `nesso plugin new`, `test`, and `dev`, as typed in a terminal.
 
 #![allow(clippy::unwrap_used)]
 
@@ -102,7 +102,7 @@ fn a_new_plugin_works_without_touching_the_document() {
     // What is there already is never written over.
     let (ok, text) = folder.nesso(&["plugin", "new", "habits"]);
     assert!(!ok && text.contains("isn't empty"), "{text}");
-    for name in ["project", "maps", "My habits"] {
+    for name in ["project", "maps", "mist", "My habits"] {
         let (ok, text) = folder.nesso(&["plugin", "new", name]);
         assert!(!ok && text.contains("choose another"), "{text}");
         assert!(!folder.0.join(name).exists());
@@ -326,4 +326,44 @@ fn a_scene_presses_keys_and_sees_a_click_that_goes_nowhere() {
     assert_eq!(errors["start"], Json::Null);
     let error = errors["twice"].as_str().unwrap();
     assert!(error.starts_with("step 3"), "{error}");
+}
+
+/// With Nesso closed: the tests of the window load it there.
+#[test]
+fn a_plugin_that_the_person_agreed_to_is_known_with_the_window_closed() {
+    let folder = Folder::new("dev");
+    folder.nesso(&["plugin", "new", "habits"]);
+    let real = fs::canonicalize(folder.0.join("habits")).unwrap();
+    fs::create_dir(folder.0.join("data")).unwrap();
+    let settings = |read: Json| {
+        let habits = json!({ "folder": real, "read": read, "write": [] });
+        let settings = json!({ "agents": { "claude": "edit" }, "plugins": { "habits": habits } });
+        folder.write("data/settings.json", &settings.to_string());
+    };
+    settings(json!(["concept", "membership", "project"]));
+    let list = "nesso.list('habits.check').length";
+    let list = ["run", "-e", list, "--as", "claude"];
+    assert_eq!(folder.nesso(&list), (true, "0\n".into()));
+    assert!(folder.nesso(&["help", "habits"]).0);
+
+    for args in [&["habits"][..], &["--stop", "habits"]] {
+        let args = [&["plugin", "dev"], args, &["--as", "claude"]].concat();
+        let (ok, text) = folder.nesso(&args);
+        assert!(!ok && text.contains("window-closed"), "{text}");
+    }
+
+    // The code now wants more than that.
+    settings(json!(["concept"]));
+    assert!(!folder.nesso(&["help", "habits"]).0);
+    let id = "00000000-0000-4000-8000-000000000000";
+    let check = ["habits", "check", "--concept", id, "--as", "claude"];
+    let (ok, text) = folder.nesso(&check);
+    assert!(!ok && text.contains("plugin-wants-more"), "{text}");
+
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&real, real.join("again")).unwrap();
+        let (ok, text) = folder.nesso(&["plugin", "test", "habits"]);
+        assert!(!ok && text.contains("remove the link"), "{text}");
+    }
 }

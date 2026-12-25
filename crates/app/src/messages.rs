@@ -2,10 +2,10 @@
 
 use crate::{
     agents,
-    backups::restore_key,
+    backups::{in_home, restore_key},
     details,
     explorer::{self, name},
-    settings,
+    folders, settings,
     window::{Event, Nesso, NotOpen, Phase, Start, now},
 };
 use nesso_core::Id;
@@ -25,6 +25,7 @@ use nesso_ui::{
 };
 use rune::{El, Tx, row};
 use serde_json::json;
+use std::path::Path;
 
 /// The key of the button that replaces the document with an empty one.
 const START: &str = "start-from-empty";
@@ -285,7 +286,7 @@ pub fn toasts(nesso: &Nesso, theme: &'static Theme, window: (f32, f32)) -> El {
         refused,
         nesso.done.as_ref().map(|done| done.toast(theme)),
         // Last, at the bottom: when another goes away this doesn't move under the pointer.
-        agents::request(nesso, theme),
+        agents::request(nesso, theme).or_else(|| folders::request(nesso, theme)),
     ];
     // A question is over them, and Rune draws what is part of a dialog over everything.
     let dialog = nesso.settings.page.filter(|_| nesso.question.is_none());
@@ -362,6 +363,18 @@ pub fn explain(error: &Error, about: About) -> String {
         (ErrorCode::NewerFormat, Backup, _) => t!("error.backup-newer"),
         (ErrorCode::NoBackupFolder, _, Some(folder)) => {
             return t!("error.no-backup-folder", folder = folder);
+        }
+        (ErrorCode::NoPluginFolder, _, Some(folder)) => {
+            return t!(
+                "error.no-plugin-folder",
+                folder = in_home(Path::new(folder))
+            );
+        }
+        (ErrorCode::PluginWantsMore, _, Some(id)) => {
+            return t!("error.plugin-wants-more", id = id);
+        }
+        (ErrorCode::Core(nesso_core::ErrorCode::RecordTypeInUse), _, Some(reason)) => {
+            return t!("error.old-records", reason = reason);
         }
         (ErrorCode::OwnFile, ..) => t!("error.own-file"),
         (ErrorCode::UnusableBackup, _, Some(reason)) => {

@@ -19,7 +19,7 @@ fn open(name: &str) -> (Folder, Window) {
 }
 
 /// As a terminal does.
-fn terminal(folder: &Folder, args: &[&str]) -> JoinHandle<Answer> {
+pub(super) fn terminal(folder: &Folder, args: &[&str]) -> JoinHandle<Answer> {
     let args = args.iter().map(|&arg| arg.to_owned()).collect();
     let folder = folder.0.clone();
     thread::spawn(move || {
@@ -30,6 +30,7 @@ fn terminal(folder: &Folder, args: &[&str]) -> JoinHandle<Answer> {
             || Ok(folder),
             plugins,
             plugins::bundled(),
+            plugins::theme_files(),
             crate::trial::run,
         )
     })
@@ -45,9 +46,26 @@ const READ: &[&str] = &[
 ];
 
 impl Window {
-    fn answer_to(&mut self, terminal: JoinHandle<Answer>) -> Answer {
+    pub(super) fn answer_to(&mut self, terminal: JoinHandle<Answer>) -> Answer {
         self.wait(|_| terminal.is_finished());
         terminal.join().unwrap()
+    }
+
+    /// Goes back to a copy of the document as it is now.
+    pub(super) fn restore(&mut self, folder: &Folder, name: &str) {
+        let path = folder.0.join("copy");
+        let Phase::Open(storage) = &self.ui.state.phase else {
+            panic!("it is open");
+        };
+        let outside = Folder::new(name);
+        fs::create_dir_all(&outside.0).unwrap();
+        let copy = outside.0.join("copy.db");
+        storage.save_copy(copy.clone()).recv().unwrap().unwrap();
+        fs::rename(copy, &path).unwrap();
+        let backup = nesso_host::storage::Backup { path, date: 0 };
+        self.update(|nesso| nesso.question = Some(Question::Restore(backup)));
+        self.click("Restore");
+        self.wait_open();
     }
 
     /// Something else than what the person is doing.
@@ -129,22 +147,9 @@ fn read_only_and_a_refusal_are_not_asked_again() {
 #[test]
 fn a_command_that_waits_does_not_go_to_the_document_restored() {
     let (folder, mut window) = open("agent-restore");
-    let path = folder.0.join("copy");
-    let Phase::Open(storage) = &window.ui.state.phase else {
-        panic!("it is open");
-    };
-    let outside = Folder::new("agent-restore-copy");
-    fs::create_dir_all(&outside.0).unwrap();
-    let copy = outside.0.join("copy.db");
-    storage.save_copy(copy.clone()).recv().unwrap().unwrap();
-    fs::rename(copy, &path).unwrap();
     let command = terminal(&folder, CREATE);
     window.wait(|nesso| !nesso.agents.requests.is_empty());
-    window.frame();
-    let backup = nesso_host::storage::Backup { path, date: 0 };
-    window.update(|nesso| nesso.question = Some(Question::Restore(backup)));
-    window.click("Restore");
-    window.wait_open();
+    window.restore(&folder, "agent-restore-copy");
     window.answer_to(command).unwrap_err();
     window.click("Read and edit");
     window.answer_to(terminal(&folder, CREATE)).unwrap();
@@ -184,7 +189,7 @@ fn a_request_stays_until_the_person_answers() {
     assert_eq!(after(Asked::Answer(edit)), [Effect::Save(edit)]);
     // A second press, and an answer that can't be written: the next try asks again.
     assert_eq!(after(Asked::Answer(edit)), []);
-    assert_eq!(after(Asked::Saved(edit, false)), [Effect::Late('b')]);
+    assert_eq!(after(Asked::Saved(edit, false)), [Effect::Unsaved('b')]);
     assert_eq!(after(Asked::Answer(None)), []);
     assert_eq!(after(Asked::Ask(second, 'b')), []);
     assert_eq!(after(Asked::Answer(edit)), [Effect::Save(edit)]);

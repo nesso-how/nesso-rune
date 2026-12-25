@@ -10,7 +10,7 @@ use crate::{
     window::{Nesso, Phase},
     zoom,
 };
-use nesso_host::{Choices, Error, choices, choose as write, off, storage::Problems};
+use nesso_host::{Choices, Error, choices, choose as write, chosen_plugins, storage::Problems};
 use nesso_ui::components::logo::logo;
 use nesso_ui::components::select::{SelectState, select};
 use nesso_ui::components::settings::{Pages, heading, outside_link, rows, setting, settings};
@@ -34,9 +34,18 @@ pub struct Settings {
     /// The one shown in the dialog, or none if it is closed.
     pub page: Option<usize>,
     menu: SelectState,
-    /// The name and value of each choice to save, one after the other. The first is being saved.
-    pub saving: VecDeque<(&'static str, Json)>,
+    /// To save one after the other. The first is being saved.
+    pub saving: VecDeque<Choice>,
 }
+
+/// By its name in the file, with its value, and what to do once it is saved, or if it can't be.
+pub struct Choice {
+    name: &'static str,
+    value: Json,
+    then: Then,
+}
+
+type Then = Box<dyn FnOnce(&mut Nesso, Result<(), Error>, &mut Tx)>;
 
 impl Settings {
     pub fn new(choices: Choices, languages: Vec<String>) -> Self {
@@ -84,49 +93,65 @@ pub fn menu() -> impl Iterator<Item = MenuItem<Nesso>> {
     [settings].into_iter().chain(zoom::menu())
 }
 
-/// If something is wrong, says what, and only the plugins turned off are kept, if they can be read.
+/// If something is wrong, says what, and only what they say about plugins is kept, if it can be read.
 pub fn read(folder: &Path) -> (Choices, Option<Error>) {
     match choices(folder) {
         Ok(choices) => (choices, None),
         Err(error) => {
-            let off = off(folder).unwrap_or_default();
-            let choices = Choices {
-                off,
-                ..Choices::default()
-            };
+            let choices = chosen_plugins(folder).unwrap_or_default();
             (choices, Some(error))
         }
     }
 }
 
 pub fn choose(nesso: &mut Nesso, name: &'static str, value: Json) {
-    nesso.settings.saving.push_back((name, value));
+    choose_and(nesso, name, value, |_, _, _| {});
+}
+
+pub fn choose_and(
+    nesso: &mut Nesso,
+    name: &'static str,
+    value: Json,
+    then: impl FnOnce(&mut Nesso, Result<(), Error>, &mut Tx) + 'static,
+) {
+    let then = Box::new(then);
+    let saving = &mut nesso.settings.saving;
+    saving.push_back(Choice { name, value, then });
     if nesso.settings.saving.len() == 1 {
         save(nesso);
     }
 }
 
 fn save(nesso: &Nesso) {
-    let Some((name, value)) = nesso.settings.saving.front().cloned() else {
+    let Some(Choice { name, value, .. }) = nesso.settings.saving.front() else {
         return;
     };
+    let (name, value) = (*name, value.clone());
     let folder = nesso.data_folder();
     nesso.work("save settings", move || write(&folder, name, value), saved);
 }
 
 fn saved(nesso: &mut Nesso, choices: Result<Choices, Error>, tx: &mut Tx) {
-    nesso.settings.saving.pop_front();
-    match choices {
-        Ok(choices) => apply(nesso, choices, tx),
-        Err(error) => nesso.refused = Some(explain(&error, About::Document)),
+    let choice = nesso.settings.saving.pop_front();
+    let saved = choices.map(|choices| apply(nesso, choices, tx));
+    if let Err(error) = &saved {
+        nesso.refused = Some(explain(error, About::Document));
     }
     save(nesso);
+    if let Some(choice) = choice {
+        (choice.then)(nesso, saved, tx);
+    }
 }
 
 fn apply(nesso: &mut Nesso, choices: Choices, tx: &mut Tx) {
     let before = mem::replace(&mut nesso.settings.choices, choices);
     let now = &nesso.settings;
-    let new_plugins = before.language != now.choices.language || before.off != now.choices.off;
+    let folders = &now.choices.folders;
+    // One added is loaded by the command that asked for it.
+    let forgotten = before.folders.keys().any(|id| !folders.contains_key(id));
+    nesso.folders.files.retain(|id, _| folders.contains_key(id));
+    let new_plugins =
+        before.language != now.choices.language || before.off != now.choices.off || forgotten;
     nesso.handle.set_color_scheme(now.color_scheme());
     nesso.refused = None;
     if before.theme != now.choices.theme {

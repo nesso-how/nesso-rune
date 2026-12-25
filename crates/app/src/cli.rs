@@ -27,8 +27,16 @@ pub fn run(args: Vec<String>) -> ExitCode {
     let _fonts = rune::text::with_fonts(FONTS, FAMILIES);
     let plugins = plugins::none(Default::default(), Default::default());
     // If nobody is reading any more, there is nobody to tell.
-    let bundled = plugins::bundled();
-    match cli::run(args, io::stdin(), data_folder, plugins, bundled, trial::run) {
+    let answer = cli::run(
+        args,
+        io::stdin(),
+        data_folder,
+        plugins,
+        plugins::bundled(),
+        plugins::theme_files(),
+        trial::run,
+    );
+    match answer {
         Ok(answer) => {
             writeln!(io::stdout(), "{answer}").ok();
             ExitCode::SUCCESS

@@ -70,6 +70,11 @@ pub fn bundled() -> [Sources; 4] {
     [maps(), review(), export(), import()]
 }
 
+/// Together with the themes, whose ids nobody else can have either.
+pub fn with_themes() -> Vec<Sources> {
+    bundled().into_iter().chain(theme_files()).collect()
+}
+
 fn export() -> Sources {
     Sources::new()
         .with(
@@ -116,12 +121,14 @@ const THEMES: [&str; 3] = [
     include_str!("../../../plugins/paper/package.json"),
 ];
 
+pub fn theme_files() -> impl Iterator<Item = Sources> {
+    let files = |package| Sources::new().with("package.json", package);
+    THEMES.into_iter().map(files)
+}
+
 pub fn themes() -> Result<Vec<host::Theme>, String> {
-    let read = |package| {
-        let files = Sources::new().with("package.json", package);
-        host::Theme::of(&files, language::current()).map_err(|error| error.message)
-    };
-    THEMES.into_iter().map(read).collect()
+    let read = |files| host::Theme::of(&files, language::current()).map_err(|error| error.message);
+    theme_files().map(read).collect()
 }
 
 /// From now on the interface has the colors of the theme with this id. If it can't, says why.

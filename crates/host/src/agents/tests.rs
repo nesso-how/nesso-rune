@@ -83,7 +83,9 @@ fn unreadable_settings_give_nothing() {
         assert_eq!(error.code, ErrorCode::InvalidSettings, "{settings}");
         // It could otherwise give itself the permission.
         assert!(error.message.contains("ask the person"), "{error}");
-        assert!(!error.message.contains("settings.json"), "{error}");
+        for told in ["settings.json", "agents", "edit"] {
+            assert!(!error.message.contains(told), "{error}");
+        }
     }
 }
 

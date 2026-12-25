@@ -7,6 +7,7 @@ use rune_psychoscript::HostNode;
 use std::sync::Arc;
 
 mod files;
+mod folder;
 mod scripts;
 mod views;
 
@@ -543,6 +544,10 @@ fn a_wrong_manifest_says_what_to_fix() {
         (
             changed("/id", json!("project")),
             "nesso.id can't be \"project\", which is Nesso's",
+        ),
+        (
+            changed("/id", json!("membership")),
+            "nesso.id can't be \"membership\", which is Nesso's",
         ),
         (
             changed("/id", json!("run")),

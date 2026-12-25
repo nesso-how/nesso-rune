@@ -1,6 +1,8 @@
 use super::*;
-use crate::Sources;
 use crate::cli::tests::{CODE, Terminal, plugin};
+use crate::storage::tests::Folder;
+use crate::{Agreed, Sources};
+use nesso_core::Types;
 use rune_psychoscript::ScriptOptions;
 use std::time::Instant;
 
@@ -24,7 +26,7 @@ impl Window {
         plugins.enable(plugin("tally", CODE), &mut storage).unwrap();
         let (arrived, arrivals) = channel();
         let arrived = move |waiting, access| drop(arrived.send((waiting, access)));
-        listen(&terminal.0.0, arrived).unwrap();
+        listen(&terminal.0.0, || vec![plugin("tally", CODE)], arrived).unwrap();
         Self {
             storage,
             plugins,
@@ -169,6 +171,7 @@ fn a_command_waits_for_the_first_permission_only() {
     for (reply, says) in [
         (Waiting::late as fn(_), "ask them to answer in Nesso"),
         (Waiting::refused, "can't use the document"),
+        (Waiting::unsaved, "couldn't save"),
     ] {
         let answer = meanwhile(&terminal, &args, || reply(window.next().0));
         refused(answer, says);
@@ -186,6 +189,143 @@ fn a_command_waits_for_the_first_permission_only() {
         assert!(!window.run(waiting, access).unwrap());
     });
     assert!(answer.unwrap().unwrap_err().contains("name of a plugin"));
+}
+
+fn write(folder: &Folder, plugin: &Sources) {
+    for path in plugin.paths() {
+        fs::write(folder.0.join(path), plugin.get(path).unwrap()).unwrap();
+    }
+}
+
+/// A window that asks the person nothing: what they agreed to is in `choices`.
+#[test]
+fn a_plugin_is_loaded_from_its_folder_once_the_person_agrees() {
+    let terminal = Terminal::new();
+    let folder = Folder::new();
+    let files = plugin("plan", CODE);
+    write(&folder, &files);
+    let real = fs::canonicalize(&folder.0).unwrap();
+    let mut window = Window::new(&terminal);
+    let mut choices = Choices::default();
+    let at = folder.0.to_str().unwrap();
+    let dev = ["plugin", "dev", at, "--as", "claude"];
+    let mut load = |choices: &Choices, expected: Option<bool>| {
+        let answer = meanwhile(&terminal, &dev, || {
+            let (waiting, access) = window.next();
+            assert!(waiting.about_folder(None, &window.plugins).is_none());
+            let read = Some(Access::Read);
+            assert!(waiting.about_folder(read, &window.plugins).is_none());
+            let about = waiting.about_folder(access, &window.plugins);
+            let Some(AboutFolder::Load(plan)) = about else {
+                panic!("it is about a plugin to load")
+            };
+            assert_eq!((&*plan.id, &plan.wants.folder), ("plan", &real));
+            let Window {
+                plugins, storage, ..
+            } = &mut window;
+            match waiting.load(&plan, choices, plugins, storage) {
+                Ok(loaded) => assert_eq!(Some(loaded), expected),
+                Err(waiting) => {
+                    assert_eq!(expected, None);
+                    waiting.not_agreed(true);
+                }
+            }
+        });
+        (answer.unwrap(), window.plugins.has("plan"))
+    };
+    let (answer, there) = load(&choices, None);
+    let error = answer.unwrap_err();
+    assert!(error.contains("permission-denied") && error.contains("decided not to load"));
+    assert!(!there);
+
+    let agreed = Candidate::read(&real, []).unwrap().wants;
+    let more = Agreed {
+        write: Types::These(Default::default()),
+        ..agreed.clone()
+    };
+    choices.folders.insert("plan".into(), more);
+    assert!(!load(&choices, None).1);
+    choices.folders.insert("plan".into(), agreed);
+    choices.off.insert("plan".into());
+    let (answer, there) = load(&choices, Some(false));
+    assert!(answer.unwrap_err().contains("plugin-off") && !there);
+    choices.off.clear();
+    let (answer, there) = load(&choices, Some(true));
+    assert!(answer.unwrap().contains("now has plan") && there);
+
+    // Those refused before they get to the window. The names are of an agent in the settings, and of
+    // the one that asks.
+    for (at, id, agent, says) in [
+        (at, "tally", "claude", "already has a plugin called tally"),
+        (at, "reader", "claude", "is the name of an agent"),
+        (at, "gpt", "gpt", "is the name of an agent"),
+        ("/none", "plan", "claude", "Can't use /none: "),
+    ] {
+        write(&folder, &plugin(id, CODE));
+        let dev = ["plugin", "dev", at, "--as", agent];
+        let answer = thread::scope(|scope| {
+            let command = scope.spawn(|| terminal.answer(&dev, "", files.clone()));
+            // One that gets there is answered, or this would wait forever.
+            while !command.is_finished() {
+                let arrived = window.arrivals.recv_timeout(Duration::from_millis(5));
+                arrived.map(|(waiting, _)| waiting.refused()).ok();
+            }
+            command.join().unwrap()
+        });
+        let error = answer.unwrap().unwrap_err();
+        assert!(error.contains(says), "{error}");
+    }
+
+    for (id, says) in [("plan", Ok("forgotten")), ("plans", Err("there are: plan"))] {
+        let stop = ["plugin", "dev", "--stop", id, "--as", "claude"];
+        let answer = meanwhile(&terminal, &stop, || {
+            let (waiting, access) = window.next();
+            let about = waiting.about_folder(access, &window.plugins);
+            assert!(matches!(about, Some(AboutFolder::Stop(it)) if it == id));
+            if let Some(waiting) = waiting.stop(id, &choices) {
+                waiting.stopped(Ok(()));
+            }
+        });
+        match (answer.unwrap(), says) {
+            (Ok(answer), Ok(says)) | (Err(answer), Err(says)) => {
+                assert!(answer.contains(says), "{answer}");
+            }
+            (answer, _) => panic!("{answer:?}"),
+        }
+    }
+}
+
+/// With the window closed, or for who can only read.
+#[test]
+fn a_plugin_needs_the_window_and_the_permission_to_edit() {
+    let terminal = Terminal::new();
+    let folder = Folder::new();
+    write(&folder, &plugin("plan", CODE));
+    let at = folder.0.to_str().unwrap();
+    let ask = |args: &[&str], agent| {
+        let args = [&["plugin", "dev"], args, &["--as", agent]].concat();
+        terminal
+            .answer(&args, "", plugin("tally", CODE))
+            .unwrap_err()
+    };
+    for args in [&[at][..], &["--stop", "plan"]] {
+        assert_eq!(ask(args, "claude").code, ErrorCode::WindowClosed);
+        let denied = ErrorCode::Core(nesso_core::ErrorCode::PermissionDenied);
+        assert_eq!(ask(args, "reader").code, denied);
+    }
+    for args in [&[][..], &["--stop"], &["--watch", at], &[at, at]] {
+        assert_eq!(ask(args, "claude").code, ErrorCode::InvalidParameter);
+    }
+    let mut window = Window::new(&terminal);
+    for args in [&[at][..], &["--stop", "plan"]] {
+        let args = [&["plugin", "dev"], args, &["--as", "reader"]].concat();
+        let answer = meanwhile(&terminal, &args, || {
+            let (waiting, access) = window.next();
+            assert!(waiting.about_folder(access, &window.plugins).is_none());
+            assert!(!window.run(waiting, access).unwrap());
+        });
+        assert!(answer.unwrap().unwrap_err().contains("only read"));
+    }
 }
 
 #[test]

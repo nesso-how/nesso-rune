@@ -1,6 +1,9 @@
 //! The manifest: the `nesso` field of a plugin's `package.json`.
 
-use super::theme::Theme;
+use super::{
+    folder::{JOINERS, is_line},
+    theme::Theme,
+};
 use crate::{
     Command, Error, ErrorCode, Section, Sources, View,
     commands::{Action, Dialogs, Returns, commands},
@@ -66,12 +69,17 @@ impl Manifest {
 
         let id = nesso.get("id").and_then(Json::as_str).unwrap_or_default();
         check_name("nesso.id", id)?;
-        // The others are commands of the terminal, with those that `PLAN.md` adds.
-        let own = ["help", "mcp", "plugin", "run"].contains(&id);
+        // The first are commands of the terminal, with those that `PLAN.md` adds.
+        let own = ["help", "mcp", "plugin", "run"].contains(&id) || nesso_types().contains_key(id);
         if own || commands().iter().any(|command| owner(&command.id) == id) {
             return Err(format!("nesso.id can't be {id:?}, which is Nesso's"));
         }
         let name = label("nesso", &nesso, language)?;
+        if !is_line(&name, 60, JOINERS) {
+            return Err(
+                "nesso.label must be one line of at most 60 characters that can be seen".into(),
+            );
+        }
         let description = nesso.get("description");
         let description = description.map(|_| text("nesso", "description", &nesso, language));
         let is_theme = nesso.contains_key("theme");

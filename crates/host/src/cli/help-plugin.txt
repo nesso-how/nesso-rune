@@ -3,6 +3,8 @@
   nesso plugin test FOLDER    tries the plugin in this folder, on made-up documents
       --scene NAME            only this scene
       --images DIR            also saves there what each scene shows, light and dark
+  nesso plugin dev FOLDER     loads the plugin in the Nesso that is open, on the person's document
+  nesso plugin dev --stop ID  takes it away; its records stay in the document
 
 A plugin adds views, sections of the right panel, commands, and record types to Nesso, or it is a
 theme. It is a folder with a package.json and some TypeScript, with nothing to install or to build.
@@ -12,9 +14,15 @@ theme. It is a folder with a package.json and some TypeScript, with nothing to i
 3. Change what it wrote, with a scene in scenes/ for each thing that the plugin does: "Scenes", in the
    spec, says how.
 4. Run nesso plugin test FOLDER --images DIR, look at the images, and go back to 3 until it is right.
+5. If the person wants to try it, run nesso plugin dev FOLDER, and again after each change that passes
+   its tests: nothing watches the folder.
 
 A test never opens the person's document, so it needs neither their permission nor Nesso open. It
 prints a list with { scene, ok } for each, with the error of those that failed, on the standard error
 and with exit code 1 if any did. What the code gives to console.log is on the standard error too.
 
-For now the window shows only the plugins that come with Nesso, so tests are the only way to run yours.
+dev needs Nesso open and the permission to edit; add --as NAME. The first time Nesso asks the person,
+who sees the folder and what the plugin can read and write, and asks again only if it wants more or is
+in another folder. The plugin then stays, also after Nesso is closed. If a version can't be loaded, the
+answer says why and the one before stays. What you try by yourself goes in a scene, never on the
+document of the person.

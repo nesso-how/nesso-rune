@@ -43,7 +43,8 @@ impl Terminal {
         let args = args.iter().map(|&arg| arg.into()).collect();
         let plugins = Plugins::new(ScriptOptions::new(), |_, _, _, _| {}, "en", || 0);
         let folder = || Ok(self.0.0.clone());
-        answer(args, input.as_bytes(), folder, plugins, [plugin], no_scene)
+        let input = input.as_bytes();
+        answer(args, input, folder, plugins, [plugin], [], no_scene)
     }
 
     fn run_with(&self, args: &[&str], input: &str, plugin: Sources) -> Result<String, Error> {
@@ -323,7 +324,8 @@ fn help_needs_no_document() {
         let plugins = Plugins::new(ScriptOptions::new(), |_, _, _, _| {}, "en", || 0);
         let folder = || Err(Error::new(ErrorCode::Missing, "no folder"));
         let files = [plugin("tally", CODE)];
-        answer(args, "".as_bytes(), folder, plugins, files, no_scene).map(Result::unwrap)
+        let answer = answer(args, "".as_bytes(), folder, plugins, files, [], no_scene);
+        answer.map(Result::unwrap)
     };
     let all = ask(&[]).unwrap();
     for line in [

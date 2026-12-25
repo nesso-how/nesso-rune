@@ -5,15 +5,16 @@ mod plugin;
 mod socket;
 
 pub use crate::agents::{Access, NAMELESS, agents, allow};
+pub use crate::plugins::Candidate;
 pub use plugin::{Trial, Tried};
-pub use socket::{Answer, Waiting, listen};
+pub use socket::{AboutFolder, Answer, Waiting, listen};
 
 use crate::{
     Caller, Command, Error, ErrorCode, Plugins, Sources,
     agents::{access, caller, no_permission, read_only},
     commands::{Returns, commands, expected, find},
-    plugins::{Manifest, file, read_file},
-    settings::off,
+    plugins::{Agreed, Manifest, file, read_file},
+    settings::{Choices, plugins as chosen_plugins},
     storage::{Storage, when_free},
 };
 use nesso_core::{ErrorCode as Core, FieldKind, Permissions, nesso_types};
@@ -45,20 +46,25 @@ enum Asked {
     Script(String),
     /// What to do for who writes one. It needs no document.
     Plugin(Vec<String>),
+    /// Loads the plugin in this folder, a full path, in the open window.
+    Load(String),
+    /// Forgets the plugin with this id, that was in a folder.
+    Stop(String),
 }
 
 /// Does what these arguments ask, in the open window or here if there isn't one, and gives what to
-/// print. `plugins` has none enabled yet, and `files` are those to enable. `try_scene` runs a scene of
-/// a plugin.
+/// print. `plugins` has none enabled yet, `files` are those to enable, and `themes` come with the
+/// program too. `try_scene` runs a scene of a plugin.
 pub fn run(
     args: Vec<String>,
     input: impl Read,
     folder: impl FnOnce() -> Result<PathBuf, Error>,
     plugins: Plugins,
     files: impl IntoIterator<Item = Sources>,
+    themes: impl IntoIterator<Item = Sources>,
     try_scene: plugin::TryScene,
 ) -> Answer {
-    let answer = answer(args, input, folder, plugins, files, try_scene);
+    let answer = answer(args, input, folder, plugins, files, themes, try_scene);
     answer.unwrap_or_else(|error| Err(failure(&error)))
 }
 
@@ -75,21 +81,29 @@ fn answer(
     folder: impl FnOnce() -> Result<PathBuf, Error>,
     mut plugins: Plugins,
     files: impl IntoIterator<Item = Sources>,
+    themes: impl IntoIterator<Item = Sources>,
     try_scene: plugin::TryScene,
 ) -> Result<Answer, Error> {
     let mut request = Request::read(args, input)?;
     match &request.asked {
         Asked::Help(words) => {
             // Without a folder, or without knowing, none is off.
-            let off = folder().and_then(|folder| off(&folder));
-            return help(words, files, &off.unwrap_or_default()).map(Ok);
+            let chosen = folder().and_then(|folder| chosen_plugins(&folder));
+            let chosen = chosen.unwrap_or_default();
+            let files = files.into_iter().chain(own_files(&in_folders(&chosen)));
+            return help(words, files, &chosen.off).map(Ok);
         }
         // Before the folder of the document is even known.
-        Asked::Plugin(words) => return plugin::answer(words, files, try_scene),
+        Asked::Plugin(words) => return plugin::answer(words, files, themes, try_scene),
         _ => {}
     }
     let files: Vec<_> = files.into_iter().collect();
-    let saves = request.open_file(&files)?;
+    let folder = folder()?;
+    // What is wrong with them matters only if the document is opened here.
+    let chosen = chosen_plugins(&folder);
+    let in_folders = in_folders(chosen.as_ref().unwrap_or(&Choices::default()));
+    let own = own_files(&in_folders);
+    let saves = request.open_file(files.iter().chain(&own))?;
     // A file is printed as it is, and not as JSON.
     let print = |answer: String| {
         let json = saves.then(|| serde_json::from_str::<Json>(&answer).ok());
@@ -97,7 +111,6 @@ fn answer(
         let contents = contents.as_ref().and_then(file);
         contents.map_or(answer.clone(), |(_, contents)| contents.into())
     };
-    let folder = folder()?;
     // The window can open or close at any time, and another command can be running.
     let answers = when_free(|| {
         if let Some(answer) = socket::ask(&folder, &request)? {
@@ -106,7 +119,9 @@ fn answer(
         // First, so that who has no permission leaves no trace, not even an empty document.
         let access = access(&folder, &request.agent)?;
         let access = access.ok_or_else(|| no_permission(&request.agent))?;
-        plugins.off = off(&folder)?;
+        plugins
+            .off
+            .clone_from(&chosen.as_ref().map_err(Error::clone)?.off);
         let storage = Storage::open(&folder, plugins.clock, |_| {})?;
         Ok(Answers::Us(caller(&request.agent, access), storage))
     })?;
@@ -118,6 +133,9 @@ fn answer(
     for files in files {
         plugins.enable(files, &mut storage).ok();
     }
+    for (id, agreed, files) in in_folders {
+        plugins.load(&id, &agreed, files, &mut storage).ok();
+    }
     let answer = request.check_agent(&plugins).and_then(|()| {
         only_reading(caller, |caller| {
             request.answer(caller, &plugins, &mut storage)
@@ -126,6 +144,24 @@ fn answer(
     // An answer is true only once its changes are on disk.
     storage.close().map_err(|(_, error)| error)?;
     Ok(Ok(print(answer?.to_string())))
+}
+
+/// A plugin in a folder: its id, what the person agreed to, and its files.
+type InFolder = (String, Agreed, Result<Sources, Error>);
+
+fn in_folders(chosen: &Choices) -> Vec<InFolder> {
+    let folders = chosen.folders.iter();
+    let read = |(id, agreed): (&String, &Agreed)| (id.clone(), agreed.clone(), agreed.read());
+    folders.map(read).collect()
+}
+
+/// Of those that would be enabled.
+fn own_files(plugins: &[InFolder]) -> Vec<Sources> {
+    let files = plugins.iter().filter_map(|(id, agreed, files)| {
+        let files = files.as_ref().ok()?;
+        agreed.check(id, files, "en").ok().map(|_| files.clone())
+    });
+    files.collect()
 }
 
 /// Until the history is on disk: a change would lose its undo step when the document closes.
@@ -205,6 +241,14 @@ impl Request {
                     return Err(refuse(problem));
                 }
             }),
+            Some("plugin") if words.get(1).is_some_and(|word| word == "dev") => match &words[2..] {
+                [stop, id] if stop == "--stop" => Asked::Stop(id.clone()),
+                [folder] if !folder.starts_with('-') => Asked::Load(plugin::full_path(folder)?),
+                _ => {
+                    let problem = "plugin dev takes FOLDER, or --stop ID; see nesso help plugin";
+                    return Err(refuse(problem));
+                }
+            },
             Some("plugin") => Asked::Plugin(words.split_off(1)),
             Some(_) => Asked::Command(words),
         };
@@ -214,12 +258,17 @@ impl Request {
 
     /// If the command takes a file, puts its text in place of its path: the window can be in
     /// another folder, and reads nothing for an agent. Says whether the answer is a file.
-    fn open_file(&mut self, plugins: &[Sources]) -> Result<bool, Error> {
+    fn open_file<'a>(
+        &mut self,
+        plugins: impl IntoIterator<Item = &'a Sources>,
+    ) -> Result<bool, Error> {
         let Asked::Command(words) = &mut self.asked else {
             return Ok(false);
         };
         let name = split(words).0;
-        let manifests = plugins.iter().filter_map(|it| Manifest::of(it, "en").ok());
+        let manifests = plugins
+            .into_iter()
+            .filter_map(|it| Manifest::of(it, "en").ok());
         let mut commands = manifests.flat_map(|manifest| manifest.commands);
         let Some(command) = commands.find(|command| command.id == name) else {
             return Ok(false);
@@ -247,6 +296,8 @@ impl Request {
         match &self.asked {
             Asked::Script(code) => args.extend(["run".into(), "-e".into(), code.clone()]),
             Asked::Command(words) => args.extend(words.iter().cloned()),
+            Asked::Load(folder) => args.extend(["plugin", "dev", folder].map(str::to_owned)),
+            Asked::Stop(id) => args.extend(["plugin", "dev", "--stop", id].map(str::to_owned)),
             Asked::Help(_) | Asked::Plugin(_) => unreachable!("it needs no document"),
         }
         args
@@ -295,6 +346,11 @@ impl Request {
                     return Err(refuse(&format!("{}: {ONLY_WINDOW}", command.id)));
                 }
                 plugins.run(&command.id, params(&command, flags)?, caller, storage)
+            }
+            // The window does it by itself for who can edit.
+            Asked::Load(_) | Asked::Stop(_) => {
+                caller.permissions.check_all()?;
+                Err(refuse("Only the window loads a plugin from a folder"))
             }
             Asked::Help(_) | Asked::Plugin(_) => unreachable!("it needs no document"),
         }
