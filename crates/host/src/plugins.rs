@@ -38,6 +38,9 @@ const ENTRY: &str = "nesso/entry.js";
 /// The name of a script in its undo step and in its errors, like the command of the CLI.
 const SCRIPT: &str = "run";
 
+/// How what Rune itself logs begins, when a script starts again after a failure.
+const RESTARTING: [&str; 2] = ["reloaded in ", "saveHotState: "];
+
 /// The folder of the scenes of a plugin.
 pub(crate) const SCENES: &str = "scenes";
 
@@ -293,7 +296,7 @@ impl Plugins {
             .on_log(move |level, message| {
                 if level == LogLevel::Error {
                     log.replace(Some(message.into()));
-                } else {
+                } else if !RESTARTING.iter().any(|start| message.starts_with(start)) {
                     // For who writes the plugin.
                     writeln!(io::stderr(), "{message}").ok();
                 }

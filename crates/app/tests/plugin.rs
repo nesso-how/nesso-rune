@@ -1,6 +1,7 @@
 //! `nesso plugin new` and `test`, as typed in a terminal.
 
 #![allow(clippy::unwrap_used)]
+
 use serde_json::{Value as Json, json};
 use std::{
     fs,
