@@ -140,6 +140,7 @@ export const commands = {
 
 - **The command gets the text of the file,** not its path nor its name. One that isn't UTF-8 text is refused. A command can take one file.
 - Only a `boolean` can have a label for now.
+- **An event can't `run` a command with a file,** and fails with an error that says so: each could hold the window for seconds, and what it returns would be lost. Nor can a command, whose `run` reaches only Nesso's.
 - **A command that returns a file** gives `{ name, contents }`, both texts. The name is only a proposal, without folders.
 - **Where a command shows in the window:** in the "…" menu at the top of the window, which acts on the open project or on the graph, whatever is selected, and only if Nesso can fill all its required parameters. It can fill three kinds: a reference to a `project`, with the open one, a file, and what has a label. So:
   - a command that requires a project isn't in the menu of the graph, and one where it is optional is in both, and runs without it from the graph;
@@ -161,7 +162,7 @@ It is called again when something it read changes, when `ctx` or the theme does,
 
 ### Events
 
-While it is drawn a view can only read. An event, such as a click, can also `run` the commands of its own plugin and `select`.
+While it is drawn a view can only read. An event, such as a click, can also `run` the commands of its own plugin, except those with a file, and `select`.
 
 - **They start once the event is over,** so `run` gives no answer there. What needs the id of a new record chooses it beforehand.
 - **All the commands of an event are one undo step,** named after the first. If one is refused none changes anything, and the selection stays as it was. So a command needs no list in its parameters: to move five concepts, an event runs the same command five times.

@@ -395,8 +395,7 @@ impl Plugins {
         let result = storage.lend(&name, &caller, |mut transaction| {
             let mut result = Ok(Json::Null);
             for (command, params) in commands {
-                let mut own = plugin.commands.iter();
-                if own.any(|own| own.id == command && own.dialogs.has_file()) {
+                if plugin.has_file(&command) {
                     let copy = self.copy(plugin);
                     (transaction, result, _) = copy.run_one(&command, params, transaction);
                 } else {
@@ -504,12 +503,21 @@ impl Plugins {
         let plugin = &self.enabled[plugin];
         plugin.logged.take();
         let ((), look) = plugin.look(storage, Some(Asked::default()), run);
+        let asked = look.asked.unwrap_or_default();
+        // They could hold the window for seconds each, and what they return would be lost.
+        let mut names = asked.commands.iter().map(|(command, _)| command);
+        let with_file = names.find(|command| plugin.has_file(command));
+        let with_file = with_file.map(|command| {
+            format!(
+                "{command} takes or returns a file, so an event can't run it; run one without a file"
+            )
+        });
         // Rune only logs the error of an event, so one written by the plugin counts too.
-        if let Some(problem) = plugin.logged.take().or(look.refused) {
+        if let Some(problem) = plugin.logged.take().or(look.refused).or(with_file) {
             plugin.restart();
             return Err(problem);
         }
-        Ok(look.asked.unwrap_or_default())
+        Ok(asked)
     }
 
     /// How many times a script has started again after a failure, losing its variables.
@@ -548,6 +556,12 @@ impl Plugin {
             unreachable!("the script's functions leave it there");
         };
         (answer, look)
+    }
+
+    /// Whether this command of the plugin takes or gives a file.
+    fn has_file(&self, command: &str) -> bool {
+        let mut own = self.commands.iter();
+        own.any(|own| own.id == command && (own.dialogs.saves || own.dialogs.opens.is_some()))
     }
 
     /// After a failure the script may not run otherwise, and its variables can be wrong. If this

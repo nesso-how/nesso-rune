@@ -23,7 +23,12 @@ impl Window {
     fn new(draw_code: &str, press: &str) -> Self {
         let mut nesso = Nesso::new();
         let mut manifest = manifest();
-        manifest["commands"] = json!({ "test": { "label": "Test" } });
+        let file = json!({ "type": "file", "extensions": ["txt"] });
+        manifest["commands"] = json!({
+            "test": { "label": "Test" },
+            "open": { "label": "Open", "params": { "file": file } },
+            "save": { "label": "Save", "returns": "file" },
+        });
         manifest["views"] = json!({ "test": { "label": "Test" } });
         let code = format!(
             r#"{COUNT} const {{ Button }} = nesso;
@@ -31,7 +36,8 @@ impl Window {
               {draw_code};
               return <Button onPress={{() => {{ {press} }}}}>Press</Button>;
             }};
-            module.exports = {{ views: {{ test }}, commands: {{ test: () => state.command?.() }} }};"#
+            const command = () => state.command?.();
+            module.exports = {{ views: {{ test }}, commands: {{ test: command, open: command, save: command }} }};"#
         );
         let files = Sources::new()
             .with("package.json", package(&manifest))
@@ -217,6 +223,14 @@ fn an_event_that_fails_says_why_and_stops_nothing() {
         (
             r#"nesso.run("tally.test"); try { nesso.run("concept.create") } catch (e) {}"#,
             "only the commands of",
+        ),
+        (
+            r#"nesso.run("tally.test"); nesso.run("tally.open", { file: "" })"#,
+            "tally.open takes or returns a file",
+        ),
+        (
+            r#"nesso.run("tally.save")"#,
+            "tally.save takes or returns a file",
         ),
         ("nesso.apply([])", "by running a command"),
         ("nesso.select([1])", "a list of ids"),
