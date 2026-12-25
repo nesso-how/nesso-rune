@@ -179,7 +179,7 @@ fn the_settings_open_and_close_with_the_keyboard() {
     window.shortcut('k');
     assert!(!window.ui.state.search.list.is_open());
     window.click_on("list-item", "About");
-    assert_eq!(page(&window), Some(3));
+    assert_eq!(page(&window), Some(4));
     window.press(Key::Escape);
     assert_eq!(page(&window), None);
 

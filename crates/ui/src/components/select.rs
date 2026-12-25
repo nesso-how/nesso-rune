@@ -10,7 +10,7 @@ pub fn select<S: 'static>(
     options: &[(&str, String)],
     chosen: &str,
     state: &SelectState,
-    access: fn(&mut S) -> &mut SelectState,
+    access: impl for<'a> Fn(&'a mut S) -> &'a mut SelectState + 'static,
 ) -> Select {
     let options = options
         .iter()

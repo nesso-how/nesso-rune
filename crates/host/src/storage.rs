@@ -46,7 +46,7 @@ pub fn previous_folder() -> Result<PathBuf, Error> {
     chosen_folder().map_or_else(real, |folder| Ok(folder.join("previous")))
 }
 
-fn chosen_folder() -> Option<PathBuf> {
+pub(crate) fn chosen_folder() -> Option<PathBuf> {
     let folder = env::var_os("NESSO_DATA").filter(|folder| !folder.is_empty());
     folder.map(PathBuf::from)
 }

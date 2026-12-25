@@ -30,21 +30,44 @@ fn an_agent_has_the_permission_the_person_gave() {
 #[test]
 fn a_permission_is_given_without_touching_the_rest() {
     let folder = Folder::new();
-    allow(&folder.0, "claude", Access::Read).unwrap();
+    allow(&folder.0, "claude", Some(Access::Read)).unwrap();
     assert_eq!(access(&folder.0, "claude"), Ok(Some(Access::Read)));
 
     let file = folder.0.join("settings.json");
     let settings = r#"{ "theme": "mist", "agents": { "gpt": "read", "claude": "read" } }"#;
     fs::write(&file, settings).unwrap();
-    allow(&folder.0, "claude", Access::Edit).unwrap();
+    allow(&folder.0, "claude", Some(Access::Edit)).unwrap();
     let after: Json = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
     let agents = json!({ "gpt": "read", "claude": "edit" });
     assert_eq!(after, json!({ "theme": "mist", "agents": agents }));
 
     // The person can still correct them.
     fs::write(&file, "{ theme").unwrap();
-    allow(&folder.0, "claude", Access::Edit).unwrap_err();
+    allow(&folder.0, "claude", Some(Access::Edit)).unwrap_err();
     assert_eq!(fs::read_to_string(&file).unwrap(), "{ theme");
+}
+
+/// Whatever else is wrong in the file.
+#[test]
+fn the_person_sees_every_agent_and_can_forget_it() {
+    let folder = folder(
+        r#"{ "theme": 7, "agents": { "claude": "edit", "gpt": "write", "old": { "x": 1 }, "Terminal": "read" } }"#,
+    );
+    let mut all = BTreeMap::from([
+        ("Terminal".into(), Some(Access::Read)),
+        ("claude".into(), Some(Access::Edit)),
+        ("gpt".into(), None),
+        ("old".into(), None),
+    ]);
+    assert_eq!(agents(&folder.0), Ok(all.clone()));
+    for name in ["claude", "gpt", "old", "old"] {
+        allow(&folder.0, name, None).unwrap();
+        all.remove(name);
+        assert_eq!(agents(&folder.0), Ok(all.clone()));
+        assert_eq!(access(&folder.0, name), Ok(None));
+    }
+    assert_eq!(settings::read(&folder.0).unwrap()["theme"], 7);
+    assert_eq!(agents(&Folder::new().0), Ok(BTreeMap::new()));
 }
 
 #[test]

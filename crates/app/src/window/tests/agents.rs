@@ -1,7 +1,9 @@
 //! Commands from a terminal, with the window open.
 
 use super::{components::says, *};
-use crate::agents::{Effect, Event as Asked, Phase as Request, step};
+#[cfg(target_os = "macos")]
+use crate::agents::Link;
+use crate::agents::{Effect, Event as Asked, Phase as Request, on_event, step};
 use crate::plugins;
 use crate::scenes::ask;
 use nesso_host::cli::{self, Access, Answer};
@@ -179,17 +181,153 @@ fn a_request_stays_until_the_person_answers() {
     assert_eq!(after(Asked::Ask(second, 'b')), []);
     assert_eq!(after(Asked::GiveUp(first)), [Effect::Late('a')]);
     assert_eq!(after(Asked::GiveUp(first)), []);
-    assert_eq!(after(Asked::Answer(edit)), [Effect::Save(Access::Edit)]);
-    // A second press, and an answer that can't be written: the person is asked again.
+    assert_eq!(after(Asked::Answer(edit)), [Effect::Save(edit)]);
+    // A second press, and an answer that can't be written: the next try asks again.
     assert_eq!(after(Asked::Answer(edit)), []);
-    assert_eq!(after(Asked::Saved(false)), [Effect::Late('b')]);
-    assert_eq!(after(Asked::Answer(edit)), [Effect::Save(Access::Edit)]);
+    assert_eq!(after(Asked::Saved(edit, false)), [Effect::Late('b')]);
+    assert_eq!(after(Asked::Answer(None)), []);
+    assert_eq!(after(Asked::Ask(second, 'b')), []);
+    assert_eq!(after(Asked::Answer(edit)), [Effect::Save(edit)]);
     assert_eq!(after(Asked::Ask(first, 'c')), []);
-    assert_eq!(after(Asked::Saved(true)), [Effect::Run('c', Access::Edit)]);
+    assert_eq!(
+        after(Asked::Saved(edit, true)),
+        [
+            Effect::Run('b', Access::Edit),
+            Effect::Run('c', Access::Edit)
+        ]
+    );
     // The person can take the permission away, and it asks again.
     assert_eq!(after(Asked::Ask(second, 'd')), []);
     assert_eq!(after(Asked::Answer(None)), [Effect::Refuse('d')]);
     assert_eq!(after(Asked::Ask(first, 'e')), [Effect::Refuse('e')]);
+}
+
+#[test]
+fn what_the_person_last_chose_in_the_settings_wins() {
+    let attempt = Seq::default().next();
+    let (read, edit) = (Some(Access::Read), Some(Access::Edit));
+    let mut request = Request::Quiet;
+    let mut after = |event| step(&mut request, event).into_iter().collect::<Vec<_>>();
+    assert_eq!(after(Asked::Choose(read)), [Effect::Save(read)]);
+    assert_eq!(after(Asked::Saved(read, true)), []);
+    // It asks again only at its next try.
+    assert_eq!(after(Asked::Choose(None)), [Effect::Save(None)]);
+    assert_eq!(after(Asked::Saved(None, true)), []);
+    assert_eq!(after(Asked::Answer(edit)), []);
+
+    // Forgotten while the answer to its request is being written, which then never runs it.
+    assert_eq!(after(Asked::Ask(attempt, 'a')), []);
+    assert_eq!(after(Asked::Answer(edit)), [Effect::Save(edit)]);
+    assert_eq!(after(Asked::Choose(read)), []);
+    assert_eq!(after(Asked::Choose(None)), []);
+    assert_eq!(after(Asked::Saved(edit, true)), [Effect::Save(None)]);
+    assert_eq!(after(Asked::Saved(None, true)), [Effect::Late('a')]);
+    assert_eq!(after(Asked::Choose(None)), [Effect::Save(None)]);
+    assert_eq!(after(Asked::Saved(None, true)), []);
+
+    // One refused can be forgotten too.
+    assert_eq!(after(Asked::Ask(attempt, 'b')), []);
+    assert_eq!(after(Asked::Answer(None)), [Effect::Refuse('b')]);
+    assert_eq!(after(Asked::Choose(None)), [Effect::Save(None)]);
+    assert_eq!(after(Asked::Saved(None, true)), []);
+    assert_eq!(after(Asked::Ask(attempt, 'c')), []);
+    assert_eq!(after(Asked::Choose(edit)), [Effect::Save(edit)]);
+    assert_eq!(after(Asked::Choose(read)), []);
+    assert_eq!(after(Asked::Saved(edit, true)), [Effect::Save(read)]);
+    let run = Effect::Run('c', Access::Read);
+    assert_eq!(after(Asked::Saved(read, true)), [run]);
+}
+
+#[test]
+fn a_permission_changed_in_the_settings_counts_from_the_next_command() {
+    let (folder, mut window) = open("agent-settings");
+    // Another mistake doesn't keep the person from taking a permission away.
+    let settings = json!({ "theme": 7, "agents": { "gpt": "all" } });
+    fs::write(folder.0.join("settings.json"), settings.to_string()).unwrap();
+    window.click("Settings");
+    window.click_on("list-item", "Agents");
+    let shows = |window: &mut Window, expected: &[(&str, Option<Access>)]| {
+        window.wait(|nesso| {
+            let shown = nesso.agents.shown.as_ref();
+            let agents = shown.and_then(|shown| shown.agents.as_ref().ok());
+            let expected = expected.iter().map(|(name, it)| ((*name).to_owned(), *it));
+            agents == Some(&expected.collect())
+        });
+        window.frame();
+    };
+    shows(&mut window, &[("gpt", None)]);
+    say(&mut window, &folder, CREATE, "Read and edit").unwrap();
+    let edit = Some(Access::Edit);
+    shows(&mut window, &[("claude", edit), ("gpt", None)]);
+
+    window.click_on("combo-box", "Permission of claude");
+    window.click_on("list-box-option", "Read only");
+    shows(
+        &mut window,
+        &[("claude", Some(Access::Read)), ("gpt", None)],
+    );
+    let error = window.answer_to(terminal(&folder, CREATE)).unwrap_err();
+    assert!(error.contains("only read"), "{error}");
+
+    window.click("Remove gpt");
+    shows(&mut window, &[("claude", Some(Access::Read))]);
+    window.click("Remove claude");
+    shows(&mut window, &[]);
+    say(&mut window, &folder, READ, "Read only").unwrap();
+    shows(&mut window, &[("claude", Some(Access::Read))]);
+    window.quit();
+}
+
+#[test]
+fn a_permission_being_taken_away_counts_no_more() {
+    let (folder, mut window) = open("agent-forgotten");
+    say(&mut window, &folder, CREATE, "Read and edit").unwrap();
+    // It is still on disk, as while that is being written.
+    let requests = &mut window.ui.state.agents.requests;
+    requests[0].1 = Request::Saving(None, Vec::new());
+    let command = terminal(&folder, CREATE);
+    window.wait(|nesso| {
+        let request = &nesso.agents.requests[0].1;
+        matches!(request, Request::Saving(None, waiting) if waiting.len() == 1)
+    });
+    let handle = window.ui.state.handle.clone();
+    handle.update(|nesso, tx| on_event(nesso, "claude", Asked::Saved(None, true), tx));
+    let error = window.answer_to(command).unwrap_err();
+    assert!(error.contains("hasn't answered yet"), "{error}");
+    assert_eq!(window.count("concept"), 1);
+    window.quit();
+}
+
+/// In the folder of the scene, never where the terminal of the person looks.
+#[cfg(target_os = "macos")]
+#[test]
+fn the_command_is_installed_and_removed() {
+    let mut window = Window::scene("settings-agents-none");
+    let path = window.ui.state.data_folder().join("bin/nesso");
+    let shows = |window: &mut Window, expected: fn(&Link) -> bool| {
+        window.wait(|nesso| {
+            let shown = nesso.agents.shown.as_ref().unwrap();
+            matches!(&shown.link, Some((_, Ok(link))) if expected(link))
+        });
+        window.frame();
+    };
+    // Something else is there, until the person takes it away.
+    fs::create_dir_all(&path).unwrap();
+    window.click_on("list-item", "Agents");
+    shows(&mut window, |link| matches!(link, Link::Foreign(None)));
+    fs::remove_dir(&path).unwrap();
+    window.click("The nesso command in the terminal: Retry");
+    shows(&mut window, |link| matches!(link, Link::Missing));
+    window.click("The nesso command in the terminal: Install");
+    window.wait(|nesso| !nesso.agents.linking);
+    let program = fs::canonicalize(std::env::current_exe().unwrap()).unwrap();
+    assert_eq!(fs::read_link(&path).unwrap(), program);
+    let remove = "The nesso command in the terminal: Remove";
+    shows(&mut window, |link| matches!(link, Link::Here(_)));
+    window.click(remove);
+    window.wait(|nesso| !nesso.agents.linking);
+    assert!(fs::read_link(&path).is_err());
+    assert_eq!(window.ui.state.refused, None);
 }
 
 #[test]

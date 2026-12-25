@@ -3,7 +3,7 @@
 use crate::{Caller, Error, ErrorCode, plugins::is_plain, settings};
 use nesso_core::{Author, ErrorCode as Core, Permissions};
 use serde_json::{Value as Json, json};
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 
 /// The name of whoever doesn't say one.
 pub const NAMELESS: &str = "Terminal";
@@ -86,23 +86,41 @@ fn check_name(name: &str) -> Result<(), Error> {
 pub fn access(folder: &Path, name: &str) -> Result<Option<Access>, Error> {
     check_name(name)?;
     let settings = settings::read(folder)?;
-    match settings["agents"].get(name).map(Json::as_str) {
+    match settings["agents"].get(name).map(given) {
         None => Ok(None),
-        Some(Some("read")) => Ok(Some(Access::Read)),
-        Some(Some("edit")) => Ok(Some(Access::Edit)),
-        Some(_) => Err(settings::unreadable(&format!(
+        Some(Some(access)) => Ok(Some(access)),
+        Some(None) => Err(settings::unreadable(&format!(
             r#"agents.{name} must be "read" or "edit""#
         ))),
     }
 }
 
-/// The person lets this agent do so much, from now on. Only for who has the document open.
-pub fn allow(folder: &Path, name: &str, access: Access) -> Result<(), Error> {
+fn given(value: &Json) -> Option<Access> {
+    match value.as_str() {
+        Some("read") => Some(Access::Read),
+        Some("edit") => Some(Access::Edit),
+        _ => None,
+    }
+}
+
+/// Those with a permission, or with something else in its place, which lets them do nothing.
+pub fn agents(folder: &Path) -> Result<BTreeMap<String, Option<Access>>, Error> {
+    let settings = settings::read(folder)?;
+    let agents = settings["agents"].as_object().into_iter().flatten();
+    Ok(agents
+        .map(|(name, value)| (name.clone(), given(value)))
+        .collect())
+}
+
+/// The person lets this agent do so much, from now on, or None to be asked again. Only for who has
+/// the document open.
+pub fn allow(folder: &Path, name: &str, access: Option<Access>) -> Result<(), Error> {
+    let access = access.map(|access| match access {
+        Access::Read => "read",
+        Access::Edit => "edit",
+    });
     settings::change(folder, |settings| {
-        settings["agents"][name] = json!(match access {
-            Access::Read => "read",
-            Access::Edit => "edit",
-        });
+        settings::set(settings, "agents", json!({ name: access }));
         Ok(())
     })
 }

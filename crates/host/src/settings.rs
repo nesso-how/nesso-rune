@@ -190,7 +190,7 @@ mod tests {
         ] {
             choose(&folder.0, "plugins", json!({ plugin: on })).unwrap();
         }
-        allow(&folder.0, "codex", Access::Edit).unwrap();
+        allow(&folder.0, "codex", Some(Access::Edit)).unwrap();
         let expected = json!({
             "agents": { "claude": "read", "codex": "edit" },
             "dark": true,
@@ -241,7 +241,7 @@ mod tests {
         let names: Vec<_> = (0..20).map(|n| format!("agent-{n}")).collect();
         thread::scope(|scope| {
             for name in &names {
-                scope.spawn(|| allow(&folder.0, name, Access::Read).unwrap());
+                scope.spawn(|| allow(&folder.0, name, Some(Access::Read)).unwrap());
             }
         });
         assert_eq!(
