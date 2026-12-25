@@ -43,7 +43,7 @@ impl Terminal {
         let args = args.iter().map(|&arg| arg.into()).collect();
         let plugins = Plugins::new(ScriptOptions::new(), |_, _, _, _| {}, "en", || 0);
         let folder = || Ok(self.0.0.clone());
-        answer(args, input.as_bytes(), folder, plugins, [plugin])
+        answer(args, input.as_bytes(), folder, plugins, [plugin], no_scene)
     }
 
     fn run_with(&self, args: &[&str], input: &str, plugin: Sources) -> Result<String, Error> {
@@ -55,6 +55,11 @@ impl Terminal {
         let answer = self.run_with(args, "", plugin("tally", CODE))?;
         Ok(serde_json::from_str(&answer).unwrap())
     }
+}
+
+/// `crates/app` tests the scenes, because only it can draw them.
+fn no_scene(_: &Trial, _: &str) -> Result<Tried, Error> {
+    unreachable!("no test here runs one")
 }
 
 #[test]
@@ -284,7 +289,7 @@ fn help_needs_no_document() {
         let plugins = Plugins::new(ScriptOptions::new(), |_, _, _, _| {}, "en", || 0);
         let folder = || unreachable!("it was asked for the folder");
         let files = [plugin("tally", CODE)];
-        answer(args, "".as_bytes(), folder, plugins, files).map(Result::unwrap)
+        answer(args, "".as_bytes(), folder, plugins, files, no_scene).map(Result::unwrap)
     };
     let all = ask(&[]).unwrap();
     for line in [
@@ -301,6 +306,19 @@ fn help_needs_no_document() {
     let one = "nesso tally test\nTest it\n  --times  a finite number (optional)";
     assert_eq!(ask(&["help", "tally", "test"]).as_deref(), Ok(one));
     assert_eq!(ask(&["tally", "test", "--help"]).as_deref(), Ok(one));
+    assert_eq!(ask(&["help", "tally"]).as_deref(), Ok(one));
+    let group = ask(&["help", "concept"]).unwrap();
+    assert!(group.starts_with("nesso concept create\n"), "{group}");
+    assert!(
+        group.contains("(optional)\n\nnesso concept delete\n"),
+        "{group}"
+    );
+    let plugin = ask(&["help", "plugin"]).unwrap();
+    assert!(plugin.contains("nesso plugin new"), "{plugin}");
+    assert_eq!(ask(&["plugin"]).as_ref(), Ok(&plugin));
+    // Agents are told to say who they are in every command.
+    let spec = ask(&["plugin", "spec", "--as", "claude"]).unwrap();
+    assert!(spec.starts_with("# Writing a plugin"), "{spec}");
     let error = ask(&["help", "tally", "none"]).unwrap_err();
     assert_eq!(error.code, ErrorCode::UnknownCommand);
 }

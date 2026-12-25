@@ -1,8 +1,10 @@
 //! What is typed after `nesso` in a terminal, and its answer. `nesso help` describes it.
 
+mod plugin;
 mod socket;
 
 pub use crate::agents::{Access, allow};
+pub use plugin::{Trial, Tried};
 pub use socket::{Answer, Waiting, listen};
 
 use crate::{
@@ -33,18 +35,22 @@ enum Asked {
     /// As typed, because only who has the document open knows the parameters of all plugins.
     Command(Vec<String>),
     Script(String),
+    /// What to do for who writes one. It needs no document.
+    Plugin(Vec<String>),
 }
 
 /// Does what these arguments ask, in the open window or here if there isn't one, and gives what to
-/// print. `plugins` has none enabled yet, and `files` are those to enable.
+/// print. `plugins` has none enabled yet, and `files` are those to enable. `try_scene` runs a scene of
+/// a plugin.
 pub fn run(
     args: Vec<String>,
     input: impl Read,
     folder: impl FnOnce() -> Result<PathBuf, Error>,
     plugins: Plugins,
     files: impl IntoIterator<Item = Sources>,
+    try_scene: plugin::TryScene,
 ) -> Answer {
-    let answer = answer(args, input, folder, plugins, files);
+    let answer = answer(args, input, folder, plugins, files, try_scene);
     answer.unwrap_or_else(|error| Err(failure(&error)))
 }
 
@@ -61,10 +67,14 @@ fn answer(
     folder: impl FnOnce() -> Result<PathBuf, Error>,
     mut plugins: Plugins,
     files: impl IntoIterator<Item = Sources>,
+    try_scene: plugin::TryScene,
 ) -> Result<Answer, Error> {
     let mut request = Request::read(args, input)?;
-    if let Asked::Help(words) = &request.asked {
-        return help(words, files).map(Ok);
+    // Before the folder of the document is even known.
+    match &request.asked {
+        Asked::Help(words) => return help(words, files).map(Ok),
+        Asked::Plugin(words) => return plugin::answer(words, files, try_scene),
+        _ => {}
     }
     let files: Vec<_> = files.into_iter().collect();
     let saves = request.open_file(&files)?;
@@ -182,6 +192,7 @@ impl Request {
                     return Err(refuse(problem));
                 }
             }),
+            Some("plugin") => Asked::Plugin(words.split_off(1)),
             Some(_) => Asked::Command(words),
         };
         let agent = agent.unwrap_or_else(|| NAMELESS.into());
@@ -223,7 +234,7 @@ impl Request {
         match &self.asked {
             Asked::Script(code) => args.extend(["run".into(), "-e".into(), code.clone()]),
             Asked::Command(words) => args.extend(words.iter().cloned()),
-            Asked::Help(_) => unreachable!("it needs no document"),
+            Asked::Help(_) | Asked::Plugin(_) => unreachable!("it needs no document"),
         }
         args
     }
@@ -272,7 +283,7 @@ impl Request {
                 }
                 plugins.run(&command.id, params(&command, flags)?, caller, storage)
             }
-            Asked::Help(_) => unreachable!("it needs no document"),
+            Asked::Help(_) | Asked::Plugin(_) => unreachable!("it needs no document"),
         }
     }
 }
@@ -324,7 +335,7 @@ fn params(command: &Command, flags: &[String]) -> Result<Json, Error> {
     Ok(params.into())
 }
 
-/// Of everything in short, of scripts with all that an agent needs, or of one command. It needs no
+/// Of everything in short, of scripts with all that an agent needs, or of some commands. It needs no
 /// document.
 fn help(words: &[String], files: impl IntoIterator<Item = Sources>) -> Result<String, Error> {
     let (mut commands, mut types) = (commands(), nesso_types());
@@ -356,25 +367,38 @@ fn help(words: &[String], files: impl IntoIterator<Item = Sources>) -> Result<St
             let fields = fields.collect::<Vec<_>>().join(", ");
             writeln!(text, "  {name}: {fields}").ok();
         }
+    } else if first == "plugin" {
+        text += include_str!("cli/help-plugin.txt");
     } else {
-        let command = find(&words.join("."), commands)?;
-        let typed = command.id.replace('.', " ");
-        writeln!(text, "nesso {typed}\n{}", command.label).ok();
-        for (name, field) in &command.params {
-            let optional = if field.required { "" } else { " (optional)" };
-            let expected = match &command.dialogs.opens {
-                Some((file, extensions)) if file == name => {
-                    format!("the path of a file: {}", extensions.join(", "))
-                }
-                _ => expected(&field.kind),
-            };
-            writeln!(text, "  --{name}  {expected}{optional}").ok();
+        let id = words.join(".");
+        // `nesso help concept` explains all of them.
+        let group = format!("{id}.");
+        let (mut asked, others): (Vec<_>, Vec<_>) = commands
+            .into_iter()
+            .partition(|it| it.id.starts_with(&group));
+        if asked.is_empty() {
+            asked.push(find(&id, others)?);
         }
-        text += match command.dialogs.returns {
-            None => "",
-            Some(Returns::File) => "Prints a file.",
-            Some(Returns::Picture) => ONLY_WINDOW,
-        };
+        for command in asked {
+            let typed = command.id.replace('.', " ");
+            writeln!(text, "nesso {typed}\n{}", command.label).ok();
+            for (name, field) in &command.params {
+                let optional = if field.required { "" } else { " (optional)" };
+                let expected = match &command.dialogs.opens {
+                    Some((file, extensions)) if file == name => {
+                        format!("the path of a file: {}", extensions.join(", "))
+                    }
+                    _ => expected(&field.kind),
+                };
+                writeln!(text, "  --{name}  {expected}{optional}").ok();
+            }
+            text += match command.dialogs.returns {
+                None => "",
+                Some(Returns::File) => "Prints a file.",
+                Some(Returns::Picture) => ONLY_WINDOW,
+            };
+            text = format!("{}\n\n", text.trim_end());
+        }
     }
     Ok(text.trim_end().into())
 }

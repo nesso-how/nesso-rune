@@ -1,8 +1,10 @@
 # Writing a plugin
 
-How a plugin is made today, for people and agents. The API is at version 0.1 and can change until this app replaces the current Nesso; what is still to build is in [PLAN.md](../PLAN.md). For now only the plugins that come with the program run. [Maps](../plugins/maps) is one, and uses nothing that others can't.
+How a plugin is made today, for people and agents: `nesso plugin spec` prints this page. The API is at version 0.1 and can still change. For now the window shows only the plugins that come with Nesso, such as Maps and Review, which use nothing that others can't; `nesso plugin test` runs any other, see "Scenes".
 
-A plugin is a folder with a `package.json` and an `init.tsx`, plus any other files that it imports. It can add record types, commands, views in the center of the window, and sections in the right panel. Or it is a [theme](#themes), which is only a `package.json`.
+A plugin is a folder with a `package.json` and an `init.tsx`, plus any other files that it imports. It can add record types, commands, views in the center of the window, and sections in the right panel. Or it is a theme, which is only a `package.json`, see "Themes".
+
+**What Nesso has** is in the terminal, for the version installed: `nesso help run` lists its record types with their fields, and `nesso help` its commands.
 
 ## Manifest
 
@@ -42,11 +44,13 @@ It is the `nesso` field of `package.json`, so it can be read without running cod
 ```
 
 - Only `id`, `api`, and `label`, the name people read, are required. `description` says in a sentence what the plugin does. Anything unknown is refused, so a typing mistake isn't silently ignored.
-- A field is `text`, `number`, `boolean`, `date`, or a reference, and required unless it says `"optional": true`. An optional reference is `{ "ref": "group", "optional": true }`. A record type with a key adds `"key": ["membership"]`.
+- A field is `text`, `number`, `boolean`, `date`, or a reference, and required unless it says `"optional": true`. An optional reference is `{ "ref": "group", "optional": true }`.
+- **A record type has a `key`** when there can be only one for the same records, such as one day of study for each concept: `"key": ["concept"]`, the names of the required references that tell it from the others. It then needs no `id` in `create`, which fails with `already-exists` if there is one: look for it with `list`, and update it. Those references can't be changed later.
+- **When a record is deleted,** so are those that refer to it with a required reference, and an optional one is cleared, all as one undo step. So a plugin has nothing to clean up when a concept goes away.
 - What the plugin declares has a short name, to which Nesso adds the plugin's id: `answer` becomes `review.answer`. So a plugin can't declare anything in another's name. Everywhere else names are full, even for its own types.
 - The id can't be the first part of one of Nesso's commands, such as `project`, nor `help`, `mcp`, `plugin`, or `run`, nor that of a plugin already enabled.
-- A section says the record type it is about in `for`. With `several` it is also there when more than one is selected, and with `view`, such as `"view": "review"`, only while that view of the same plugin is shown.
-- A label, or the description, is a plain text, or one by language, such as `{ "en": "Review", "it": "Ripasso" }`, as in `nesso.text`.
+- A section says the record type it is about in `for`, and is there when one record of it is selected, under its label. With `several` it is also there when more than one is, and with `view`, such as `"view": "review"`, only while that view of the same plugin is shown.
+- A label, or the description, is a plain text, or one by language, such as `{ "en": "Review", "it": "Ripasso" }`, as in `nesso.text`. Nesso speaks English and Italian.
 - `read` and `write` list record types of Nesso; `write` includes reading. A plugin can always read and write its own types, and can't reach those of others.
 - `"read": "all"` and `"write": "all"`, instead of a list, are every type in the document, those of other plugins too. They are about records only: declaring a type, undoing, and running the commands of other plugins stay as refused as without them.
 - A record type with `"personal": true` holds something about the person who studies and not about the content, such as the ratings of Review. It blocks nothing: it tells a plugin that gives data to others, such as Export, to leave it out unless the person wants it.
@@ -104,9 +108,8 @@ export const sections = {
 | `fromNow(date)` | gives how far a date is, in the language of the window, such as "in 3 days" or "2 hours ago". It counts as calling `now` |
 
 - **English is required** in a text by language, and shows where a translation is missing. Each text is next to where it is used, so there are no files of messages, nor keys to keep aligned. The language stays the same as long as the plugin runs.
-- A date is a number, in milliseconds since 1970 UTC, and a reference is `{ "@id": id }`. In an update, `null` clears a field. In the parameters of a command a reference is a plain id, as in Nesso's commands. `NaN` and infinity are refused.
+- A date is a number, in milliseconds since 1970 UTC: an instant, which can be another day where the clock is different. For a day of the calendar use a text, such as `2026-12-25`. `Date` has the time zone of the computer, but no names of days and months in the language of the window: `toLocaleDateString` gives `2026-12-25`. A reference is `{ "@id": id }`. In an update, `null` clears a field. In the parameters of a command a reference is a plain id, as in Nesso's commands. `NaN` and infinity are refused.
 - **The `fields` of `get` and `list`** are the names of those to give, such as `nesso.get(id, ["name"])`; without them, all. One that the record type doesn't have is an error, and an optional one that is empty is missing from the answer. In a view, ask only for what it uses: it is drawn again when any of them changes.
-- A type with a key needs no `id` in `create`; any other does.
 - An `update` needs a record that was there before its `apply`: one created in the same batch gets all its fields in `create`.
 - The functions, except `text`, work only while one of the plugin's commands runs or one of its views or sections is drawn or used, and only a command can `apply`, so every change belongs to a command. A command can't be async, and fails if code it left for later calls them after it returned.
 - A command is one undo step, and sees its own changes. **If one of its `apply` or `run` fails, the whole command fails and changes nothing, even if the code catches the error**: otherwise it could go on believing that something was done. `get` and `list` change nothing, so catching their errors is fine.
@@ -193,7 +196,8 @@ They come from `nesso`, and take their look from the theme:
 - A `Text` goes on in the next line when it doesn't fit. In a row without `wrap`, texts narrow down to their longest word to leave room for the rest.
 - `Text`, `Button`, `Item`, and `Note` hold only text, and in the others that hold something a text goes in a `Text`. Two components on the same line with a space between them have a text there too.
 - **A `shortcut`** is `Space`, `Escape`, a digit in quotes, or a letter other than F, which is the app's. It works while the button is on screen and enabled, and no field, dialog, menu, or list, such as the Explorer after a click there, has the keys. After a click on a button or an `Item`, Space presses that one again as long as it is on screen. Holding a key presses once. Escape first closes or deselects what the app has open. Of two buttons with the same key, the last one drawn has it.
-- Any of them takes a `key`. In a list that changes, give each item its own. A `key` on a function of yours does nothing: pass it on to the component it returns.
+- Leaving something out and giving it as `undefined` are the same.
+- Any of them takes a `key`. Give each item of a list that changes its own, and one to what is there only sometimes, if something comes after it. A `key` on a function of yours does nothing: pass it on to the component it returns.
 - **The `onChange({ phase, color })` of a `ColorPicker`** gets `move` for a color to show without saving it, then `end` with the choice, or `cancel`. "No color" is an `end` without `color`. The picker closes with a `cancel` if the project, the selection, the view, or the closed sections change, because its `onChange` is about the records it was opened with.
 - Anything else, or a value of the wrong kind, stops the view with an error that says what is accepted. So do the elements of Rune, both from `require("@rune/ui")` and as tags such as `<row>`: they change with Rune, and a plugin has to keep working.
 
@@ -210,6 +214,7 @@ It is always a whole view: a view returns it by itself, not inside another compo
     // The start, its control point, that of the end, and the end.
     { type: "curves", points: [x1, y1, cx1, cy1, cx2, cy2, x2, y2, …], width, color, ids, drag },
     { type: "triangles", points: [x1, y1, x2, y2, x3, y3, …], color },
+    // The middle of each text, which stays on one line and is cut at `width`.
     { type: "texts", points: [x, y, …], texts, width, color, size, bold, italic, strikethrough },
   ]}
   fit={text} // when it changes, every rectangle with an id is brought into view
@@ -222,8 +227,9 @@ It is always a whole view: a view returns it by itself, not inside another compo
 </Scene>
 ```
 
-Only `layers` is required. Each layer is over those before it. `id` is `null` on the empty space, where dragging moves the plane. The view hears of neither a click with Cmd, Ctrl, or Shift nor a drag with Shift from there: with those the app selects several.
+Only `layers` is required. Each layer is over those before it. Lengths are in points, at a zoom of 100%. `id` is `null` on the empty space, where dragging moves the plane. The view hears of neither a click with Cmd, Ctrl, or Shift nor a drag with Shift from there: with those the app selects several.
 
+- **`fit`** is usually the id of the project, so that opening one brings every rectangle with an id into view; those without one don't count. Without it, or with no rectangle that has an id, the view starts with 0, 0 in its top left corner, and what is above or to the left of that isn't seen.
 - **`ids`** go with the shapes in order, and only a shape with one reacts to the pointer. A click takes the nearest curve within 9 points of the screen, so a thin line is as easy to take at any zoom, unless there is a rectangle under the pointer in the same layer or in one over it: then it takes the topmost rectangle.
 - **A shape that stands for several records,** such as a line they share, has a list of ids in `ids` instead of a text: `ids: ["a", ["b", "c"]]`. `onClick` and `onDrag` get as `id` what was in `ids`, that text or that list. With Cmd, Ctrl, or Shift a click adds them all to the selection, or takes them away if all are already selected.
 - **`drag: false`** is for what can only be clicked: a drag that starts there moves the plane.
@@ -244,6 +250,42 @@ Without `onPaste` the app adds the concepts to the open project, or copies them 
 
 If `from` is the open project and they weren't cut, it makes copies. What it does is one undo step or nothing, as in any event.
 
+## Scenes
+
+A scene is a situation to try the plugin in, without a window and without touching the person's data: `nesso plugin test FOLDER` runs them all. Each is a file in `scenes/`, here `scenes/rate.ts`:
+
+```ts
+import nesso from "nesso";
+
+let sleep;
+
+export function prepare() {
+  const project = nesso.run("project.create", { name: "Memory" }).id;
+  sleep = nesso.run("concept.create", { name: "Sleep", project }).id;
+  return { project, view: "review", select: [sleep], steps: [{ click: "Good" }] };
+}
+
+export function check() {
+  const [answer] = nesso.list("review.answer");
+  if (answer?.fields.concept["@id"] !== sleep) throw new Error("Sleep should have an answer");
+}
+```
+
+- **`prepare`** fills an empty document, a new one for each scene, and says where to start: `project`, required, the view of this plugin to show, its first one if missing, and the concepts or relations to `select`.
+- **`steps`** happen one after the other, as if a person did them:
+  - `{ click: "Good" }` clicks a `Button`, an `Item`, or a `Group` with this text, or this name if it shows an icon, also of Nesso's own;
+  - `{ click: id }` clicks the shape of a `Scene` with this id, or list of ids, where no other covers it;
+  - `{ key: "Space" }` presses the button on screen with that `shortcut`, and `Escape` also does what it does in Nesso;
+  - `{ run: "review.rate", params: { … } }` runs a command, of the plugin too, also one that no button runs. A file parameter is the text of the file.
+- **`check`**, optional, looks at the document after the last step, and fails if it throws or returns `false`. A scene also fails if the plugin does: a view that stops, a command that is refused, a step that finds nothing to click.
+- Both are like commands, with what `nesso` has for them, and can read and change every record type. They can't run the plugin's own commands: a step can, or `apply` can create its records directly. Each can take 5 seconds.
+- `--images DIR` saves what the scene shows after the last step, or where it failed, as `NAME.light.png` and `NAME.dark.png`: 1100 × 720, one pixel per point. **Look at them:** no check says whether a view is clear.
+- **New ids are random, and `list` goes by id,** so an order that depends on them changes at every run. Where it matters, give the ids: `nesso.run("concept.create", { id: "00000000-0000-4000-8000-000000000001", … })`.
+- What scenes share goes in a file outside `scenes/`, which they import, such as `import { sample } from "../sample"`.
+- The language is always English. Dragging, a double click, typing in a field, and the color picker can't be tried yet: try the command that they run.
+- `console.log` prints in the terminal, also from the plugin's code.
+- A scene can't import `init`, which isn't running yet: put what both need in a file of its own.
+
 ## Limits
 
 - A plugin reaches no files, network, or processes. It can use 64 MB, and 250 ms at a time. Only the time of its own code counts, not that of the functions of `nesso`.
@@ -256,7 +298,7 @@ If `from` is the open project and they weren't cut, it makes copies. What it doe
 
 ## Themes
 
-A theme is a plugin that is only data: the colors of the interface, light and dark. Its manifest has `id`, `api`, `label`, and `theme`, and a `description` if it helps, but nothing else. [Mist](../plugins/mist) is one:
+A theme is a plugin that is only data: the colors of the interface, light and dark. Its manifest has `id`, `api`, `label`, and `theme`, and a `description` if it helps, but nothing else, as in Mist, which comes with Nesso:
 
 ```json
 {
@@ -273,12 +315,12 @@ A theme is a plugin that is only data: the colors of the interface, light and da
       "line": "#7f96ac",
       "primary": "#2f5d8a"
     },
-    "dark": { … }
+    "dark": { "background": "#141b22", … }
   }
 }
 ```
 
 - All seven are required, in both, as `#rrggbb`. They are the names that views use, see "Colors" in "Views and sections". `surface` is behind the Explorer, `muted` is for less important text, and `primary` is for the main button and what is selected. Nesso works out the others from these, the dark presets too.
 - `text` and `muted` must be darker than `background` and `surface` in `light`, and lighter in `dark`, with a contrast of at least 4.5:1, as WCAG asks. Otherwise the theme is refused, and the error says which one to make lighter or darker.
-- There are no fonts, sizes, or shadows.
+- There are no fonts, sizes, or shadows. `nesso plugin test` checks a theme, but can't show it yet.
 - The person chooses one in the settings, which keep its id. Without a choice it is Kernel.

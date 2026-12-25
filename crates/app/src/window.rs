@@ -19,7 +19,7 @@ use crate::{
 };
 use nesso_core::{Author, Document, Permissions};
 use nesso_host::{
-    Caller, Error, Plugins,
+    Caller, Error, Plugins, Sources,
     cli::listen,
     storage::{Problems, Recovery, Storage, recovery, restore, start_from_empty, when_free},
 };
@@ -254,7 +254,7 @@ impl Nesso {
     fn apply(&mut self, effect: Effect, tx: &mut Tx) {
         match effect {
             Effect::Open(folder, start) => self.load(Ok(folder), start),
-            Effect::Show => self.start(),
+            Effect::Show => self.start(plugins::bundled()),
             Effect::Save(storage) => {
                 self.work("close document", self.closing(storage), Self::handle);
             }
@@ -346,17 +346,17 @@ impl Nesso {
         }
     }
 
-    /// Shows the document just opened.
-    pub fn start(&mut self) {
-        self.enable_plugins();
+    /// Shows the document just opened, with these plugins.
+    pub fn start(&mut self, files: impl IntoIterator<Item = Sources>) {
+        self.enable_plugins(files);
         self.show();
     }
 
     /// They read their texts only now.
-    pub fn enable_plugins(&mut self) {
+    pub fn enable_plugins(&mut self, files: impl IntoIterator<Item = Sources>) {
         if let Phase::Open(storage) = &mut self.phase {
             let mut plugins = plugins::none(self.camera.clone(), self.handlers.clone());
-            for plugin in plugins::bundled() {
+            for plugin in files {
                 if let Err(error) = plugins.enable(plugin, storage) {
                     self.refused = Some(explain(&error, About::Document));
                 }

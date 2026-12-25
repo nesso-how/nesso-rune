@@ -3,6 +3,7 @@
 
 mod functions;
 mod manifest;
+mod scenes;
 mod theme;
 
 use crate::{
@@ -18,6 +19,8 @@ use rune::{El, Tx};
 pub use rune_psychoscript::Sources;
 use rune_psychoscript::psychoscript::{CompileOptions, CompiledModule, Runtime};
 use rune_psychoscript::{Data, ErrorKind, HostCtx, LogLevel, Script, ScriptError, ScriptOptions};
+pub(crate) use scenes::SCENES;
+pub use scenes::Scene;
 use serde_json::{Value as Json, json};
 use std::{
     any::Any,
@@ -25,7 +28,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     hash::{DefaultHasher, Hash, Hasher},
-    io::{self, Read},
+    io::{self, Read, Write},
     path::Path,
     rc::Rc,
     sync::atomic::{AtomicU64, Ordering},
@@ -37,6 +40,9 @@ const ENTRY: &str = "nesso/entry.js";
 
 /// The name of a script in its undo step and in its errors, like the command of the CLI.
 const SCRIPT: &str = "run";
+
+/// How what Rune itself logs begins, when a script starts again after a failure.
+const RESTARTING: [&str; 2] = ["reloaded in ", "saveHotState: "];
 
 const MINUTE: i64 = 60_000;
 
@@ -223,14 +229,7 @@ impl Plugins {
             visit: None,
         };
         let mut plugin = self.start(&id, files, caller, None, LIMITS);
-        let (exported, _) = query(&plugin.script, "exported", []);
-        let exported =
-            exported.map_err(|error| refuse(plugin.script.error().unwrap_or(error).message))?;
-        let Data::List(exported) = exported else {
-            return Err(refuse(format!("{init} must not replace Object.keys")));
-        };
-        let exported = exported.iter().filter_map(Data::as_str);
-        let exported: BTreeSet<_> = exported.map(str::to_owned).collect();
+        let exported = plugin.exported().map_err(refuse)?;
         let (commands, views, sections) = (manifest.commands, manifest.views, manifest.sections);
         let declared = commands
             .iter()
@@ -294,6 +293,9 @@ impl Plugins {
             .on_log(move |level, message| {
                 if level == LogLevel::Error {
                     log.replace(Some(message.into()));
+                } else if !RESTARTING.iter().any(|start| message.starts_with(start)) {
+                    // For who writes the plugin.
+                    writeln!(io::stderr(), "{message}").ok();
                 }
             });
         let files = files.with(ENTRY, include_str!("plugins/entry.js"));
@@ -327,13 +329,7 @@ impl Plugins {
         let program = program.map_err(|error| failed(ScriptError::from(error).message))?;
         let files = Sources::single(r#"exports.commands = { run: require("program") }"#);
         let mut script = self.start(&SCRIPT.into(), files, caller.clone(), Some(program), LIMITS);
-        script.commands.push(Command {
-            id: SCRIPT.into(),
-            label: SCRIPT.into(),
-            params: BTreeMap::new(),
-            dialogs: Dialogs::default(),
-            action: Action::Plugin,
-        });
+        script.commands.push(function(SCRIPT));
         let commands = vec![(SCRIPT.into(), json!({}))];
         let answer = self.run_in(&script, commands, &caller.author, storage);
         answer.map_err(|error| match error.code {
@@ -594,6 +590,17 @@ impl Plugins {
 }
 
 impl Plugin {
+    /// The functions that its first file exports, each like `commands.rate`.
+    fn exported(&self) -> Result<BTreeSet<String>, String> {
+        let (exported, _) = query(&self.script, "exported", []);
+        let exported = exported.map_err(|error| self.script.error().unwrap_or(error).message)?;
+        let Data::List(exported) = exported else {
+            return Err("its code must not replace Object.keys".into());
+        };
+        let exported = exported.iter().filter_map(Data::as_str);
+        Ok(exported.map(str::to_owned).collect())
+    }
+
     /// Lends the document to the script while this runs.
     fn look<T>(
         &self,
@@ -702,6 +709,17 @@ impl Plugin {
             Error::because(code, reason, |_| format!("{command}: {problem}"))
         });
         (transaction, result, stopped)
+    }
+}
+
+/// One without parameters, for a script or a scene.
+pub(crate) fn function(name: &str) -> Command {
+    Command {
+        id: name.into(),
+        label: name.into(),
+        params: BTreeMap::new(),
+        dialogs: Dialogs::default(),
+        action: Action::Plugin,
     }
 }
 

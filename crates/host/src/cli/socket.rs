@@ -109,9 +109,9 @@ fn serve(
         })?;
         let args = args.iter().filter_map(Json::as_str).map(str::to_owned);
         let request = Request::read(args.collect(), io::empty())?;
-        if let Asked::Help(_) = request.asked {
+        if let Asked::Help(_) | Asked::Plugin(_) = request.asked {
             return Err(refuse(
-                "The open Nesso gives no help; run nesso help in a terminal",
+                "The open Nesso has no part in this; run nesso in a terminal",
             ));
         }
         let access = access(folder, &request.agent)?;

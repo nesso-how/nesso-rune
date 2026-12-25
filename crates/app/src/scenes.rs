@@ -8,7 +8,7 @@ use crate::messages::{About, Done, Question, explain};
 use crate::search;
 use crate::window::{Nesso, Phase, Start, load, now};
 use crate::zoom::Zoom;
-use crate::{agents, clipboard, commands, connections, details};
+use crate::{agents, clipboard, commands, connections, details, plugins};
 use nesso_host::{Error, ErrorCode, Sources, import::read, ordered, records, storage::Storage};
 use rune::{PointerPress, TextEdit};
 use serde_json::{Value as Json, json};
@@ -737,7 +737,7 @@ fn close(nesso: &mut Nesso) {
 fn reload(nesso: &mut Nesso, folder: &Path) {
     let loaded = load(folder, Start::Document, |_| {});
     nesso.phase = loaded.map_or_else(Phase::NotOpen, Phase::Open);
-    nesso.start();
+    nesso.start(plugins::bundled());
 }
 
 /// Deletes the folder of the scene, if this is one.
@@ -806,6 +806,13 @@ fn write_backup(folder: &Path, graph: Json, maps: Json) -> PathBuf {
 
 /// Returns its folder.
 fn empty(nesso: &mut Nesso) -> PathBuf {
+    empty_with(nesso, plugins::bundled()).expect("a new folder opens")
+}
+
+pub fn empty_with(
+    nesso: &mut Nesso,
+    files: impl IntoIterator<Item = Sources>,
+) -> Result<PathBuf, Error> {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let next = NEXT.fetch_add(1, Ordering::Relaxed);
     let folder = env::temp_dir().join(format!("nesso-scene-{}-{next}", process::id()));
@@ -813,10 +820,10 @@ fn empty(nesso: &mut Nesso) -> PathBuf {
     fs::remove_dir_all(&folder).ok();
     nesso.scene = Some(folder.clone());
     nesso.import.previous = Some(folder.join("previous"));
-    let storage = Storage::open(&folder, || 0, |_| {}).expect("a new folder opens");
+    let storage = Storage::open(&folder, || 0, |_| {})?;
     nesso.phase = Phase::Open(Box::new(storage));
-    nesso.start();
-    folder
+    nesso.start(files);
+    Ok(folder)
 }
 
 /// Returns the open project.

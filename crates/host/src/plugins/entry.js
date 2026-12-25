@@ -5,6 +5,9 @@ const nesso = require("nesso");
 const { call, language, ui } = nesso;
 for (const name of Object.keys(nesso)) delete nesso[name];
 
+// For Rune an error in the console is one of the script, which fails.
+console.error = console.warn;
+
 // Code that a command leaves for later still runs before the host has the answer.
 let running = false;
 
