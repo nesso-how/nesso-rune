@@ -132,14 +132,17 @@ function newIds(records: Item[], types: Types) {
   return { ids, existing, target };
 }
 
-/** How much to add to the order of these, so that they come after those that are here. */
+/**
+ * The new order for each one of these: whole numbers after the last one here, because adding to a fraction could make
+ * two of them equal. With none here, they stay as they are.
+ */
 function after(type: string, records: Item[]) {
   const orders = (all: Item[]) => all.map(({ fields }) => fields.order).filter(Number.isFinite) as number[];
   const here = orders(nesso.list(type, null, ["order"]));
-  const theirs = orders(records.filter((it) => it.type === type));
-  if (here.length === 0 || theirs.length === 0) return 0;
-  const [last, first] = [here.reduce((a, b) => Math.max(a, b)), theirs.reduce((a, b) => Math.min(a, b))];
-  return last + 1 - first;
+  if (here.length === 0) return new Map<unknown, number>();
+  const next = Math.floor(here.reduce((a, b) => Math.max(a, b))) + 1;
+  const theirs = new Set(orders(records.filter((it) => it.type === type)));
+  return new Map<unknown, number>([...theirs].sort((a, b) => a - b).map((order, i) => [order, next + i]));
 }
 
 export const commands = {
@@ -152,7 +155,7 @@ export const commands = {
     for (const [name, { fields }] of Object.entries(ours)) {
       refs[name] = Object.keys(fields).filter((field) => fields[field].ref);
     }
-    const shift = { group: after("group", records), project: after("project", records) };
+    const orders = { group: after("group", records), project: after("project", records) };
     const added = records.filter(({ id }) => !existing.has(id));
     // All of them before the first one changes, since the id of a record can come from them.
     const targets = added.map((it) => refs[it.type].map((name) => it.fields[name] && target(it, name)));
@@ -160,7 +163,8 @@ export const commands = {
       refs[type].forEach((name, j) => {
         if (fields[name]) fields[name] = { "@id": targets[i][j] };
       });
-      if (typeof fields.order === "number") fields.order += shift[type] ?? 0;
+      const order = orders[type]?.get(fields.order);
+      if (order !== undefined) fields.order = order;
       // Without one, the core makes it from the key.
       const made = ids.get(id) ?? (ours[type].key.length > 0 ? undefined : crypto.randomUUID());
       return { create: type, id: made, fields };

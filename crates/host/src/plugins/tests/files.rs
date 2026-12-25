@@ -258,7 +258,12 @@ fn what_is_imported_joins_what_was_there() {
         create(
             "project",
             uuid(9, 2),
-            [("name", text("Mine")), ("order", Value::Number(7.0))],
+            [("name", text("Mine")), ("order", Value::Number(7.5))],
+        ),
+        create(
+            "group",
+            uuid(9, 3),
+            [("name", text("Old")), ("order", Value::Number(4.0))],
         ),
     ];
     apply(&mut nesso.storage, kinds).unwrap();
@@ -278,12 +283,25 @@ fn what_is_imported_joins_what_was_there() {
         relations.filter(|it| it.fields["type"] == reused).count(),
         1
     );
-    let names = crate::ordered(nesso.storage.document(), "project").into_iter();
-    let names: Vec<_> = names.map(|it| it.fields["name"].clone()).collect();
-    assert_eq!(names, ["Mine", "Sea", "Sky: day/night"].map(text));
+    let names = |nesso: &Nesso, type_name| -> Vec<_> {
+        let all = crate::ordered(nesso.storage.document(), type_name).into_iter();
+        all.map(|it| it.fields["name"].clone()).collect()
+    };
+    let sky = "Sky: day/night";
+    assert_eq!(names(&nesso, "project"), ["Mine", "Sea", sky].map(text));
+    assert_eq!(names(&nesso, "group"), ["Old", "Nature"].map(text));
 
-    // Again is another copy.
+    // Again is another copy. As far as from 0 to 9, these two orders would be the same number.
+    for node in file["@graph"].as_array_mut().unwrap() {
+        match node["fields"]["name"].as_str() {
+            Some("Sea") => node["fields"]["order"] = 0.30000000000000004.into(),
+            Some(name) if name == sky => node["fields"]["order"] = 0.3.into(),
+            _ => {}
+        }
+    }
     nesso.import(&file).unwrap();
+    let expected = ["Mine", "Sea", sky, "Sea", sky].map(text);
+    assert_eq!(names(&nesso, "project"), expected);
     let projects = nesso.storage.document().list("project", &Fields::new());
     assert_eq!(projects.unwrap().len(), 5);
 }
