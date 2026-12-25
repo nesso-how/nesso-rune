@@ -320,6 +320,7 @@ pub fn explain(error: &Error, about: About) -> String {
         (ErrorCode::Core(nesso_core::ErrorCode::IdenticalRelations), ..) => {
             t!("error.identical-relations")
         }
+        (ErrorCode::FileTooLong, ..) => t!("error.file-too-long"),
         (ErrorCode::InUse, ..) => t!("error.in-use"),
         (ErrorCode::Missing, ..) => t!("error.missing"),
         (ErrorCode::NameTooLong { limit, length }, ..) => {

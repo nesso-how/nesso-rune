@@ -626,6 +626,15 @@ impl Plugin {
                     false => Ok(answer),
                 })
                 .map_err(|problem| (ErrorCode::PluginFailed, problem)),
+            // In the plugin or in `entry.js`, which writes the file once more as JSON.
+            (Err(error), None) if saves && error.message.contains("Invalid string length") => {
+                Err((
+                    ErrorCode::FileTooLong,
+                    "there is too much for one file; choose less, such as a single project, or a \
+                 smaller one"
+                        .into(),
+                ))
+            }
             (Err(error), None) => Err((
                 ErrorCode::PluginFailed,
                 match error.kind {

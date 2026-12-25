@@ -601,6 +601,20 @@ fn only_a_command_with_a_file_has_more_memory() {
 }
 
 #[test]
+fn too_much_for_one_file_says_what_to_do() {
+    // Each quote takes two characters in the file, and four when the answer is written as JSON.
+    // The first is too long only then, and the second already in the file.
+    for quotes in [5 << 20, 9 << 20] {
+        let mut nesso = open(&ALL);
+        let fields = [("name", text("")), ("note", text(&"\"".repeat(quotes)))];
+        let concept = create("concept", uuid(3, 0), fields);
+        apply(&mut nesso.storage, vec![concept]).unwrap();
+        let error = nesso.run("export.json", json!({})).unwrap_err();
+        assert_eq!(error.code, ErrorCode::FileTooLong, "{error}");
+    }
+}
+
+#[test]
 fn a_command_with_a_file_that_never_ends_changes_nothing() {
     let code = r#"nesso.run("project.create", { name: "Lost" }); while (true) {}"#;
     let mut nesso = with_everywhere(code);

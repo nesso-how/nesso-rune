@@ -183,6 +183,7 @@
   "error.no-file-chooser": "Il sistema non riesce a mostrare i file ({{reason}}); riprova",
   "error.file-not-read": "Impossibile leggere il file ({{reason}}); scegline un altro",
   "error.file-not-written": "Impossibile salvare il file ({{reason}}); riprova, o scegli un'altra cartella",
+  "error.file-too-long": "C'è troppo per un solo file; scegli di meno, come un solo progetto, o uno più piccolo",
   "error.clipboard": "Gli appunti sono vuoti o illeggibili; copia di nuovo i concetti",
   "error.paste-stopped": "{{name}} ha smesso di funzionare; riprova ad avviarlo, poi incolla",
 

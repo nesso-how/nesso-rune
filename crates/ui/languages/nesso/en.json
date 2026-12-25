@@ -183,6 +183,7 @@
   "error.no-file-chooser": "The system can't show its files ({{reason}}); try again",
   "error.file-not-read": "The file can't be read ({{reason}}); choose another",
   "error.file-not-written": "The file can't be saved ({{reason}}); try again, or choose another place",
+  "error.file-too-long": "There is too much for one file; choose less, such as a single project, or a smaller one",
   "error.clipboard": "The clipboard is empty or can't be read; copy the concepts again",
   "error.paste-stopped": "{{name}} has stopped; try it again, then paste",
 
