@@ -59,6 +59,45 @@ fn plugins_still_answer_after_a_change_of_language() {
 }
 
 #[test]
+fn a_plugin_turned_off_leaves_the_window_and_comes_back() {
+    let mut window = Window::scene("review");
+    let node = window.records("maps.node", None).len();
+    let tabs = |window: &Window| window.shows("Map", &["tab"]) || window.shows("Review", &["tab"]);
+    assert!(tabs(&window));
+    window.click("Settings");
+    window.click_on("list-item", "Plugins");
+    window.click_on("switch", "Review");
+    let off = json!({ "plugins": { "review": false } });
+    assert_eq!(saved(&mut window), off);
+    // The other view takes its place.
+    let view = |window: &Window| crate::center::shown(&window.ui.state).map(|it| it.id.clone());
+    assert_eq!(view(&window).as_deref(), Some("maps.views.map"));
+    window.click_on("switch", "Maps");
+    saved(&mut window);
+    assert_eq!(view(&window), None);
+    assert!(!tabs(&window));
+    assert_eq!(window.records("maps.node", None).len(), node);
+
+    window.click_on("switch", "Maps");
+    window.click_on("switch", "Review");
+    assert_eq!(saved(&mut window), json!({ "plugins": {} }));
+    assert_eq!(view(&window).as_deref(), Some("review.views.review"));
+}
+
+/// Also over the map, which goes away with its field.
+#[test]
+fn what_is_written_stays_when_a_plugin_is_turned_off() {
+    let mut window = Window::scene("hidden-details");
+    window.press(Key::Enter);
+    assert!(window.shows("Name", &["text-input"]));
+    window.write("Sleep");
+    window.update(|nesso| crate::settings::choose(nesso, "plugins", json!({ "maps": false })));
+    saved(&mut window);
+    window.run("project.create", json!({ "name": "Biology" }));
+    assert!(window.names("concept").contains(&"Sleep".into()));
+}
+
+#[test]
 fn a_choice_that_cannot_be_saved_does_not_apply() {
     let mut window = Window::scene("settings-unreadable");
     let before = theme(false).c.bg_base;
@@ -88,7 +127,7 @@ fn the_settings_open_and_close_with_the_keyboard() {
     window.shortcut('k');
     assert!(!window.ui.state.search.list.is_open());
     window.click_on("list-item", "About");
-    assert_eq!(page(&window), Some(1));
+    assert_eq!(page(&window), Some(2));
     window.press(Key::Escape);
     assert_eq!(page(&window), None);
 

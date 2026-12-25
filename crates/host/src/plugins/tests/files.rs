@@ -242,6 +242,72 @@ fn personal_data_is_in_the_file_only_if_asked_for() {
     assert_eq!(counts(&file)["maps.node"], 4);
 }
 
+/// With all the plugins, but Maps and Review off. A day after the others, so that there is a new
+/// backup of what is in the folder.
+fn turned_off(folder: Folder) -> Nesso {
+    let tomorrow = || 100_000 * 86_400_000;
+    let mut nesso = Nesso {
+        storage: Storage::open(&folder.0, tomorrow, |_| {}).unwrap(),
+        plugins: plugins("en"),
+        folder,
+        asked: Ok(Asked::default()),
+    };
+    nesso.plugins.off = ["maps", "review"].map(String::from).into();
+    for name in ALL {
+        let files = bundled(name);
+        nesso.plugins.enable(files, &mut nesso.storage).unwrap();
+    }
+    nesso
+}
+
+#[test]
+fn a_plugin_that_is_off_loses_no_data() {
+    let mut nesso = sample();
+    let before = described(&nesso);
+    let files = [false, true].map(|personal| json!({ "include-personal": personal }));
+    let exported = files.clone().map(|params| nesso.export(params));
+    let Nesso {
+        storage, folder, ..
+    } = nesso;
+    storage.close().map_err(|(_, error)| error).unwrap();
+
+    let mut nesso = turned_off(folder);
+    assert_eq!(described(&nesso), before);
+    let own: Vec<_> = nesso.plugins.own_commands().map(|it| &*it.id).collect();
+    assert_eq!(own, ["export.image", "export.json", "import.json"]);
+    assert_eq!(files.map(|params| nesso.export(params)), exported);
+    // Also in a document where they have never been on.
+    let mut new = turned_off(Folder::new());
+    new.import(&exported[1]).unwrap();
+    assert_eq!(described(&new), before);
+
+    nesso.storage.settle();
+    let latest = &crate::storage::backups(&nesso.folder.0).unwrap()[0].path;
+    let copy = Folder::new();
+    std::fs::create_dir_all(&copy.0).unwrap();
+    std::fs::copy(latest, copy.0.join("nesso.db")).unwrap();
+    assert_eq!(described(&turned_off(copy)), before);
+
+    let count = |nesso: &Nesso, name| {
+        let records = nesso.storage.document().list(name, &Fields::new());
+        records.unwrap().len()
+    };
+    for (command, id, nodes, answers) in [
+        ("concept.delete", uuid(3, 1), 2, 2),
+        ("project.delete", uuid(2, 0), 2, 3),
+    ] {
+        nesso.run(command, json!({ "id": *id })).unwrap();
+        let after = described(&nesso);
+        assert_eq!(count(&nesso, "maps.node"), nodes, "{command}");
+        assert_eq!(count(&nesso, "review.answer"), answers, "{command}");
+        nesso.run("history.undo", json!({})).unwrap();
+        assert_eq!(described(&nesso), before, "{command}");
+        nesso.run("history.redo", json!({})).unwrap();
+        assert_eq!(described(&nesso), after, "{command}");
+        nesso.run("history.undo", json!({})).unwrap();
+    }
+}
+
 #[test]
 fn what_points_to_personal_data_leaves_without_it() {
     let mut nesso = sample();

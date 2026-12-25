@@ -95,6 +95,19 @@ pub fn setting(theme: &Theme, name: &str, control: El) -> El {
     line().child(name.grow(1.0).shrink()).child(control)
 }
 
+/// The same, with a line under the name that says more about it.
+pub fn setting_with(theme: &Theme, name: &str, more: &str, control: El) -> El {
+    let line_of = |words: &str, font| text(words.to_owned()).font(font).wrap();
+    let name = line_of(name, theme.ty.ui).color(theme.c.text_base);
+    let more = line_of(more, theme.ty.small).color(theme.c.text_muted);
+    let both = col()
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .children([name.a11y_hidden(), more]);
+    line().gap(16.0).child(both).child(control)
+}
+
 /// Opens something outside Nesso, which `place` tells.
 pub fn outside_link<S: 'static>(
     theme: &Theme,

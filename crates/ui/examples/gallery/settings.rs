@@ -3,8 +3,9 @@
 use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::select::{SelectState, select};
 use nesso_ui::components::settings::{
-    Pages, heading, outside_link, problem, rows, setting, settings,
+    Pages, heading, outside_link, problem, rows, setting, setting_with, settings,
 };
+use nesso_ui::components::switch::switch;
 use nesso_ui::components::tabs::options;
 use nesso_ui::components::theme_cards::{ThemeCard, theme_cards};
 use nesso_ui::{Theme, icons};
@@ -19,6 +20,7 @@ pub struct Settings {
     card: usize,
     appearance: usize,
     language: usize,
+    pub is_off: [bool; 2],
 }
 
 const NAMES: [&str; 3] = ["This one", "Inverted", "Plain"];
@@ -83,6 +85,17 @@ pub fn selects(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>) -> El
         g.settings.language = chosen.unwrap_or_default();
     });
     row().child(select.build(theme, overlays))
+}
+
+pub fn switches(g: &Gallery, theme: &'static Theme) -> El {
+    let does = "What it does, in a line that goes on under itself when there isn't enough room";
+    let lines = [("Review", does), ("Maps", "A map for each project")];
+    let lines = lines.into_iter().enumerate().map(|(i, (name, does))| {
+        let toggle = move |g: &mut Gallery, _: &mut Tx| g.settings.is_off[i] ^= true;
+        let switch = switch(theme, name, !g.settings.is_off[i], toggle);
+        setting_with(theme, name, does, switch)
+    });
+    col().w(360.0).child(rows(theme, lines))
 }
 
 pub fn view(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>) -> El {

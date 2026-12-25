@@ -142,6 +142,38 @@ fn giving_up_changes_nothing_and_a_problem_says_why() {
 }
 
 #[test]
+fn a_command_of_a_plugin_turned_off_stops() {
+    let turn_off = |window: &mut Window, plugin: &'static str| {
+        let handle = window.ui.state.handle.clone();
+        handle.update(move |nesso, _| {
+            let off = json!({ plugin: false });
+            crate::settings::choose(nesso, "plugins", off);
+        });
+        window.frame();
+        window.wait(|nesso| nesso.settings.saving.is_empty());
+        window.frame();
+    };
+    let mut window = Window::scene("explorer");
+    let file = window.ui.state.scene.as_ref().unwrap().join("Memory.json");
+    window.choose_command("Export as JSON");
+    window.click("Continue");
+    window.choose_file(Some(&file));
+    window.ui.state.done = None;
+
+    window.choose_command("Export as JSON");
+    turn_off(&mut window, "export");
+    assert!(matches!(window.ui.state.commands.phase, Command::Idle));
+    let projects = window.names("project");
+    window.choose_command("Import JSON");
+    turn_off(&mut window, "import");
+    window.choose_file(Some(&file));
+    assert_eq!(window.names("project"), projects);
+    assert!(!window.is_refused() && window.ui.state.done.is_none());
+    // Nothing is left to choose.
+    assert!(!window.shows("Actions for Memory", BUTTONS));
+}
+
+#[test]
 fn the_menu_has_what_the_window_can_ask_for() {
     let ids = |window: &Window| -> Vec<String> {
         let requests = crate::commands::requests(&window.ui.state, theme(false));

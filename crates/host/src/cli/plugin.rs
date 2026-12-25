@@ -7,6 +7,7 @@ use crate::{
 };
 use serde_json::{Value as Json, json};
 use std::{
+    collections::BTreeSet,
     fs, io,
     path::{Path, PathBuf, absolute},
 };
@@ -46,7 +47,7 @@ pub fn answer(
 ) -> Result<Answer, Error> {
     let words: Vec<_> = words.iter().map(String::as_str).collect();
     match words[..] {
-        [] => help(&["plugin".into()], bundled).map(Ok),
+        [] => help(&["plugin".into()], bundled, &BTreeSet::new()).map(Ok),
         ["spec"] => Ok(Ok(include_str!("../../../../docs/plugins.md")
             .trim_end()
             .into())),

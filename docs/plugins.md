@@ -43,7 +43,7 @@ It is the `nesso` field of `package.json`, so it can be read without running cod
 }
 ```
 
-- Only `id`, `api`, and `label`, the name people read, are required. `description` says in a sentence what the plugin does. Anything unknown is refused, so a typing mistake isn't silently ignored.
+- Only `id`, `api`, and `label`, the name people read, are required. `description` says in a sentence what the plugin does, and the settings show it. Anything unknown is refused, so a typing mistake isn't silently ignored.
 - A field is `text`, `number`, `boolean`, `date`, or a reference, and required unless it says `"optional": true`. An optional reference is `{ "ref": "group", "optional": true }`.
 - **A record type has a `key`** when there can be only one for the same records, such as one day of study for each concept: `"key": ["concept"]`, the names of the required references that tell it from the others. It then needs no `id` in `create`, which fails with `already-exists` if there is one: look for it with `list`, and update it. Those references can't be changed later.
 - **When a record is deleted,** so are those that refer to it with a required reference, and an optional one is cleared, all as one undo step. So a plugin has nothing to clean up when a concept goes away.
@@ -99,7 +99,7 @@ export const sections = {
 | `get(id, fields)` | gives a record as `{ id, type, fields }`, or `null` |
 | `list(type, filter, fields)` | gives those of a type, by id; the filter, optional, is the fields they must have |
 | `apply(operations)` | makes a batch of `{ create: type, id, fields }`, `{ update: id, fields }`, and `{ delete: id }` |
-| `types()` | gives the record types of the document that the plugin can read, by name, each as in a manifest and always with its `key` and `personal`. `personal` is also `true` for a type whose plugin isn't enabled: only its manifest could say that it isn't, and leaving out too much can be corrected, while giving away too much can't |
+| `types()` | gives the record types of the document that the plugin can read, by name, each as in a manifest and always with its `key` and `personal`. `personal` is also `true` for a type whose plugin isn't there, or couldn't be enabled: only its manifest could say that it isn't, and leaving out too much can be corrected, while giving away too much can't |
 | `run(command, params)` | runs a command of Nesso and gives its result; undo and redo are refused, because they can't be part of another change. In an event it is different, see "Events" |
 | `select(ids, options)` | in an event, selects these records and no others; `[]` goes back to the project, and `{ rename: true }` lets the person write the name, if it is only one concept: over its rectangle, if the scene of the view has a colored one with that id alone, otherwise in the panel |
 | `measure(text, style)` | gives the width of a line of text in points; the style, optional, has `size` and `bold`. Italic is as wide, because our font has none and Rune slants the upright one |
@@ -295,6 +295,7 @@ export function check() {
 - It starts once and keeps its variables. **After a failure of a view or an event, or past a limit, it starts again,** and all its views lose what they kept there.
 - **If a view fails while it is drawn,** the reason takes its place, with "Try again". It is never tried again by itself, or a slow view would block the window at every change. The rest of the plugin still works. A view that fails only for a picture stays on screen, and the person is told why there is none.
 - **If an event fails,** nothing of what it asked for is done, and a notice says why.
+- **The person can turn a plugin off** in the settings. Then none of its code runs, its commands, views, and sections aren't there, and its records stay.
 - **If the plugin can't be enabled,** the error says what to fix, and its records stay as they were. This also happens when a declaration changes and there are records of the old one: converting them isn't built yet.
 
 ## Themes

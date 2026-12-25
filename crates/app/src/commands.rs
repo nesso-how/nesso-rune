@@ -194,6 +194,11 @@ fn run(nesso: &mut Nesso, request: Request, tx: &mut Tx) {
         params,
         theme,
     } = request;
+    // Turned off while its file was chosen or read.
+    let is_there = nesso.plugins.own_commands().any(|it| it.id == command.id);
+    if !is_there {
+        return;
+    }
     // First, because the command can change what is on screen, or be refused with it.
     let picture = match command.dialogs.returns {
         Some(Returns::Picture) => match center::picture(nesso, theme) {
