@@ -20,22 +20,24 @@ mod plugins;
 mod remembered;
 mod scenes;
 mod search;
+mod settings;
 mod window;
 mod zoom;
 
 use messages::{About, explain};
 use nesso_host::{
-    chosen_theme,
+    Choices, choices,
     cli::unknown_option,
     storage::{data_folder, previous_folder},
 };
 use nesso_ui::components::panel_header;
 use nesso_ui::{FAMILIES, FONTS, language};
 use rune::{App, AppSpec, Titlebar, tooling::Args};
+use settings::Settings;
 use std::{env, process::ExitCode};
 use window::Nesso;
 
-fn app() -> App<Nesso> {
+fn app(settings: Settings) -> App<Nesso> {
     let app = App::new(AppSpec {
         // Both panels at their first widths, and 320 points for the tabs and buttons of the center.
         min_size: Some((900.0, 480.0)),
@@ -47,8 +49,9 @@ fn app() -> App<Nesso> {
         ..AppSpec::without_init("Nesso", (1100.0, 720.0), window::view)
     });
     let handle = app.handle();
-    zoom::menu(app)
-        .init(move || Nesso::new(handle))
+    settings::menu()
+        .fold(app, App::menu_item)
+        .init(move || Nesso::new(handle, settings))
         .titlebar(Titlebar::new(panel_header::HEIGHT))
         .standard_menus()
         .on_placement(remembered::on_placement)
@@ -67,24 +70,38 @@ fn main() -> ExitCode {
     }
     // A scene brings its own document.
     let is_real = args.scene.is_none() && !args.headless();
-    match env::var("NESSO_LANGUAGE") {
-        Ok(chosen) => language::choose(&[chosen]),
-        Err(_) if is_real => language::choose(&language::system_languages()),
+    // It stands for those of the system.
+    let languages = match env::var("NESSO_LANGUAGE") {
+        Ok(language) => vec![language],
+        Err(_) if is_real => language::system_languages(),
         // The same on every computer.
-        Err(_) => {}
-    }
-    let folder = data_folder();
-    let chosen = match &folder {
-        _ if !is_real => Ok(env::var("NESSO_THEME").ok()),
-        Ok(folder) => chosen_theme(folder).map_err(|error| explain(&error, About::Document)),
-        // The window says why.
-        Err(_) => Ok(None),
+        Err(_) => Vec::new(),
     };
-    // The one that is there without a choice is Kernel.
-    let theme = chosen.and_then(|id| id.map_or(Ok(()), |id| plugins::use_theme(&id)));
-    let mut app = app();
+    let folder = data_folder();
+    let choices = match &folder {
+        _ if !is_real => Ok(Choices {
+            theme: env::var("NESSO_THEME").ok(),
+            ..Choices::default()
+        }),
+        Ok(folder) => choices(folder),
+        // The window says why.
+        Err(_) => Ok(Choices::default()),
+    };
+    let (choices, unreadable) = match choices {
+        Ok(choices) => (choices, None),
+        Err(error) => (Choices::default(), Some(error)),
+    };
+    let settings = Settings::new(choices, languages);
+    settings.use_language();
+    // Without one of the person's, it is Kernel.
+    let theme = settings.use_theme();
+    let refused = match unreadable {
+        Some(error) => Some(explain(&error, About::Document)),
+        None => theme.err(),
+    };
+    let mut app = app(settings);
     if !is_real {
-        if theme.is_err() {
+        if refused.is_some() {
             eprintln!("NESSO_THEME must be the id of a theme, such as mist");
             return ExitCode::FAILURE;
         }
@@ -96,11 +113,13 @@ fn main() -> ExitCode {
         }
         let handle = app.handle();
         app = app.on_ready(move |_| {
-            let (folder, window, theme) = (folder.clone(), window.clone(), theme.clone());
+            let (folder, window, refused) = (folder.clone(), window.clone(), refused.clone());
             handle.update(move |nesso, _| {
                 nesso.import.previous = previous_folder().ok();
                 nesso.open(folder, &window);
-                nesso.refused = theme.err();
+                nesso.refused = refused;
+                let scheme = nesso.settings.color_scheme();
+                nesso.handle.set_color_scheme(scheme);
             });
         });
     }

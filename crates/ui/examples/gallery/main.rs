@@ -10,6 +10,7 @@ mod explorer;
 mod messages;
 mod plane;
 mod right_panel;
+mod settings;
 
 use nesso_ui::components::button::{Button, ButtonVariant, detailed};
 use nesso_ui::components::choice::ComboboxState;
@@ -18,6 +19,7 @@ use nesso_ui::components::context_menu::{MenuItem, context_menu};
 use nesso_ui::components::icon_button::{icon_button, toggle_button};
 use nesso_ui::components::link::link;
 use nesso_ui::components::list_row::ListRow;
+use nesso_ui::components::logo::logo;
 use nesso_ui::components::note_editor::{Note, TextArea, note_editor};
 use nesso_ui::components::note_view::note_view;
 use nesso_ui::components::panel_header::{back, panel_header, title};
@@ -27,7 +29,7 @@ use nesso_ui::components::text_field::{TextInput, text_field};
 use nesso_ui::components::tree::DropMark;
 use nesso_ui::{FAMILIES, FONTS, Theme, icons, root, theme, tooltips};
 use rune::{App, AppSpec, Cx, El, PointerPress, ScrollSpec, TextEdit, col, row, text};
-use rune_kit::State;
+use rune_kit::{SelectEvent, State};
 
 type Scene = fn(&Gallery, &'static Theme, &mut Vec<El>) -> El;
 type Open = fn(&mut Gallery);
@@ -49,6 +51,7 @@ struct Gallery {
     note: Note,
     plane: plane::Plane,
     colors: colors::Colors,
+    settings: settings::Settings,
 }
 
 impl Gallery {
@@ -67,6 +70,7 @@ impl Gallery {
             note: Note::default(),
             plane: plane::Plane::new(),
             colors: colors::Colors::default(),
+            settings: settings::Settings::default(),
         }
     }
 
@@ -113,6 +117,9 @@ const SCENES: &[(&str, Open)] = &[
     ("note-view", |g| g.show(note_views)),
     ("progress", |g| g.show(progress_bars)),
     ("tabs", |g| g.show(views)),
+    ("tabs-options", |g| {
+        g.show(|g, theme, _| settings::appearance(g, theme))
+    }),
     ("list-row", |g| g.show(list_rows)),
     ("choice", |g| g.show(choice)),
     ("choice-open", |g| {
@@ -141,6 +148,24 @@ const SCENES: &[(&str, Open)] = &[
     }),
     ("checkbox", |g| g.show(messages::checkboxes)),
     ("scene", |g| g.show(plane::view)),
+    ("select", |g| g.show(settings::selects)),
+    ("select-open", |g| {
+        g.show(settings::selects);
+        g.settings.menu.step(SelectEvent::Open);
+    }),
+    ("settings", |g| {
+        g.show(settings::view);
+        g.message = true;
+    }),
+    ("settings-links", |g| {
+        g.show(settings::view);
+        g.message = true;
+        g.settings.page = 1;
+    }),
+    ("theme-cards", |g| {
+        g.show(|g, theme, _| col().w(480.0).child(settings::cards(g, theme)));
+    }),
+    ("logo", |g| g.show(|_, theme, _| logo(theme))),
     ("search", |g| {
         g.show(messages::search_dialog);
         messages::open_search(g, "mem");
@@ -217,7 +242,7 @@ fn views(_: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
 
 fn links(_: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
     let line = |label, state| {
-        let link = link(theme, "Choose another file…").state(state);
+        let link = link(theme, "Choose another file").state(state);
         states(theme, label, [link.build(theme)])
     };
     col().gap(12.0).children([

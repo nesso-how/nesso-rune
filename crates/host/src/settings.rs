@@ -2,17 +2,68 @@
 
 use crate::{Error, ErrorCode};
 use serde_json::{Value as Json, json};
-use std::{fs, io, path::Path};
+use std::{
+    fs, io,
+    path::Path,
+    sync::{Mutex, PoisonError},
+};
 
 const FILE: &str = "settings.json";
 
-/// The id of the theme the person chose, if they did.
-pub fn chosen_theme(folder: &Path) -> Result<Option<String>, Error> {
-    match read(folder)?.get("theme") {
-        None => Ok(None),
-        Some(Json::String(id)) => Ok(Some(id.clone())),
-        Some(_) => Err(unreadable("theme must be the name of one, like \"kernel\"")),
+/// None is what they haven't chosen.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Choices {
+    /// Its id, which can be of a theme that isn't there.
+    pub theme: Option<String>,
+    pub dark: Option<bool>,
+    /// The id of a language of the interface.
+    pub language: Option<String>,
+}
+
+impl Choices {
+    fn of(settings: &Json) -> Result<Self, Error> {
+        let theme = match settings.get("theme") {
+            None => None,
+            Some(Json::String(id)) => Some(id.clone()),
+            Some(_) => {
+                let problem = "theme must be the name of one, like \"kernel\"";
+                return Err(unreadable(problem));
+            }
+        };
+        let dark = match settings.get("dark") {
+            None => None,
+            Some(Json::Bool(dark)) => Some(*dark),
+            Some(_) => return Err(unreadable("dark must be true or false")),
+        };
+        let language = match settings.get("language").map(Json::as_str) {
+            None => None,
+            Some(Some(id @ ("en" | "it"))) => Some(id.into()),
+            Some(_) => return Err(unreadable("language must be \"en\" or \"it\"")),
+        };
+        Ok(Self {
+            theme,
+            dark,
+            language,
+        })
     }
+}
+
+pub fn choices(folder: &Path) -> Result<Choices, Error> {
+    Choices::of(&read(folder)?)
+}
+
+/// Sets one of [`Choices`] by its name in the file, or takes it away if it is null. Returns them
+/// all.
+pub fn choose(folder: &Path, name: &str, value: Json) -> Result<Choices, Error> {
+    change(folder, |settings| {
+        Choices::of(settings)?;
+        if value.is_null() {
+            settings.as_object_mut().map(|all| all.remove(name));
+        } else {
+            settings[name] = value;
+        }
+        Choices::of(settings)
+    })
 }
 
 /// An object, whose `agents` is one too if it is there.
@@ -38,30 +89,91 @@ pub fn unreadable(reason: &str) -> Error {
     })
 }
 
-/// Only for who has the document open.
-pub fn write(folder: &Path, settings: &Json) -> Result<(), Error> {
+/// Changes some of them and keeps the rest. What can't be read stays as it is. Only for who has the
+/// document open.
+pub fn change<T>(
+    folder: &Path,
+    change: impl FnOnce(&mut Json) -> Result<T, Error>,
+) -> Result<T, Error> {
+    // Two together would lose what the first one wrote.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut settings = read(folder)?;
+    let changed = change(&mut settings)?;
     // Under another name first, so stopping halfway leaves the last ones whole.
     let part = folder.join("settings.json.part");
     fs::write(&part, format!("{settings:#}\n"))?;
-    Ok(fs::rename(part, folder.join(FILE))?)
+    fs::rename(part, folder.join(FILE))?;
+    Ok(changed)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agents::{Access, allow};
     use crate::storage::tests::Folder;
+    use std::thread;
 
     #[test]
-    fn a_theme_is_chosen_by_name() {
+    fn a_choice_keeps_everything_else() {
         let folder = Folder::new();
-        let chosen = |settings: &str| {
-            fs::write(folder.0.join(FILE), settings).unwrap();
-            chosen_theme(&folder.0).map_err(|error| error.code)
+        assert_eq!(choices(&folder.0), Ok(Choices::default()));
+        let text = r#"{ "agents": { "claude": "read" }, "theme": "mist", "later": [1] }"#;
+        fs::write(folder.0.join(FILE), text).unwrap();
+        choose(&folder.0, "dark", json!(true)).unwrap();
+        choose(&folder.0, "language", json!("it")).unwrap();
+        choose(&folder.0, "theme", Json::Null).unwrap();
+        allow(&folder.0, "codex", Access::Edit).unwrap();
+        let expected = json!({
+            "agents": { "claude": "read", "codex": "edit" },
+            "dark": true,
+            "language": "it",
+            "later": [1],
+        });
+        assert_eq!(read(&folder.0), Ok(expected));
+        let expected = Choices {
+            theme: None,
+            dark: Some(true),
+            language: Some("it".into()),
         };
-        assert_eq!(chosen("{}"), Ok(None));
-        assert_eq!(chosen(r#"{ "theme": "mist" }"#), Ok(Some("mist".into())));
-        for wrong in [r#"{ "theme": true }"#, "{ theme"] {
-            assert_eq!(chosen(wrong), Err(ErrorCode::InvalidSettings), "{wrong}");
+        assert_eq!(choices(&folder.0), Ok(expected));
+    }
+
+    #[test]
+    fn what_cannot_be_read_is_never_overwritten() {
+        let folder = Folder::new();
+        for wrong in [
+            "{ theme",
+            "[]",
+            r#"{ "theme": true }"#,
+            r#"{ "dark": "yes" }"#,
+            r#"{ "language": "fr" }"#,
+        ] {
+            fs::write(folder.0.join(FILE), wrong).unwrap();
+            let code = |error: Error| error.code;
+            let refused = Some(ErrorCode::InvalidSettings);
+            assert_eq!(choices(&folder.0).map_err(code).err(), refused, "{wrong}");
+            let chosen = choose(&folder.0, "theme", json!("mist"));
+            assert_eq!(chosen.map_err(code).err(), refused, "{wrong}");
+            assert_eq!(fs::read_to_string(folder.0.join(FILE)).unwrap(), wrong);
         }
+    }
+
+    #[test]
+    fn choices_made_together_are_all_kept() {
+        let folder = Folder::new();
+        let names: Vec<_> = (0..20).map(|n| format!("agent-{n}")).collect();
+        thread::scope(|scope| {
+            for name in &names {
+                scope.spawn(|| allow(&folder.0, name, Access::Read).unwrap());
+            }
+        });
+        assert_eq!(
+            read(&folder.0).unwrap()["agents"]
+                .as_object()
+                .unwrap()
+                .len(),
+            20
+        );
     }
 }

@@ -1,0 +1,105 @@
+use super::*;
+
+fn file(window: &Window) -> PathBuf {
+    window.ui.state.data_folder().join("settings.json")
+}
+
+fn saved(window: &mut Window) -> Json {
+    window.wait(|nesso| nesso.settings.saving.is_empty());
+    serde_json::from_slice(&fs::read(file(window)).unwrap()).unwrap()
+}
+
+/// The language isn't changed to another: the other tests run together with this one, in English.
+#[test]
+fn a_choice_applies_once_saved_and_keeps_what_is_written() {
+    let mut window = Window::scene("concept");
+    window.click_on("text-input", "Name");
+    window.write("s");
+    window.click("Settings");
+    window.click_on("radio-button", "Mist");
+    window.click_on("radio-button", "Dark");
+    let expected = json!({ "theme": "mist", "dark": true });
+    assert_eq!(saved(&mut window), expected);
+    let mist = theme(true).c.bg_base;
+
+    window.click_on("radio-button", "Paper");
+    window.click_on("radio-button", "System");
+    assert_eq!(saved(&mut window), json!({ "theme": "paper" }));
+    assert!(theme(true).c.bg_base != mist);
+    assert_eq!(window.ui.state.settings.choices.dark, None);
+
+    let before = Rc::as_ptr(&window.ui.state.plugins);
+    window.click_on("combo-box", "Language");
+    window.click_on("list-box-option", "English");
+    assert_eq!(
+        saved(&mut window),
+        json!({ "theme": "paper", "language": "en" })
+    );
+    assert!(Rc::as_ptr(&window.ui.state.plugins) != before);
+    // Any command saves it, if it is still in its field.
+    window.run("project.create", json!({ "name": "Biology" }));
+    assert!(
+        window
+            .names("concept")
+            .contains(&"Forgetting curves".into())
+    );
+}
+
+#[test]
+fn plugins_still_answer_after_a_change_of_language() {
+    let mut window = Window::scene("concept");
+    window.click("Settings");
+    window.click_on("combo-box", "Language");
+    window.click_on("list-box-option", "English");
+    saved(&mut window);
+    window.click("Close");
+    window.click("Bold");
+    let nodes = window.records("maps.node", None);
+    assert!(nodes.iter().any(|node| node.fields.contains_key("bold")));
+}
+
+#[test]
+fn a_choice_that_cannot_be_saved_does_not_apply() {
+    let mut window = Window::scene("settings-unreadable");
+    let before = theme(false).c.bg_base;
+
+    window.click_on("radio-button", "Mist");
+    window.wait(|nesso| nesso.settings.saving.is_empty());
+    window.frame();
+    let nesso = &window.ui.state;
+    assert!(nesso.refused.as_ref().unwrap().contains("settings.json"));
+    assert_eq!(nesso.settings.choices, Default::default());
+    assert_eq!(theme(false).c.bg_base, before);
+    assert_eq!(fs::read_to_string(file(&window)).unwrap(), "{ theme");
+
+    // The one of the message comes before the one of the dialog.
+    window.click("Close");
+    assert_eq!(window.ui.state.refused, None);
+    assert!(window.ui.state.settings.page.is_some());
+}
+
+#[test]
+fn the_settings_open_and_close_with_the_keyboard() {
+    let mut window = Window::scene("concept");
+    let page = |window: &Window| window.ui.state.settings.page;
+    window.shortcut(',');
+    assert_eq!(page(&window), Some(0));
+    // They keep the keys for themselves.
+    window.shortcut('k');
+    assert!(!window.ui.state.search.list.is_open());
+    window.click_on("list-item", "About");
+    assert_eq!(page(&window), Some(1));
+    window.press(Key::Escape);
+    assert_eq!(page(&window), None);
+
+    window.click("Settings");
+    window.click("Close");
+    assert_eq!(page(&window), None);
+    window.click("Settings");
+    window.click_at((20.0, 300.0));
+    assert_eq!(page(&window), None);
+
+    window.shortcut('k');
+    window.shortcut(',');
+    assert_eq!(page(&window), None);
+}

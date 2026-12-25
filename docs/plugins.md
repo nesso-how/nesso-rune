@@ -281,4 +281,4 @@ A theme is a plugin that is only data: the colors of the interface, light and da
 - All seven are required, in both, as `#rrggbb`. They are the names that views use, see "Colors" in "Views and sections". `surface` is behind the Explorer, `muted` is for less important text, and `primary` is for the main button and what is selected. Nesso works out the others from these, the dark presets too.
 - `text` and `muted` must be darker than `background` and `surface` in `light`, and lighter in `dark`, with a contrast of at least 4.5:1, as WCAG asks. Otherwise the theme is refused, and the error says which one to make lighter or darker.
 - There are no fonts, sizes, or shadows.
-- The person chooses one by its id, in `settings.json`: `{ "theme": "mist" }`. Without a choice it is Kernel.
+- The person chooses one in the settings, which keep its id. Without a choice it is Kernel.

@@ -21,8 +21,6 @@ fn the_window_reopens_as_it_was() {
     let mut window = open(&folder);
     window.click("New project");
     window.write("Biology");
-    // The tests start light.
-    window.click("Dark theme");
     window.shortcut('=');
     let normal = WindowPlacement {
         position: (-500, 40),
@@ -63,8 +61,6 @@ fn the_window_reopens_as_it_was() {
     assert_eq!(window.ui.state.place, Some(normal));
     assert_eq!(window.ui.state.graph.filter.to_json(), filter);
     assert!(window.ui.state.graph.closed.contains(&None));
-    window.click("Light theme");
-    assert_eq!(window.ui.state.dark, Some(false));
 
     // As after a restore, when the project may not be there.
     window.run("project.delete", json!({ "id": project }));

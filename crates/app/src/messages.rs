@@ -253,7 +253,10 @@ pub fn toasts(nesso: &Nesso, theme: &'static Theme) -> El {
             .on_press(retry);
         Some(toast(theme, key, Tone::Warning, title, Some(&why), [retry]))
     };
-    let refused = nesso.refused.as_deref().map(|why| {
+    // The settings show it themselves.
+    let refused = nesso.refused.as_deref();
+    let refused = refused.filter(|_| nesso.settings.page.is_none());
+    let refused = refused.map(|why| {
         let title = t!("notice.refused");
         let toast = toast(theme, "refused", Tone::Warning, title, Some(why), []);
         toast.on_close(|nesso: &mut Nesso| nesso.refused = None)

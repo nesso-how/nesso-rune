@@ -68,7 +68,6 @@ pub fn collect(nesso: &Nesso) -> Json {
         "explorer-open": nesso.sidebar.is_open(),
         "details-open": nesso.details.pane.is_open(),
         "window": place,
-        "dark": nesso.dark,
         "zoom": nesso.zoom.steps(),
     })
 }
@@ -82,9 +81,6 @@ pub fn apply(nesso: &mut Nesso, window: &Json) {
     nesso.graph.closed = closed.filter_map(read_id).collect();
     nesso.place = place(window);
     nesso.zoom = Zoom::new(window["zoom"].as_i64().unwrap_or_default());
-    if let Some(dark) = window["dark"].as_bool() {
-        nesso.set_dark(dark);
-    }
     let panes = [
         (&mut nesso.sidebar, "explorer", "explorer-open"),
         (&mut nesso.details.pane, "details", "details-open"),

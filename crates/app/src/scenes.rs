@@ -308,6 +308,19 @@ pub const SCENES: &[(&str, Scene)] = &[
         fs::remove_dir_all(folder.join("backups")).expect("the backups can be deleted");
         reload(n, &folder);
     }),
+    ("settings", |n| {
+        concept(n);
+        n.settings.page = Some(0);
+    }),
+    ("settings-about", |n| {
+        concept(n);
+        n.settings.page = Some(1);
+    }),
+    ("settings-unreadable", |n| {
+        concept(n);
+        n.settings.page = Some(0);
+        fs::write(n.data_folder().join("settings.json"), "{ theme").expect("the folder is there");
+    }),
 ];
 
 /// Shows the request of an agent, whose command has waited too long.

@@ -96,15 +96,15 @@ pub fn access(folder: &Path, name: &str) -> Result<Option<Access>, Error> {
     }
 }
 
-/// The person lets this agent do so much, from now on. Only for who has the document open, and one
-/// at a time: two together would lose a permission.
+/// The person lets this agent do so much, from now on. Only for who has the document open.
 pub fn allow(folder: &Path, name: &str, access: Access) -> Result<(), Error> {
-    let mut settings = settings::read(folder)?;
-    settings["agents"][name] = json!(match access {
-        Access::Read => "read",
-        Access::Edit => "edit",
-    });
-    settings::write(folder, &settings)
+    settings::change(folder, |settings| {
+        settings["agents"][name] = json!(match access {
+            Access::Read => "read",
+            Access::Edit => "edit",
+        });
+        Ok(())
+    })
 }
 
 #[cfg(test)]

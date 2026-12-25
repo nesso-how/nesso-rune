@@ -36,13 +36,19 @@ macro_rules! plural {
     }};
 }
 
-/// Speaks the first of these languages that Nesso has, or English. To call before the window
-/// opens, because the system's menus are named only then.
+/// Speaks the first of these languages that Nesso has, or English. If the window is open, its menus
+/// have to be set again.
 pub fn choose(languages: &[String]) {
     let language = TEXTS.negotiate(languages.iter().map(String::as_str));
     TEXTS.set_locale(language);
     rune::labels::set_locale(TEXTS.info().tag());
     rune::set_labels(label);
+}
+
+/// The one that [`choose`] would speak, like `en`.
+pub fn first_of(languages: &[String]) -> &'static str {
+    let language = TEXTS.negotiate(languages.iter().map(String::as_str));
+    CATALOG.locales()[language].id()
 }
 
 /// The one the texts are in, like `en`.

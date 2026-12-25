@@ -5,7 +5,7 @@ use crate::{
     filter::Filter,
     import,
     messages::Question,
-    search,
+    search, settings,
     window::{Nesso, panel_button, shortcut},
 };
 use nesso_core::{Document, Record, Value};
@@ -20,7 +20,7 @@ use nesso_ui::components::text_field::characters_left_over;
 use nesso_ui::components::tree::{
     self, Drag, DropMark, RowExtras, Tree, TreeItem, TreeModel, TreeRow,
 };
-use nesso_ui::{Theme, icons, plural, t, theme};
+use nesso_ui::{Theme, icons, plural, t};
 use rune::{El, Icon, InputBudget, Key, KeyEvent, PointerPress, Tx, col, el, icon, row, text};
 use serde_json::json;
 use std::sync::Arc;
@@ -377,11 +377,10 @@ pub fn toggle(nesso: &Nesso, theme: &'static Theme) -> El {
 }
 
 /// `start` is what the system's buttons take of the first row.
-pub fn view(nesso: &Nesso, dark: bool, start: f32, overlays: &mut Vec<El>) -> El {
+pub fn view(nesso: &Nesso, theme: &'static Theme, start: f32, overlays: &mut Vec<El>) -> El {
     if !nesso.sidebar.is_open() {
         return el();
     }
-    let theme = theme(dark);
     menu(nesso, theme, overlays);
     if let Some(name) = nesso.explorer.rows.editor() {
         let limit = name.max_len().unwrap_or(usize::MAX);
@@ -414,13 +413,8 @@ pub fn view(nesso: &Nesso, dark: bool, start: f32, overlays: &mut Vec<El>) -> El
         .on_press(|nesso: &mut Nesso| details::go(nesso, None, None));
     let top = [search.build(theme), graph.build(theme)];
     let rows = col().w_full().grow(1.0).min_h(0.0).px(8.0).pt(12.0);
-    let (sun_or_moon, label) = if dark {
-        (&icons::SUN, t!("explorer.light-theme"))
-    } else {
-        (&icons::MOON, t!("explorer.dark-theme"))
-    };
-    let switch = icon_button(sun_or_moon, label)
-        .on_press(move |nesso: &mut Nesso, _: &mut Tx| nesso.set_dark(!dark));
+    let settings = icon_button(&icons::SETTINGS, t!("settings")).on_press(settings::open);
+    let settings = settings.build(theme).key(settings::KEY);
     col()
         .w_full()
         .h_full()
@@ -438,7 +432,7 @@ pub fn view(nesso: &Nesso, dark: bool, start: f32, overlays: &mut Vec<El>) -> El
         ))
         .child(col().w_full().px(8.0).pt(12.0).gap(2.0).children(top))
         .child(rows.child(self::rows(nesso, theme)))
-        .child(row().w_full().px(8.0).py(8.0).child(switch.build(theme)))
+        .child(row().w_full().px(8.0).py(8.0).child(settings))
 }
 
 fn rows(nesso: &Nesso, theme: &'static Theme) -> El {
