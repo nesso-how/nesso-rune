@@ -8,13 +8,16 @@ pub use socket::{Answer, Waiting, listen};
 use crate::{
     Caller, Command, Error, ErrorCode, Plugins, Sources,
     agents::{NAMELESS, access, caller, no_permission, read_only},
-    commands::{commands, expected, find},
+    commands::{Returns, commands, expected, find},
     plugins::{Manifest, file, read_file},
     storage::{Storage, when_free},
 };
 use nesso_core::{ErrorCode as Core, FieldKind, Permissions, nesso_types};
 use serde_json::{Map, Number, Value as Json, json};
 use std::{collections::BTreeMap, fmt::Write, fs, io::Read, path::PathBuf};
+
+const ONLY_WINDOW: &str = "Only the window can draw its picture; ask the person to choose it from \
+                           the \"…\" menu at the top of the window";
 
 /// Who asks for something, and what.
 #[derive(Debug, PartialEq)]
@@ -211,7 +214,7 @@ impl Request {
                 }
             }
         }
-        Ok(command.dialogs.saves)
+        Ok(command.dialogs.returns.is_some())
     }
 
     /// The arguments that [`read`](Self::read) gives this for, without files or an input.
@@ -264,6 +267,9 @@ impl Request {
                 let (name, flags) = split(words);
                 let command = find(&name, plugins.commands())
                     .map_err(|error| plugins.why_missing(&name).unwrap_or(error))?;
+                if command.dialogs.returns == Some(Returns::Picture) {
+                    return Err(refuse(&format!("{}: {ONLY_WINDOW}", command.id)));
+                }
                 plugins.run(&command.id, params(&command, flags)?, caller, storage)
             }
             Asked::Help(_) => unreachable!("it needs no document"),
@@ -364,9 +370,11 @@ fn help(words: &[String], files: impl IntoIterator<Item = Sources>) -> Result<St
             };
             writeln!(text, "  --{name}  {expected}{optional}").ok();
         }
-        if command.dialogs.saves {
-            text += "Prints a file.";
-        }
+        text += match command.dialogs.returns {
+            None => "",
+            Some(Returns::File) => "Prints a file.",
+            Some(Returns::Picture) => ONLY_WINDOW,
+        };
     }
     Ok(text.trim_end().into())
 }

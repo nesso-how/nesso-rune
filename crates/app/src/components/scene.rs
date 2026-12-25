@@ -10,10 +10,22 @@ use nesso_ui::components::scene::{
     Action, Camera, DragPhase, Layer, SceneEvent, Targets, scene, with_controls,
 };
 use nesso_ui::{t, text_on, theme};
-use rune::{TextStyle, Tx};
+use rune::{TextStyle, Tx, el};
 use rune_psychoscript::{Data, HostNode, NodeArgs, Prop};
 use serde_json::json;
-use std::{mem, rc::Rc};
+use std::{cell::Cell, mem, rc::Rc};
+
+thread_local! {
+    /// While a view is drawn for a picture, the layers of its scene, once it has them.
+    static PICTURE: Cell<Option<Option<Vec<Layer>>>> = const { Cell::new(None) };
+}
+
+/// The layers of the scene that this draws, which is then empty, or none if it isn't a scene.
+pub fn layers_of<T>(draw: impl FnOnce() -> T) -> (T, Option<Vec<Layer>>) {
+    PICTURE.set(Some(None));
+    let drawn = draw();
+    (drawn, PICTURE.take().flatten())
+}
 
 pub fn node(camera: Rc<Camera>, handlers: Handlers) -> HostNode {
     HostNode::new("Scene", move |args| {
@@ -41,6 +53,10 @@ pub fn node(camera: Rc<Camera>, handlers: Handlers) -> HostNode {
              records; its opacity, optional, is a number from 0 to 1; its other sizes are numbers, \
              and dashed, drag, bold, italic, and strikethrough are true or false",
         )?;
+        if PICTURE.take().is_some() {
+            PICTURE.set(Some(Some(layers)));
+            return Ok(el());
+        }
         let fit = written(args, "fit")?.unwrap_or_default();
         let rect = |prop: &Prop| match prop {
             Prop::Data(rect) => list(rect, number)?.try_into().ok(),

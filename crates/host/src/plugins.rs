@@ -7,7 +7,7 @@ mod theme;
 
 use crate::{
     Caller, Command, Error, ErrorCode, Transaction,
-    commands::{Action, Dialogs, commands, find},
+    commands::{Action, Dialogs, Returns, commands, find},
     storage::Storage,
 };
 use functions::{Lent, Look, Reads, register};
@@ -17,7 +17,7 @@ use nesso_core::{Author, Name};
 use rune::{El, Tx};
 pub use rune_psychoscript::Sources;
 use rune_psychoscript::psychoscript::{CompileOptions, CompiledModule, Runtime};
-use rune_psychoscript::{Data, ErrorKind, LogLevel, Script, ScriptError, ScriptOptions};
+use rune_psychoscript::{Data, ErrorKind, HostCtx, LogLevel, Script, ScriptError, ScriptOptions};
 use serde_json::{Value as Json, json};
 use std::{
     any::Any,
@@ -115,6 +115,17 @@ pub struct Section {
     pub view: Option<String>,
     /// Whether it can be about more than one record.
     pub several: bool,
+}
+
+/// What a view or a section is drawn for.
+#[derive(Default)]
+pub struct Context<'a> {
+    pub project: Option<&'a str>,
+    pub selection: &'a [String],
+    /// The concepts cut from the project.
+    pub cut: &'a [String],
+    /// For a picture of it, and not for the screen.
+    pub picture: bool,
 }
 
 /// What a view has read since its plugin was enabled. It never shrinks: a drawing kept from before,
@@ -410,7 +421,10 @@ impl Plugins {
         let result = storage.lend(&name, &caller, |mut transaction| {
             let mut result = Ok(Json::Null);
             for (command, params) in commands {
-                if plugin.has_file(&command) {
+                if plugin
+                    .dialogs(&command)
+                    .is_some_and(|it| it.returns == Some(Returns::File) || it.opens.is_some())
+                {
                     let copy = self.copy(plugin);
                     (transaction, result, _) = copy.run_one(&command, params, transaction);
                 } else {
@@ -446,14 +460,12 @@ impl Plugins {
     }
 
     /// Draws one of [`views`](Self::views) or [`sections`](Self::sections), or gives it as it was
-    /// if nothing that it read has changed. `cut` are the concepts cut from the project. The error
-    /// says why it has stopped, until [`retry`](Self::retry).
+    /// if nothing that it read has changed, except for a picture. The error says why it has stopped,
+    /// until [`retry`](Self::retry); one that fails only for a picture stays on screen.
     pub fn draw<S: 'static>(
         &self,
         id: &str,
-        project: Option<&str>,
-        selection: &[String],
-        cut: &[String],
+        context: &Context,
         dark: bool,
         storage: &Storage,
     ) -> Result<El, String> {
@@ -463,11 +475,21 @@ impl Plugins {
         }
         let fail = |problem: String| {
             plugin.restart();
-            let mut problems = plugin.problems.borrow_mut();
-            problems.insert(id.into(), problem.clone());
+            if !context.picture {
+                let mut problems = plugin.problems.borrow_mut();
+                problems.insert(id.into(), problem.clone());
+            }
             problem
         };
-        let context = json!({ "project": project, "selection": selection, "cut": cut }).to_string();
+        let Context {
+            project,
+            selection,
+            cut,
+            picture,
+        } = context;
+        let context =
+            json!({ "project": project, "selection": selection, "cut": cut, "picture": picture });
+        let context = context.to_string();
         let mut seen = plugin.seen.borrow_mut();
         let seen = seen.entry(id.into()).or_default();
         let now = (self.clock)();
@@ -484,11 +506,13 @@ impl Plugins {
             return Err(fail("its code doesn't start".into()));
         };
         let (el, look) = plugin.look(storage, None, || {
-            let version = version.finish();
-            let script = &plugin.script;
-            script.render_fn_with::<S>(id, version, dark, &draw, |ctx| {
-                vec![ctx.new_str(short(id)), ctx.new_str(&context)]
-            })
+            let (version, script) = (version.finish(), &plugin.script);
+            let args = |ctx: &mut HostCtx| vec![ctx.new_str(short(id)), ctx.new_str(&context)];
+            if *picture {
+                script.try_render_fn_with::<S>(dark, &draw, args)
+            } else {
+                script.render_fn_with::<S>(id, version, dark, &draw, args)
+            }
         });
         // Nothing, if it wasn't drawn.
         seen.reads.parts.extend(look.reads.parts);
@@ -521,7 +545,10 @@ impl Plugins {
         let asked = look.asked.unwrap_or_default();
         // They could hold the window for seconds each, and what they return would be lost.
         let mut names = asked.commands.iter().map(|(command, _)| command);
-        let with_file = names.find(|command| plugin.has_file(command));
+        let with_file = names.find(|command| {
+            let dialogs = plugin.dialogs(command);
+            dialogs.is_some_and(|it| it.returns.is_some() || it.opens.is_some())
+        });
         let with_file = with_file.map(|command| {
             format!(
                 "{command} takes or returns a file, so an event can't run it; run one without a file"
@@ -573,10 +600,10 @@ impl Plugin {
         (answer, look)
     }
 
-    /// Whether this command of the plugin takes or gives a file.
-    fn has_file(&self, command: &str) -> bool {
-        let mut own = self.commands.iter();
-        own.any(|own| own.id == command && (own.dialogs.saves || own.dialogs.opens.is_some()))
+    /// Of this command of the plugin.
+    fn dialogs(&self, command: &str) -> Option<&Dialogs> {
+        let own = self.commands.iter().find(|own| own.id == command);
+        own.map(|own| &own.dialogs)
     }
 
     /// After a failure the script may not run otherwise, and its variables can be wrong. If this
@@ -595,7 +622,7 @@ impl Plugin {
     ) -> (Transaction, Result<Json, Error>, bool) {
         let text = params.to_string();
         let found = find(command, self.commands.clone());
-        let saves = found.as_ref().is_ok_and(|found| found.dialogs.saves);
+        let returns = found.as_ref().ok().and_then(|it| it.dialogs.returns);
         if let Err(error) = found.and_then(|found| found.read(params, transaction.document())) {
             return (transaction, Err(error), false);
         }
@@ -621,13 +648,21 @@ impl Plugin {
             )),
             (Ok(answer), None) => serde_json::from_str(answer.as_str().unwrap_or("null"))
                 .map_err(|error| error.to_string())
-                .and_then(|answer| match saves && file(&answer).is_none() {
-                    true => Err("it must return a file, as { name, contents }".into()),
-                    false => Ok(answer),
+                .and_then(|answer| match returns {
+                    Some(Returns::File) if file(&answer).is_none() => {
+                        Err("it must return a file, as { name, contents }".into())
+                    }
+                    Some(Returns::Picture) if file_name(&answer).is_none() => {
+                        Err("it must return the name of a picture, as { name }".into())
+                    }
+                    _ => Ok(answer),
                 })
                 .map_err(|problem| (ErrorCode::PluginFailed, problem)),
             // In the plugin or in `entry.js`, which writes the file once more as JSON.
-            (Err(error), None) if saves && error.message.contains("Invalid string length") => {
+            (Err(error), None)
+                if returns == Some(Returns::File)
+                    && error.message.contains("Invalid string length") =>
+            {
                 Err((
                     ErrorCode::FileTooLong,
                     "there is too much for one file; choose less, such as a single project, or a \
@@ -689,10 +724,12 @@ pub fn read_file(path: &Path) -> Result<String, Error> {
 
 /// The name and the contents of the file that a command returned.
 pub fn file(answer: &Json) -> Option<(&str, &str)> {
-    let [name, contents] = ["name", "contents"].map(|it| answer.get(it).and_then(Json::as_str));
-    // It goes in the folder that the person chooses.
-    let name = name.filter(|name| !name.is_empty() && !name.contains(['/', '\\']));
-    name.zip(contents)
+    file_name(answer).zip(answer.get("contents")?.as_str())
+}
+
+/// The name of the file or of the picture that a command returned, as the plugin wrote it.
+pub fn file_name(answer: &Json) -> Option<&str> {
+    answer.get("name")?.as_str()
 }
 
 /// The id of a command, a view, or a section without its plugin.

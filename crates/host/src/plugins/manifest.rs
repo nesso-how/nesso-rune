@@ -3,7 +3,7 @@
 use super::theme::Theme;
 use crate::{
     Command, Error, ErrorCode, Section, Sources, View,
-    commands::{Action, Dialogs, commands},
+    commands::{Action, Dialogs, Returns, commands},
     storage::json::read_field,
 };
 use nesso_core::{Field, FieldKind, Name, Permissions, RecordType, Types, nesso_types};
@@ -110,10 +110,11 @@ impl Manifest {
                 }
                 let mut params = object(&format!("{at}.params"), params)?;
                 let mut dialogs = dialogs(at, &mut params, language)?;
-                dialogs.saves = match json.get("returns") {
-                    None => false,
-                    Some(returns) if returns == "file" => true,
-                    Some(_) => return Err(format!("{at}.returns can only be \"file\"")),
+                dialogs.returns = match json.get("returns").map(Json::as_str) {
+                    None => None,
+                    Some(Some("file")) => Some(Returns::File),
+                    Some(Some("picture")) => Some(Returns::Picture),
+                    _ => return Err(format!("{at}.returns can be \"file\" or \"picture\"")),
                 };
                 Ok(Command {
                     id: full(name),

@@ -288,7 +288,7 @@ fn a_project_leaves_with_what_belongs_to_it() {
     apply(&mut nesso.storage, operations).unwrap();
     let params = json!({ "project": *uuid(2, 0), "include-personal": true });
     let answer = nesso.run("export.json", params.clone()).unwrap();
-    assert_eq!(answer["name"], "Sky day night.json");
+    assert_eq!(answer["name"], "Sky: day/night.json");
     let file = nesso.export(params);
     let expected = json!({
         "concept": 2, "maps.node": 2, "membership": 2, "notes.line": 1, "notes.page": 1,
@@ -533,6 +533,21 @@ proptest! {
     }
 }
 
+#[test]
+fn a_picture_has_only_a_name() {
+    let mut manifest = manifest();
+    manifest["commands"] = json!({ "draw": {
+        "label": "Draw", "params": { "name": "text" }, "returns": "picture"
+    } });
+    let mut nesso = Nesso::new();
+    let code = "exports.commands = { draw: ({ name }) => ({ [name]: 'Sky: 1/2' }) }";
+    nesso.add(&manifest, code).unwrap();
+    let mut draw = |name| nesso.run("tally.draw", json!({ "name": name }));
+    assert_eq!(draw("name"), Ok(json!({ "name": "Sky: 1/2" })));
+    let error = draw("title").unwrap_err();
+    assert!(error.message.contains("name of a picture"), "{error}");
+}
+
 /// A plugin that does the same in a command that returns a file, in one that takes it, in one
 /// without, and in a view.
 fn with_everywhere(code: &str) -> Nesso {
@@ -570,7 +585,7 @@ fn only_a_command_with_a_file_has_more_time() {
     let error = nesso.run("tally.plain", json!({})).unwrap_err();
     assert!(error.message.contains("too long"), "{error}");
     let (plugins, storage) = (&nesso.plugins, &nesso.storage);
-    let drawn = plugins.draw::<Nesso>("tally.views.slow", None, &[], &[], false, storage);
+    let drawn = plugins.draw::<Nesso>("tally.views.slow", &Context::default(), false, storage);
     let problem = drawn.err().unwrap();
     assert!(problem.contains("ran longer than"), "{problem}");
 }
@@ -589,7 +604,7 @@ fn only_a_command_with_a_file_has_more_memory() {
     let error = nesso.run("tally.plain", json!({})).unwrap_err();
     assert!(error.message.contains("too much memory"), "{error}");
     let (plugins, storage) = (&nesso.plugins, &nesso.storage);
-    let drawn = plugins.draw::<Nesso>("tally.views.slow", None, &[], &[], false, storage);
+    let drawn = plugins.draw::<Nesso>("tally.views.slow", &Context::default(), false, storage);
     let problem = drawn.err().unwrap();
     assert!(problem.contains("memory"), "{problem}");
 

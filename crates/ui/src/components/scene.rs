@@ -2,6 +2,10 @@
 //! The wheel and two fingers zoom around the pointer; dragging the empty space moves the plane, or
 //! draws a rectangle with Shift.
 
+mod picture;
+
+pub use picture::Picture;
+
 use super::{icon_button::icon_button, text_field::TextInput};
 use crate::{Theme, icons, text_on, theme_on};
 use rune::{
@@ -404,6 +408,106 @@ pub fn scene<S: 'static>(
     on_hover: Option<fn(&mut S, Option<String>)>,
     on_event: impl Fn(&mut S, SceneEvent, &mut Tx) + 'static,
 ) -> El {
+    let Drawn {
+        plane,
+        boxes,
+        lines,
+        written,
+    } = draw(camera, layers);
+
+    if !camera.follows {
+        camera.follow(boxes.iter().map(|(rect, _)| *rect));
+    }
+    let fits = if camera.follows {
+        !camera.moved.get()
+    } else {
+        *camera.fitted.borrow() != fit
+    };
+    if fits {
+        camera.fitted.replace(fit.into());
+        camera.show_all();
+    } else if let Some(rect) = reveal.filter(|_| camera.revealed.get() != reveal) {
+        camera.reveal(rect);
+    }
+    camera.revealed.set(reveal);
+
+    let boxes = Rc::new(boxes);
+    camera.boxes.replace(boxes.clone());
+    camera.texts.replace(written);
+    let targets = boxes.clone();
+    let hit = Rc::new(move |[x, y]: [f32; 2], reach: f32| {
+        let inside = |[left, top, w, h]: [f32; 4]| {
+            (left..left + w).contains(&x) && (top..top + h).contains(&y)
+        };
+        let inside = boxes.iter().rfind(|(rect, _)| inside(*rect));
+        let inside = inside.map(|(_, target)| target);
+        // Only the lines over it, which are hard to click otherwise.
+        let over = |target: &Target| inside.is_none_or(|inside| target.layer > inside.layer);
+        let over = lines.iter().filter(|(_, target)| over(target));
+        let near = over.map(|(points, target)| {
+            let away = distance_to_path([x, y], &curve(*points, [0.0; 2]));
+            (away, target)
+        });
+        let near = near.filter(|(away, _)| *away <= reach);
+        let nearest = near.min_by(|(a, _), (b, _)| a.total_cmp(b));
+        nearest.map(|(_, target)| target).or(inside).cloned()
+    });
+    let [sized, left, dragged] = [(); 3].map(|()| camera.clone());
+    let scene = match on_hover {
+        Some(on_hover) => hovers(el(), camera, hit.clone(), on_hover),
+        None => el(),
+    };
+    zooms(scene, camera)
+        .w_full()
+        .h_full()
+        .clip_rounded(0.0)
+        .on_layout_any(move |[_, _, w, h], tx| {
+            sized.size.set([w, h]);
+            sized.fit();
+            tx.live_only();
+        })
+        .on_unmount_any(move |_| {
+            left.hovered.take();
+            if left.follows {
+                return;
+            }
+            // It can come back as it was, without this function being called.
+            left.fitted.take();
+            left.fitting.set(Some(left.all.get()));
+            left.size.take();
+        })
+        .on_drag(move |state: &mut S, drag: &mut Drag, tx| {
+            match dragged.drag(drag, &targets, &*hit) {
+                Some(event) => on_event(state, event, tx),
+                None => tx.live_only(),
+            }
+        })
+        .child(
+            el().absolute(0.0, 0.0)
+                .origin(0.0, 0.0)
+                .live_scale(&camera.scale)
+                .live_offset(&camera.offset)
+                .instant_changes()
+                .child(dots(theme.c.border_base))
+                .children(plane),
+        )
+        .child(
+            el().absolute(0.0, 0.0)
+                .live_rect(&camera.drawn)
+                .fill(theme.alpha(theme.c.bg_icon_button_contrast, 0.08))
+                .border(1.0, theme.c.bg_icon_button_contrast),
+        )
+}
+
+/// What the layers become.
+struct Drawn {
+    plane: Vec<El>,
+    boxes: Vec<TargetBox>,
+    lines: Vec<([f32; 8], Target)>,
+    written: Vec<([f32; 2], TextStyle)>,
+}
+
+fn draw(camera: &Camera, layers: Vec<Layer>) -> Drawn {
     let mut boxes = Vec::new();
     let mut written = Vec::new();
     let mut lines = Vec::new();
@@ -510,94 +614,14 @@ pub fn scene<S: 'static>(
             }
         }
     }
-
-    if !camera.follows {
-        camera.follow(boxes.iter().map(|(rect, _)| *rect));
+    let plane = plane.into_iter().enumerate();
+    let plane = plane.map(|(at, (colors, shape))| shape.key(format!("{at} {colors:?}")));
+    Drawn {
+        plane: plane.collect(),
+        boxes,
+        lines,
+        written,
     }
-    let fits = if camera.follows {
-        !camera.moved.get()
-    } else {
-        *camera.fitted.borrow() != fit
-    };
-    if fits {
-        camera.fitted.replace(fit.into());
-        camera.show_all();
-    } else if let Some(rect) = reveal.filter(|_| camera.revealed.get() != reveal) {
-        camera.reveal(rect);
-    }
-    camera.revealed.set(reveal);
-
-    let boxes = Rc::new(boxes);
-    camera.boxes.replace(boxes.clone());
-    camera.texts.replace(written);
-    let targets = boxes.clone();
-    let hit = Rc::new(move |[x, y]: [f32; 2], reach: f32| {
-        let inside = |[left, top, w, h]: [f32; 4]| {
-            (left..left + w).contains(&x) && (top..top + h).contains(&y)
-        };
-        let inside = boxes.iter().rfind(|(rect, _)| inside(*rect));
-        let inside = inside.map(|(_, target)| target);
-        // Only the lines over it, which are hard to click otherwise.
-        let over = |target: &Target| inside.is_none_or(|inside| target.layer > inside.layer);
-        let over = lines.iter().filter(|(_, target)| over(target));
-        let near = over.map(|(points, target)| {
-            let away = distance_to_path([x, y], &curve(*points, [0.0; 2]));
-            (away, target)
-        });
-        let near = near.filter(|(away, _)| *away <= reach);
-        let nearest = near.min_by(|(a, _), (b, _)| a.total_cmp(b));
-        nearest.map(|(_, target)| target).or(inside).cloned()
-    });
-    let [sized, left, dragged] = [(); 3].map(|()| camera.clone());
-    let scene = match on_hover {
-        Some(on_hover) => hovers(el(), camera, hit.clone(), on_hover),
-        None => el(),
-    };
-    zooms(scene, camera)
-        .w_full()
-        .h_full()
-        .clip_rounded(0.0)
-        .on_layout_any(move |[_, _, w, h], tx| {
-            sized.size.set([w, h]);
-            sized.fit();
-            tx.live_only();
-        })
-        .on_unmount_any(move |_| {
-            left.hovered.take();
-            if left.follows {
-                return;
-            }
-            // It can come back as it was, without this function being called.
-            left.fitted.take();
-            left.fitting.set(Some(left.all.get()));
-            left.size.take();
-        })
-        .on_drag(move |state: &mut S, drag: &mut Drag, tx| {
-            match dragged.drag(drag, &targets, &*hit) {
-                Some(event) => on_event(state, event, tx),
-                None => tx.live_only(),
-            }
-        })
-        .child(
-            el().absolute(0.0, 0.0)
-                .origin(0.0, 0.0)
-                .live_scale(&camera.scale)
-                .live_offset(&camera.offset)
-                .instant_changes()
-                .child(dots(theme.c.border_base))
-                .children(
-                    plane
-                        .into_iter()
-                        .enumerate()
-                        .map(|(at, (colors, shape))| shape.key(format!("{at} {colors:?}"))),
-                ),
-        )
-        .child(
-            el().absolute(0.0, 0.0)
-                .live_rect(&camera.drawn)
-                .fill(theme.alpha(theme.c.bg_icon_button_contrast, 0.08))
-                .border(1.0, theme.c.bg_icon_button_contrast),
-        )
 }
 
 fn zooms(el: El, camera: &Rc<Camera>) -> El {

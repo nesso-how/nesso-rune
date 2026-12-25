@@ -395,7 +395,7 @@ function paste(project, { concepts, from, cut }) {
 }
 
 export const views = {
-  map(view, { project, selection, cut }) {
+  map(view, { project, selection, cut, picture }) {
     const { nodes, relations } = read(project, selection);
     for (const n of nodes) if (tried?.memberships.has(n.membership)) n.color = tried.color;
     const ids = new Set(selection);
@@ -447,7 +447,7 @@ export const views = {
       ...nodes.flatMap((n) => draw(n, isSelected(n) || n === to, cut.includes(n.id))),
       ...(pulled ? [] : dots),
       ...(source ? drawDot(CONNECT, [source.x + source.w, source.y]) : []),
-      ...connectHint(nodes, near.relations),
+      ...(picture ? [] : connectHint(nodes, near.relations)),
     ];
     // Not on another map, nor once undone: the same place again would then not move the map.
     const isThere = placed?.project === project && nodes.some(({ id }) => id === placed.id);
@@ -500,7 +500,7 @@ export const views = {
     };
     return (
       <Scene
-        layers={nodes.length ? layers : [hint(FIRST, 0, 0)]}
+        layers={nodes.length || picture ? layers : [hint(FIRST, 0, 0)]}
         fit={project}
         reveal={nodes.length ? (isThere ? placed.rect : undefined) : [-150, -10, 300, 20]}
         onClick={onClick}

@@ -10,9 +10,13 @@ const VIEW: &str = "tally.views.test";
 const OTHER: &str = r#"export const tag = () => <row />;"#;
 
 fn draw(nesso: &Nesso, _: &mut Cx<Nesso>) -> El {
+    let context = Context {
+        project: Some(CONCEPT),
+        ..Context::default()
+    };
     let view = nesso
         .plugins
-        .draw::<Nesso>(VIEW, Some(CONCEPT), &[], &[], false, &nesso.storage);
+        .draw::<Nesso>(VIEW, &context, false, &nesso.storage);
     view.unwrap_or_else(rune::text)
 }
 
@@ -28,6 +32,7 @@ impl Window {
             "test": { "label": "Test" },
             "open": { "label": "Open", "params": { "file": file } },
             "save": { "label": "Save", "returns": "file" },
+            "draw": { "label": "Draw", "returns": "picture" },
         });
         manifest["views"] = json!({ "test": { "label": "Test" } });
         let code = format!(
@@ -37,7 +42,7 @@ impl Window {
               return <Button onPress={{() => {{ {press} }}}}>Press</Button>;
             }};
             const command = () => state.command?.();
-            module.exports = {{ views: {{ test }}, commands: {{ test: command, open: command, save: command }} }};"#
+            module.exports = {{ views: {{ test }}, commands: {{ test: command, open: command, save: command, draw: command }} }};"#
         );
         let files = Sources::new()
             .with("package.json", package(&manifest))
@@ -217,6 +222,23 @@ fn a_view_that_fails_says_why_until_it_is_tried_again() {
 }
 
 #[test]
+fn a_view_that_fails_only_for_a_picture_stays_on_screen() {
+    let mut window = Window::new("if (ctx.picture) null.x", "");
+    let nesso = &window.0.state;
+    let context = Context {
+        project: Some(CONCEPT),
+        picture: true,
+        ..Context::default()
+    };
+    let drawn = nesso
+        .plugins
+        .draw::<Nesso>(VIEW, &context, false, &nesso.storage);
+    assert!(drawn.err().unwrap().contains("init.tsx"));
+    window.frame();
+    assert_eq!(window.problem(), None);
+}
+
+#[test]
 fn an_event_that_fails_says_why_and_stops_nothing() {
     for (code, problem) in [
         (r#"nesso.run("concept.create")"#, "only the commands of"),
@@ -231,6 +253,10 @@ fn an_event_that_fails_says_why_and_stops_nothing() {
         (
             r#"nesso.run("tally.save")"#,
             "tally.save takes or returns a file",
+        ),
+        (
+            r#"nesso.run("tally.draw")"#,
+            "tally.draw takes or returns a file",
         ),
         ("nesso.apply([])", "by running a command"),
         ("nesso.select([1])", "a list of ids"),

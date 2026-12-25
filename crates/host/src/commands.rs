@@ -26,8 +26,17 @@ pub struct Dialogs {
     pub labels: BTreeMap<Name, String>,
     /// The parameter that is the text of a file, and the extensions it can have.
     pub opens: Option<(Name, Vec<Name>)>,
-    /// The answer is a file, as `{ name, contents }`.
-    pub saves: bool,
+    pub returns: Option<Returns>,
+}
+
+/// What a command gives to save, instead of an answer.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Returns {
+    /// See [`file`](crate::file).
+    File,
+    /// Of what the center of the window shows. The answer has only its
+    /// [`file_name`](crate::file_name), without what Nesso adds.
+    Picture,
 }
 
 #[derive(Clone, Copy)]

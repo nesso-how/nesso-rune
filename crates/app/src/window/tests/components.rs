@@ -3,7 +3,7 @@
 use super::*;
 use nesso_host::Sources;
 
-fn plugin(package: &str, code: &str) -> Window {
+pub fn plugin(package: &str, code: &str) -> Window {
     let mut window = Window::scene("concept");
     let files = Sources::new()
         .with("package.json", package)
