@@ -5,7 +5,7 @@ This repo is a redesign of [Nesso](https://github.com/nesso-how/nesso), the desk
 The basic app works, also with agents. You can try it on a Mac with Apple silicon from the [releases](https://github.com/nesso-how/nesso-rune/releases), but not for real work yet: a new version may not open the document of the one before. For that, get the [current app](https://github.com/nesso-how/nesso).
 
 <!-- Made by scripts/animation.py: run it again when the interface shown here changes. -->
-<img src=".github/app.webp" width="840" alt="A project about learning: a note written in Markdown, a new relation on the map, a review, and the graph of every concept.">
+<img src="https://raw.githubusercontent.com/nesso-how/nesso-rune/media/app.webp" width="840" alt="A project about learning: an agent asks for permission and adds concepts to the map, then come a note written in Markdown, a new relation, a review, and the graph of every concept.">
 
 ## What changes
 
