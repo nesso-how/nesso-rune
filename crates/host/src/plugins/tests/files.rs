@@ -562,7 +562,7 @@ fn only_a_command_with_a_file_has_more_time() {
         for (const start = Date.now(); forever || Date.now() - start < 400; ) {}
         return { name: "all.txt", contents: "" };"#,
     );
-    nesso.plugins.file_time = Duration::from_secs(3600);
+    nesso.plugins.file_limits.time = Duration::from_secs(3600);
     nesso.run("tally.file", json!({})).unwrap();
     nesso.run("tally.open", json!({ "text": "" })).unwrap();
 
@@ -576,10 +576,35 @@ fn only_a_command_with_a_file_has_more_time() {
 }
 
 #[test]
+fn only_a_command_with_a_file_has_more_memory() {
+    let mut nesso = with_everywhere(
+        r#"const forever = nesso.list("project").length > 0;
+        if (forever) nesso.run("project.create", { name: "Lost" });
+        const all = [];
+        for (let mb = 0; forever || mb < 100; mb++) all.push(new Uint8Array(1 << 20));
+        return { name: "all.txt", contents: "" };"#,
+    );
+    nesso.run("tally.file", json!({})).unwrap();
+    nesso.run("tally.open", json!({ "text": "" })).unwrap();
+    let error = nesso.run("tally.plain", json!({})).unwrap_err();
+    assert!(error.message.contains("too much memory"), "{error}");
+    let (plugins, storage) = (&nesso.plugins, &nesso.storage);
+    let drawn = plugins.draw::<Nesso>("tally.views.slow", None, &[], &[], false, storage);
+    let problem = drawn.err().unwrap();
+    assert!(problem.contains("memory"), "{problem}");
+
+    nesso.run("project.create", json!({ "name": "" })).unwrap();
+    let before = described(&nesso);
+    let error = nesso.run("tally.file", json!({})).unwrap_err();
+    assert!(error.message.contains("too much memory"), "{error}");
+    assert_eq!(described(&nesso), before);
+}
+
+#[test]
 fn a_command_with_a_file_that_never_ends_changes_nothing() {
     let code = r#"nesso.run("project.create", { name: "Lost" }); while (true) {}"#;
     let mut nesso = with_everywhere(code);
-    nesso.plugins.file_time = TIME;
+    nesso.plugins.file_limits.time = LIMITS.time;
     let before = nesso.records();
     let error = nesso.run("tally.file", json!({})).unwrap_err();
     assert!(error.message.contains("too long"), "{error}");

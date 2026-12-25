@@ -243,7 +243,8 @@ If `from` is the open project and they weren't cut, it makes copies. What it doe
 ## Limits
 
 - A plugin reaches no files, network, or processes. It can use 64 MB, and 250 ms at a time. Only the time of its own code counts, not that of the functions of `nesso`.
-- **A command that takes or returns a file has 5 seconds,** and the same 64 MB. It runs in a copy of the plugin, started for that command alone, so it doesn't see the variables that the plugin keeps, nor leave any. Everything else in the plugin still has 250 ms.
+- **A command that takes or returns a file has 256 MB and 5 seconds.** It runs in a copy of the plugin, started for that command alone, so it doesn't see the variables that the plugin keeps, nor leave any. Everything else in the plugin still has 64 MB and 250 ms.
+- **A text that the code makes can't pass 16 MB,** whatever the memory. This also counts for what a command returns and what it gives to `apply`, which are written as JSON. A file that a command takes can be larger, but not 64 MB or more.
 - It starts once and keeps its variables. **After a failure of a view or an event, or past a limit, it starts again,** and all its views lose what they kept there.
 - **If a view fails while it is drawn,** the reason takes its place, with "Try again". It is never tried again by itself, or a slow view would block the window at every change. The rest of the plugin still works.
 - **If an event fails,** nothing of what it asked for is done, and a notice says why.

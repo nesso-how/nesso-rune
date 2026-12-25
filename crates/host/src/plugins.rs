@@ -39,11 +39,25 @@ const SCRIPT: &str = "run";
 
 const MINUTE: i64 = 60_000;
 
-/// How long a script can run at a time.
-const TIME: Duration = Duration::from_millis(250);
+/// What a script can use.
+#[derive(Clone, Copy)]
+struct Limits {
+    /// How long it can run at a time.
+    time: Duration,
+    /// In bytes.
+    memory: usize,
+}
 
-/// The same for a command that takes or gives a file.
-const FILE_TIME: Duration = Duration::from_secs(5);
+const LIMITS: Limits = Limits {
+    time: Duration::from_millis(250),
+    memory: 64 << 20,
+};
+
+/// For a command that takes or gives a file.
+const FILE_LIMITS: Limits = Limits {
+    time: Duration::from_secs(5),
+    memory: 256 << 20,
+};
 
 /// The plugins that are enabled.
 pub struct Plugins {
@@ -56,8 +70,8 @@ pub struct Plugins {
     around: Around,
     language: &'static str,
     pub(crate) clock: fn() -> i64,
-    /// [`FILE_TIME`], except in tests.
-    file_time: Duration,
+    /// [`FILE_LIMITS`], except in tests.
+    file_limits: Limits,
 }
 
 /// What the window does with an event of a plugin: from its own state, it calls
@@ -150,7 +164,7 @@ impl Plugins {
             around,
             language,
             clock,
-            file_time: FILE_TIME,
+            file_limits: FILE_LIMITS,
         }
     }
 
@@ -194,7 +208,7 @@ impl Plugins {
             permissions: manifest.permissions,
             visit: None,
         };
-        let mut plugin = self.start(&id, files, caller, None, TIME);
+        let mut plugin = self.start(&id, files, caller, None, LIMITS);
         let (exported, _) = query(&plugin.script, "exported", []);
         let exported =
             exported.map_err(|error| refuse(plugin.script.error().unwrap_or(error).message))?;
@@ -238,7 +252,7 @@ impl Plugins {
         files: Sources,
         caller: Caller,
         program: Option<CompiledModule>,
-        time: Duration,
+        limits: Limits,
     ) -> Plugin {
         let lent = Rc::<RefCell<Lent>>::default();
         let logged = Rc::<RefCell<Option<String>>>::default();
@@ -248,7 +262,8 @@ impl Plugins {
         let (language, clock) = (self.language, self.clock);
         let options = self.options.clone();
         let options = options
-            .time_limit(time)
+            .time_limit(limits.time)
+            .memory_limit(limits.memory)
             .setup(move |host| {
                 let nesso = register(host, functions.clone(), impersonal.clone(), language, clock);
                 if let Some(program) = program.clone() {
@@ -295,7 +310,7 @@ impl Plugins {
         let program = Runtime::make().compile_module_with(code, SCRIPT, &options);
         let program = program.map_err(|error| failed(ScriptError::from(error).message))?;
         let files = Sources::single(r#"exports.commands = { run: require("program") }"#);
-        let mut script = self.start(&SCRIPT.into(), files, caller.clone(), Some(program), TIME);
+        let mut script = self.start(&SCRIPT.into(), files, caller.clone(), Some(program), LIMITS);
         script.commands.push(Command {
             id: SCRIPT.into(),
             label: SCRIPT.into(),
@@ -413,11 +428,11 @@ impl Plugins {
         result
     }
 
-    /// The plugin started again, for one command with a file. The time limit is of a whole script,
-    /// so this way what else the plugin does can't have the longer one.
+    /// The plugin started again, for one command with a file. The limits are of a whole script, so
+    /// this way what else the plugin does can't have the wider ones.
     fn copy(&self, plugin: &Plugin) -> Plugin {
         let (name, files) = (plugin.script.name().into(), plugin.script.sources());
-        let mut copy = self.start(&name, files, plugin.caller.clone(), None, self.file_time);
+        let mut copy = self.start(&name, files, plugin.caller.clone(), None, self.file_limits);
         copy.commands.clone_from(&plugin.commands);
         copy
     }
@@ -646,7 +661,8 @@ fn query<const N: usize>(
     (answer.and_then(|answer| alive.map(|()| answer)), stopped)
 }
 
-/// The text of a file for a command. No script has the memory for more than this.
+/// The text of a file for a command. The script holds it twice, in its parameters and by itself, so
+/// a larger one would leave it too little of [`FILE_LIMITS`] to work with.
 pub fn read_file(path: &Path) -> Result<String, Error> {
     const MOST: u64 = 64 << 20;
     let mut text = String::new();
