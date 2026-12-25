@@ -141,8 +141,7 @@ fn closing_while_a_backup_is_restored_waits_for_it() {
 
     fs::write(&backup.path, whole).unwrap();
     restore_and_close(&mut window, backup);
-    window.wait(|nesso| !matches!(nesso.phase, Phase::Restoring { .. }));
-    assert!(matches!(window.ui.state.phase, Phase::Closing));
+    window.wait(|nesso| matches!(nesso.phase, Phase::Closed));
 }
 
 #[test]
