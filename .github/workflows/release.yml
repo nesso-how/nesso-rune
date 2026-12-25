@@ -1,0 +1,78 @@
+name: Release
+
+# Started by hand, it makes the same files to try, without a release.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check that the tag is the version of the app
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(cargo metadata --format-version 1 --no-deps --locked | jq -r '.packages[] | select(.name == "nesso-app").version')
+          if [[ $GITHUB_REF_NAME != "v$version" ]]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but crates/app/Cargo.toml says $version."
+            exit 1
+          fi
+      - uses: Swatinem/rust-cache@v2
+      # The same revision as the app.
+      - name: Install the rune command
+        run: |
+          revision=$(sed -n 's/^rune = .*rev = "\([0-9a-f]*\)".*/\1/p' Cargo.toml)
+          cargo install --locked --git https://github.com/anomalyco/rune --rev "$revision" rune-cli
+      - name: Get what signs the app
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          ID: ${{ secrets.APPLE_ID }}
+          PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          keychain=$RUNNER_TEMP/release.keychain-db
+          keychain_password=$(openssl rand -hex 32)
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          base64 -d <<<"$CERTIFICATE" >"$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ { print $2; exit }')
+          if [[ -z $identity ]]; then
+            echo "::error::APPLE_CERTIFICATE has no valid Developer ID Application certificate with its private key."
+            exit 1
+          fi
+          echo "APPLE_SIGN_IDENTITY=$identity" >>"$GITHUB_ENV"
+          xcrun notarytool store-credentials nesso --apple-id "$ID" --password "$PASSWORD" --team-id "$TEAM_ID"
+      - name: Build, sign, and have Apple approve it
+        env:
+          APPLE_NOTARY_PROFILE: nesso
+        run: rune bundle -p nesso-app --format app,dmg --notarize
+      - name: Check it as a Mac that downloads it does
+        run: |
+          app="target/bundle/Nesso Next.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          spctl --assess --type execute --verbose=2 "$app"
+          xcrun stapler validate target/bundle/*.dmg
+          "$app/Contents/MacOS/nesso" help >/dev/null
+      - if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v7
+        with:
+          name: nesso-macos
+          path: target/bundle/*.dmg
+          if-no-files-found: error
+      - if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" target/bundle/*.dmg --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
