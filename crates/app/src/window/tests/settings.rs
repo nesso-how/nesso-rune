@@ -46,6 +46,19 @@ fn a_choice_applies_once_saved_and_keeps_what_is_written() {
 }
 
 #[test]
+fn plugins_still_answer_after_a_change_of_language() {
+    let mut window = Window::scene("concept");
+    window.click("Settings");
+    window.click_on("combo-box", "Language");
+    window.click_on("list-box-option", "English");
+    saved(&mut window);
+    window.click("Close");
+    window.click("Bold");
+    let nodes = window.records("maps.node", None);
+    assert!(nodes.iter().any(|node| node.fields.contains_key("bold")));
+}
+
+#[test]
 fn a_choice_that_cannot_be_saved_does_not_apply() {
     let mut window = Window::scene("settings-unreadable");
     let before = theme(false).c.bg_base;

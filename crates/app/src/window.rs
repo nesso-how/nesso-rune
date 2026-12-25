@@ -558,7 +558,6 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
             }))
     };
     overlays.push(messages::toasts(nesso, theme));
-    messages::question(nesso, theme, &mut overlays);
     let window = match &nesso.phase {
         Phase::Opening => main((system.leading, system.trailing), el(), Vec::new(), None),
         Phase::NotOpen(why) => {
@@ -617,6 +616,8 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
             split.build(theme)
         }
     };
+    // Over everything: it can come while another dialog is open.
+    messages::question(nesso, theme, &mut overlays);
     if let Some(at) = nesso.plugins.next_draw() {
         cx.wake_at_unix(at);
     }

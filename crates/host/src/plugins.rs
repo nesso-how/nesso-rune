@@ -28,6 +28,7 @@ use std::{
     io::{self, Read},
     path::Path,
     rc::Rc,
+    sync::atomic::{AtomicU64, Ordering},
     time::Duration,
 };
 pub use theme::Theme;
@@ -85,6 +86,8 @@ struct Plugin {
     /// The permissions of what it does, and the author when a person starts it.
     caller: Caller,
     script: Script,
+    /// Another each time one starts, so what Rune keeps of one is never shown for the next.
+    start: u64,
     lent: Rc<RefCell<Lent>>,
     /// By view or section.
     seen: RefCell<BTreeMap<String, Seen>>,
@@ -205,7 +208,7 @@ impl Plugins {
             return Err(refuse("another one with this id is already enabled".into()));
         }
         if manifest.theme.is_some() {
-            let problem = "a theme is only data, so it isn't enabled; choose it in settings.json";
+            let problem = "a theme is only data, so it isn't enabled; choose it in the settings";
             return Err(refuse(problem.into()));
         }
         let init = files.entry_path().to_owned();
@@ -265,6 +268,7 @@ impl Plugins {
         program: Option<CompiledModule>,
         limits: Limits,
     ) -> Plugin {
+        static STARTS: AtomicU64 = AtomicU64::new(0);
         let lent = Rc::<RefCell<Lent>>::default();
         let logged = Rc::<RefCell<Option<String>>>::default();
         let (functions, log) = (lent.clone(), logged.clone());
@@ -299,6 +303,7 @@ impl Plugins {
             sections: Vec::new(),
             caller,
             script: Script::with_options(name, files.entry(ENTRY), options),
+            start: STARTS.fetch_add(1, Ordering::Relaxed),
             lent,
             seen: RefCell::default(),
             logged,
@@ -497,7 +502,8 @@ impl Plugins {
             seen.version += 1;
         }
         let mut version = DefaultHasher::new();
-        (plugin.script.version(), &context, seen.version).hash(&mut version);
+        (plugin.start, plugin.script.version()).hash(&mut version);
+        (&context, seen.version).hash(&mut version);
         let draw = plugin.script.module().and_then(|module| {
             let draw = plugin.script.with_ctx(|ctx| module.get_fn(ctx, "draw"));
             draw.flatten()

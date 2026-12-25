@@ -166,16 +166,9 @@ fn save(nesso: &Nesso, agent: String, access: Access) {
     });
 }
 
-/// The first request without an answer. None while an answer is being written: [`allow`] writes one
-/// at a time.
+/// The first request without an answer.
 pub fn request(nesso: &Nesso, theme: &'static Theme) -> Option<Toast> {
     let mut requests = nesso.agents.requests.iter();
-    if requests
-        .clone()
-        .any(|(_, phase)| matches!(phase, Phase::Saving(..)))
-    {
-        return None;
-    }
     let (agent, _) = requests.find(|(_, phase)| matches!(phase, Phase::Asked(_)))?;
     let answers = [
         (t!("agent.refuse"), None),

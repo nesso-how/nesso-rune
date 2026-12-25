@@ -124,19 +124,6 @@ fn read_only_and_a_refusal_are_not_asked_again() {
 }
 
 #[test]
-fn nobody_else_asks_while_an_answer_is_written() {
-    let mut window = Window::scene("concept");
-    window.update(|nesso| {
-        let saving = Request::Saving(Access::Read, Vec::new());
-        nesso.agents.requests.push(("gpt".into(), saving));
-        ask(nesso);
-    });
-    assert!(!asks(&window));
-    window.update(|nesso| nesso.agents.requests[0].1 = Request::Quiet);
-    assert!(asks(&window));
-}
-
-#[test]
 fn a_double_click_does_not_answer_the_next_request() {
     let mut window = Window::scene("agent");
     window.update(|nesso| {
