@@ -236,8 +236,13 @@ pub fn for_a_file(name: &str) -> String {
         parts.collect::<Vec<_>>().join(" ")
     };
     // Apart, so that no space is left before the extension.
-    match name.rsplit_once('.') {
-        Some((name, extension)) => format!("{}.{}", clean(name), clean(extension)),
+    match name
+        .rsplit_once('.')
+        .map(|(name, end)| (clean(name), clean(end)))
+    {
+        // With no name the file would be hidden.
+        Some((name, extension)) if name.is_empty() => format!("Nesso.{extension}"),
+        Some((name, extension)) => format!("{name}.{extension}"),
         None => clean(name),
     }
 }

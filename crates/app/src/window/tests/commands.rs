@@ -290,6 +290,7 @@ fn the_name_of_a_file_has_only_what_it_can() {
         (" Map: 1/2\t\"new\"? .json", "Map 1 2 new.json"),
         ("Day/night", "Day night"),
         ("What?", "What"),
+        ("???.json", "Nesso.json"),
     ] {
         assert_eq!(for_a_file(name), expected);
     }
