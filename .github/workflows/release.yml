@@ -1,29 +1,44 @@
 name: Release
 
-# Started by hand, it makes the same files to try, without a release.
+# Publishes the version in crates/app/Cargo.toml once it is on main, if it isn't out yet. Started by
+# hand, it does the same, or only makes the files to try.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths: [crates/app/Cargo.toml]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# One at a time, so the same version is never published twice.
+concurrency: release
+
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      new: ${{ steps.version.outputs.new }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: version
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(cargo metadata --format-version 1 --no-deps --locked | jq -r '.packages[] | select(.name == "nesso-app").version')
+          released=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+          if ! grep -qxF "v$version" <<<"$released"; then
+            echo "new=v$version" >>"$GITHUB_OUTPUT"
+          fi
   macos:
+    needs: version
+    if: needs.version.outputs.new || github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v6
-      - name: Check that the tag is the version of the app
-        if: github.ref_type == 'tag'
-        run: |
-          version=$(cargo metadata --format-version 1 --no-deps --locked | jq -r '.packages[] | select(.name == "nesso-app").version')
-          if [[ $GITHUB_REF_NAME != "v$version" ]]; then
-            echo "::error::The tag is $GITHUB_REF_NAME, but crates/app/Cargo.toml says $version."
-            exit 1
-          fi
       - uses: Swatinem/rust-cache@v2
       # The same revision as the app.
       - name: Install the rune command
@@ -85,7 +100,7 @@ jobs:
               "darwin-aarch64": { url: "\($url)/\($archive)", $sha256, $size },
               "macos-arm64-dmg": { url: "\($url)/nesso-macos-aarch64.dmg" }
             } }' >latest.json
-      - if: github.ref_type != 'tag'
+      - if: '!needs.version.outputs.new'
         uses: actions/upload-artifact@v7
         with:
           name: nesso-macos
@@ -95,9 +110,12 @@ jobs:
             target/bundle/latest.json
           if-no-files-found: error
       # It stays a draft until every file is there, so nobody finds a release without `latest.json`.
-      - if: github.ref_type == 'tag'
+      # Its notes are the news that the app shows, then the pull requests.
+      - if: needs.version.outputs.new
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.new }}
         run: |
+          news=$(awk '/^### / { n++; next } n == 1' crates/app/news/en.md)
           cd target/bundle
-          gh release create "$GITHUB_REF_NAME" *.dmg *.tar.zst latest.json --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+          gh release create "$TAG" *.dmg *.tar.zst latest.json --target "$GITHUB_SHA" --title "$TAG" --notes "$news" --generate-notes

@@ -13,10 +13,12 @@ pub(super) fn fill(
     buttons: impl IntoIterator<Item = El>,
 ) -> Dialog {
     let buttons = row().w_full().gap(8.0).justify_end().children(buttons);
+    // In a short window what scrolls in it gets shorter, and the buttons stay.
+    let all = col().w_full().shrink().min_h(0.0).gap(20.0);
     dialog
         .width(400.0)
         .fit()
         .close_button(false)
         .body_padded(true)
-        .child(col().w_full().gap(20.0).children(body).child(buttons))
+        .child(all.children(body).child(buttons))
 }

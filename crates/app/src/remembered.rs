@@ -3,6 +3,7 @@
 
 use crate::{
     filter::{Filter, read_id},
+    news::{News, VERSION},
     window::Nesso,
     zoom::Zoom,
 };
@@ -60,6 +61,7 @@ pub fn collect(nesso: &Nesso) -> Json {
     });
     let closed: Vec<_> = nesso.graph.closed.iter().map(Option::as_deref).collect();
     json!({
+        "version": VERSION,
         "project": nesso.explorer.open,
         "filter": nesso.graph.filter.to_json(),
         "closed-groups": closed,
@@ -75,6 +77,7 @@ pub fn collect(nesso: &Nesso) -> Json {
 
 /// Before the document opens, which then closes the project if it isn't there any more.
 pub fn apply(nesso: &mut Nesso, window: &Json) {
+    nesso.news = News::since(window);
     nesso.explorer.open = window["project"].as_str().map(str::to_owned);
     let closed = window["explorer-closed"].as_array().into_iter().flatten();
     let closed = closed.filter_map(|id| id.as_str().map(str::to_owned));

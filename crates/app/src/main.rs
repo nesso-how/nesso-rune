@@ -18,6 +18,7 @@ mod graph;
 mod import;
 mod layout;
 mod messages;
+mod news;
 mod plugins;
 mod remembered;
 mod scenes;

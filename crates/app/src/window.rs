@@ -13,6 +13,7 @@ use crate::{
     graph::{self, Graph},
     import::{self, Importing},
     messages::{self, About, Done, Question, explain},
+    news::{self, News},
     plugins::{self, Handled, Handlers},
     remembered,
     search::{self, Search},
@@ -84,6 +85,7 @@ pub struct Nesso {
     /// The view of the open project, the first until the person chooses.
     pub view: Option<String>,
     pub updates: Updates,
+    pub news: News,
 }
 
 pub enum Phase {
@@ -219,6 +221,7 @@ impl Nesso {
             zoom: Zoom::default(),
             view: None,
             updates: Updates::default(),
+            news: News::default(),
         }
     }
 
@@ -242,6 +245,7 @@ impl Nesso {
             || self.search.list.is_open()
             || self.import.phase.is_open()
             || self.settings.page.is_some()
+            || self.news.is_open
             || matches!(self.commands.phase, commands::Phase::Asking(_))
     }
 
@@ -705,6 +709,7 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
             commands::view(nesso, theme, &mut overlays);
             colors::view(nesso, theme, &mut overlays);
             settings::view(nesso, theme, &mut overlays);
+            news::view(nesso, theme, &mut overlays);
             let side = explorer::view(nesso, theme, system.leading, &mut overlays);
             let panel = details::view(nesso, theme, system.trailing, &mut overlays);
             let (mut actions, content) = if nesso.explorer.open.is_some() {
