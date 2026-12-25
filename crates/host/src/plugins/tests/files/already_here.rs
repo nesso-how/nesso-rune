@@ -157,6 +157,20 @@ fn of_two_concepts_alike_the_one_of_the_file_is_used() {
     assert!(members.iter().all(|it| it.fields["concept"] != to(&first)));
     assert_eq!(members.len(), 4);
 
+    // One that isn't here any more doesn't take the place of the other.
+    let all = nesso.export(json!({}));
+    let count = |nesso: &Nesso, name| {
+        let records = nesso.storage.document().list(name, &Fields::new());
+        records.unwrap().len()
+    };
+    let gone = Operation::Delete { id: first.clone() };
+    apply(&mut nesso.storage, vec![gone]).unwrap();
+    nesso.import(&all).unwrap();
+    assert_eq!(
+        (count(&nesso, "concept"), count(&nesso, "relation")),
+        (3, 1)
+    );
+
     // Two of the file never become the same one.
     for node in file["@graph"].as_array_mut().unwrap() {
         if node["fields"]["name"] == "Sun" {
@@ -164,8 +178,44 @@ fn of_two_concepts_alike_the_one_of_the_file_is_used() {
         }
     }
     nesso.import(&file).unwrap();
-    let relations = nesso.storage.document().list("relation", &Fields::new());
-    assert_eq!(relations.unwrap().len(), 2);
+    assert_eq!(count(&nesso, "relation"), 2);
+}
+
+/// Whatever the order of the file, which is that of the ids.
+#[test]
+fn records_in_a_chain_are_found_again() {
+    let fields = json!({
+        "concept": { "ref": "concept" }, "parent": { "ref": "tree.card", "optional": true },
+    });
+    let manifest = json!({
+        "id": "tree",
+        "api": "0.1",
+        "label": "Tree",
+        "types": { "card": { "version": 1, "fields": fields } },
+        "read": ["concept"],
+    });
+    for order in [[0, 1, 2], [2, 1, 0], [1, 2, 0]] {
+        let mut nesso = open(&["export", "import"]);
+        nesso.add(&manifest, "").unwrap();
+        let concept = uuid(3, 0);
+        let mut operations = vec![create("concept", concept.clone(), [("name", text("Sun"))])];
+        let mut parent = None;
+        for n in order {
+            let mut card = Fields::from([("concept".into(), Value::Ref(concept.clone()))]);
+            card.extend(parent.map(|id| ("parent".into(), Value::Ref(id))));
+            parent = Some(uuid(7, n));
+            operations.push(Operation::Create {
+                type_name: "tree.card".into(),
+                id: parent.clone(),
+                fields: card,
+            });
+        }
+        apply(&mut nesso.storage, operations).unwrap();
+        let before = described(&nesso);
+        let file = nesso.export(json!({}));
+        nesso.import(&file).unwrap();
+        assert_eq!(described(&nesso), before, "{order:?}");
+    }
 }
 
 /// Records with more than one reference, which can also come back to them.

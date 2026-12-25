@@ -109,17 +109,20 @@ function sameConcepts(records: Item[]) {
     here.set(fields.name, [...(here.get(fields.name) ?? []), id]);
   }
   const same = new Map<string, string>();
-  for (const { id, type, fields } of records) {
-    // Two that nobody named yet aren't the same one.
-    if (type !== "concept" || !String(fields.name).trim()) continue;
-    const others = here.get(fields.name) ?? [];
-    const alike = others.filter((it) => (nesso.get(it, ["note"]).fields.note ?? "") === (fields.note ?? ""));
-    // If several are, the one that the file comes from.
-    const found = alike.includes(id) ? id : alike[0];
-    if (!found) continue;
+  const take = (id: string, name: unknown, found: string) => {
     same.set(id, found);
     // Each only once, or two relations of the file could become the same.
-    here.set(fields.name, others.filter((it) => it !== found));
+    here.set(name, here.get(name).filter((it) => it !== found));
+  };
+  // Two that nobody named yet aren't the same one.
+  const concepts = records.filter(({ type, fields }) => type === "concept" && String(fields.name).trim());
+  const alike = ({ fields }: Item) =>
+    (here.get(fields.name) ?? []).filter((it) => (nesso.get(it, ["note"]).fields.note ?? "") === (fields.note ?? ""));
+  // First those that the file comes from, or another one alike could take them.
+  for (const it of concepts) if (alike(it).includes(it.id)) take(it.id, it.fields.name, it.id);
+  for (const it of concepts) {
+    const [found] = same.has(it.id) ? [] : alike(it);
+    if (found) take(it.id, it.fields.name, found);
   }
   return same;
 }
@@ -195,7 +198,7 @@ function match(records: Item[], theirs: Types, types: Types) {
     return near.get(place);
   };
 
-  /** It follows only the required references: the optional ones can come back to the record. */
+  /** In a circle, it follows only the required references: an optional one can still have no id. */
   const decide = (it: Item) => {
     if (ids.has(it.id)) return;
     const { key, personal } = types[it.type];
@@ -221,17 +224,32 @@ function match(records: Item[], theirs: Types, types: Types) {
       const at = left.findIndex((other) => isSame(other.fields, fields));
       // Each only once, or what is about two of the file could become the same.
       if (at >= 0) [found] = left.splice(at, 1);
-      // Here every type whose plugin isn't on is personal.
+      // Here a type is also personal if its plugin isn't there, or doesn't start.
       else isKept = some && personal && theirs[it.type].personal !== false;
     }
     if (found) existing.add(it.id);
     if (found || isKept) ids.set(it.id, found?.id ?? null);
     if (isKept) about.forEach(({ id }) => kept.add(id));
   };
-  // After the others, those that point to one still to be decided, which could be one that is here.
-  const isReady = (it: Item) => refs[it.type].every((name) => !it.fields[name] || ids.has(target(it, name).id));
-  const later = records.filter((it) => !isReady(it) || decide(it));
-  later.forEach(decide);
+  const waiting = new Map<string, Item[]>();
+  /** Decides a record once all those it points to are decided, and then those that waited for it. */
+  const settle = (start: Item) => {
+    const queue = [start];
+    for (const it of queue) {
+      const targets = refs[it.type].filter((name) => it.fields[name]).map((name) => target(it, name));
+      const missing = targets.find(({ id }) => !ids.has(id));
+      if (missing) {
+        if (!waiting.has(missing.id)) waiting.set(missing.id, []);
+        waiting.get(missing.id).push(it);
+      } else {
+        decide(it);
+        waiting.get(it.id)?.forEach((next) => queue.push(next));
+      }
+    }
+  };
+  records.forEach(settle);
+  // What is left is in a circle, or points to one.
+  records.forEach(decide);
   return { ids, existing, kept, fieldsOf };
 }
 
