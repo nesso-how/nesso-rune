@@ -119,7 +119,7 @@ enum Effect {
     Open(PathBuf, Start),
     Show,
     Restore(Box<Storage>, Backup),
-    SayRestored(Result<Backup, Error>),
+    ShowRestored(Result<Backup, Error>),
     Save(Box<Storage>),
     WarnUnsaved(Error),
     Quit,
@@ -149,7 +149,7 @@ fn step(phase: &mut Phase, event: Event) -> Effects<Effect> {
         // If it failed, also when closing: the person would believe it worked.
         (Phase::Restoring { .. }, Event::Restored(Ok(storage), done)) => (
             Phase::Open(storage),
-            Effects::Many(vec![Effect::Show, Effect::SayRestored(done)]),
+            Effects::one(Effect::ShowRestored(done)),
         ),
         (Phase::Restoring { close: false }, Event::Restored(Err(why), _))
         | (Phase::Restoring { close: true }, Event::Restored(Err(why), Err(_))) => {
@@ -293,12 +293,20 @@ impl Nesso {
                 let restore = self.restoring(storage, backup);
                 self.work("restore backup", restore, Self::handle);
             }
-            Effect::SayRestored(Ok(backup)) => {
-                let date = recent(backup.date, now());
-                messages::say(self, t!("notice.restored", date = date), false, tx);
-            }
-            Effect::SayRestored(Err(error)) => {
-                self.refused = Some(explain(&error, About::Document));
+            Effect::ShowRestored(done) => {
+                self.enable_plugins(plugins::bundled());
+                match done {
+                    Ok(backup) => {
+                        self.show();
+                        let date = recent(backup.date, now());
+                        messages::say(self, t!("notice.restored", date = date), false, tx);
+                    }
+                    Err(error) => {
+                        // The document is the same: what was written meanwhile stays.
+                        details::show_changes(self);
+                        self.refused = Some(explain(&error, About::Document));
+                    }
+                }
             }
             Effect::Save(storage) => {
                 self.work("close document", self.closing(storage), Self::handle);

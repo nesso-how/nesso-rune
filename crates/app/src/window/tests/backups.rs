@@ -14,6 +14,14 @@ fn ask(window: &mut Window) -> Backup {
     backup
 }
 
+/// Asks to close before the next frame, which is the first that can bring the answer.
+fn restore_and_close(window: &mut Window, backup: Backup) {
+    let handle = window.ui.state.handle.clone();
+    handle.update(|nesso, tx| nesso.restore(backup, tx));
+    window.ui.frame(0.1);
+    assert!(window.ui.request_quit(QuitReason::User) == QuitResponse::Defer);
+}
+
 fn restored(window: &mut Window) {
     window.wait(|nesso| !matches!(nesso.phase, Phase::Restoring { .. }));
     window.frame();
@@ -105,23 +113,37 @@ fn a_restore_that_fails_leaves_the_document_and_says_why() {
 }
 
 #[test]
+fn what_is_written_during_a_restore_that_fails_stays() {
+    let mut window = Window::scene("settings-backups");
+    window.press(Key::Escape);
+    window.click("Sleep");
+    window.click_on("text-input", "Name");
+    window.write("!");
+    let handle = window.ui.state.handle.clone();
+    handle.update(|nesso, tx| {
+        let error = fs::read("missing").unwrap_err().into();
+        nesso.apply(Effect::ShowRestored(Err(error)), tx);
+        details::finish_edit(nesso);
+    });
+    window.frame();
+    assert!(window.names("project").contains(&"Sleep!".to_owned()));
+}
+
+#[test]
 fn closing_while_a_backup_is_restored_waits_for_it() {
     let mut window = Window::scene("settings-backups");
-    let backup = ask(&mut window);
+    let backup = all(&window).pop().unwrap();
     let whole = fs::read(&backup.path).unwrap();
     // One that fails says so instead of closing.
     fs::write(&backup.path, "damaged").unwrap();
-    window.click("Restore");
-    assert!(window.ui.request_quit(QuitReason::User) == QuitResponse::Defer);
+    restore_and_close(&mut window, backup.clone());
     restored(&mut window);
     assert!(window.ui.state.document().is_some());
     let why = window.ui.state.refused.clone().unwrap();
     assert!(why.starts_with("This copy can't be used"), "{why}");
 
     fs::write(&backup.path, whole).unwrap();
-    window.update(move |nesso| nesso.question = Some(Question::Restore(backup)));
-    window.click("Restore");
-    assert!(window.ui.request_quit(QuitReason::User) == QuitResponse::Defer);
+    restore_and_close(&mut window, backup);
     window.wait(|nesso| !matches!(nesso.phase, Phase::Restoring { .. }));
     assert!(matches!(window.ui.state.phase, Phase::Closing));
 }
