@@ -21,7 +21,7 @@ Out of the plan for now: mobile, web, real-time collaboration, automatic layout,
 The basic app and review are done. The next ones, in this order for now, each defined when its turn comes:
 
 3. **Agents,** in this order:
-   1. The rest of the settings: backups, and the agents connected, with their permissions.
+   1. The rest of the settings: the agents connected, with their permissions.
    2. Trying a plugin in the open window while it is written, with `nesso plugin dev`.
    3. MCP.
 4. **Sync through a folder.** It comes before the release because the current Nesso has it, and whoever moves to this app would lose it.
@@ -44,6 +44,7 @@ What needs gestures or a real window is merged after its tests and listed here. 
 - With an empty document, "Import JSON" from the same menu does the same.
 - In the same menu, "Export as image", with a map open and then on the graph, in light and in dark: the system's dialog proposes "Memory - Map.png" for the project Memory, and the image, in another program, has everything, sharp, also what was off screen. With a large map, the window goes on answering while the file is written.
 - Cancel both dialogs of the system: nothing changes, no message appears, and the menu works again.
+- In the settings, choose for the backups a folder on an external disk, then open Nesso without the disk: it says so, the document is saved all the same, and connecting the disk and pressing "Retry" makes the backup.
 
 ### Technical trials
 
@@ -207,14 +208,11 @@ The navbar stays as in the current Nesso. A plugin adds nothing to the Explorer,
 - **A little space between what can be highlighted:** the buttons and rows of the Explorer, and the tabs of the navbar, such as Map and Review. Today the background of the one under the pointer touches that of the one that is open.
 - **Groups stay as they were left,** open or closed, when the app opens again. It is state of the window, so it goes in `window.json`.
 
-**Settings** have General, Plugins, and About. Two pages are still to build, between the last two:
+**Settings** have General, Plugins, Backups, and About. One page is still to build, before the last:
 
-- **Backups:** see below.
 - **Agents:** for each one, whether it can only read or also edit, and a way to forget it, so Nesso asks again the next time. The button for `nesso` in the terminal is here too.
 
 Shortcuts also go in `settings.json`, which will be included in the backup.
-
-**Backups in the settings:** restoring any of the backups, also when the document opens, once the person confirms and after saving the current one; saving a copy anywhere; and choosing the folder they go in, for example on another disk.
 
 **`nesso` in the terminal:** a button in the settings puts it on the `PATH`, since the installed app keeps the program inside its own folder.
 

@@ -1,5 +1,5 @@
 use rune::{Cursor, El, Icon, ScrollSpec, TextStyle, Tx, col, icon, row, spacer, text};
-use rune_kit::{Callout, Dialog};
+use rune_kit::Dialog;
 
 use super::icon_button::icon_button;
 use super::list_row::ListRow;
@@ -130,18 +130,6 @@ pub fn outside_link<S: 'static>(
         .child(muted(text(place.to_owned()).font(theme.ty.ui)).a11y_hidden())
         .child(muted(icon(&icons::EXTERNAL_LINK, 13.0)).a11y_hidden());
     theme.focus_ring(row, 2.0, 2.0)
-}
-
-/// Why the last choice wasn't made. The rest of the window can't be reached, so it is here.
-pub fn problem<S: 'static>(
-    theme: &Theme,
-    title: &str,
-    why: &str,
-    on_close: impl Fn(&mut S) + 'static,
-) -> El {
-    let problem = Callout::danger().icon(&icons::TRIANGLE_ALERT);
-    let problem = problem.title(title).description(why).on_close(on_close);
-    problem.build(theme)
 }
 
 fn line() -> El {

@@ -67,10 +67,14 @@ pub enum ErrorCode {
         length: u32,
     },
     NewerFormat,
+    /// The folder chosen for the backups isn't there. The reason is its path.
+    NoBackupFolder,
     /// Only a person can undo or redo the changes of others.
     NotYourChange,
     /// A backup of the previous Nesso from before its last format.
     OlderFormat,
+    /// A copy can't replace one of Nesso's own files.
+    OwnFile,
     /// The code of a plugin threw an error, or was stopped.
     PluginFailed,
     /// The person turned it off in the settings.
@@ -78,6 +82,8 @@ pub enum ErrorCode {
     /// The same for a script.
     ScriptFailed,
     UnknownCommand,
+    /// A backup to restore can't be read.
+    UnusableBackup,
     /// It needs Nesso's window to be open.
     WindowClosed,
 }
@@ -97,12 +103,15 @@ impl ErrorCode {
             Self::Missing => "missing",
             Self::NameTooLong { .. } => "name-too-long",
             Self::NewerFormat => "newer-format",
+            Self::NoBackupFolder => "no-backup-folder",
             Self::NotYourChange => "not-your-change",
             Self::OlderFormat => "older-format",
+            Self::OwnFile => "own-file",
             Self::PluginFailed => "plugin-failed",
             Self::PluginOff => "plugin-off",
             Self::ScriptFailed => "script-failed",
             Self::UnknownCommand => "unknown-command",
+            Self::UnusableBackup => "unusable-backup",
             Self::WindowClosed => "window-closed",
         }
     }

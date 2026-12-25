@@ -10,6 +10,7 @@ use std::{
 };
 
 mod agents;
+mod backups;
 mod boxes;
 mod clipboard;
 mod colors;

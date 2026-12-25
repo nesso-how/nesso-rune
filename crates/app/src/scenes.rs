@@ -2,6 +2,7 @@
 
 mod readme;
 
+use crate::backups::Shown;
 use crate::filter::{Mark, Part};
 use crate::import::{self, Phase as ImportPhase};
 use crate::messages::{About, Done, Question, explain};
@@ -321,7 +322,29 @@ pub const SCENES: &[(&str, Scene)] = &[
     }),
     ("settings-about", |n| {
         concept(n);
-        n.settings.page = Some(2);
+        n.settings.page = Some(3);
+    }),
+    ("settings-backups", |n| {
+        backups(n);
+    }),
+    ("settings-backups-none", |n| {
+        concept(n);
+        backups_page(n);
+    }),
+    ("settings-backups-away", |n| {
+        let folder = backups(n);
+        let away = json!({ "backups": "/Volumes/Archive/nesso-1f0c" });
+        fs::write(folder.join("settings.json"), away.to_string()).expect("the folder is there");
+        backups_page(n);
+    }),
+    ("settings-backups-full", |n| {
+        backups(n);
+        n.problems.backup = Some(full_disk());
+    }),
+    ("restore", |n| {
+        let folder = backups(n);
+        let mut all = nesso_host::storage::backups(&folder).expect("they can be read");
+        n.question = Some(Question::Restore(all.pop().expect("there are some")));
     }),
     ("settings-unreadable", |n| {
         concept(n);
@@ -730,6 +753,31 @@ fn damaged(nesso: &mut Nesso) -> PathBuf {
     fs::write(folder.join("nesso.db"), "damaged").expect("the document can be replaced");
     reload(nesso, &folder);
     folder
+}
+
+/// The page of the backups, with one from some days ago, yesterday, and today. Returns the folder.
+fn backups(nesso: &mut Nesso) -> PathBuf {
+    let folder = empty(nesso);
+    close(nesso);
+    // It has the date of the scenes.
+    fs::remove_dir_all(folder.join("backups")).ok();
+    for (ago, name) in [(3, "Memory"), (1, "Attention"), (0, "Sleep")] {
+        let clock = move || now() - ago * 86_400_000;
+        let storage = Storage::open(&folder, clock, |_| {}).expect("it was just closed");
+        nesso.phase = Phase::Open(Box::new(storage));
+        create(nesso, "project", json!({ "name": name }));
+        // Closing waits for the backup.
+        close(nesso);
+    }
+    reload(nesso, &folder);
+    backups_page(nesso);
+    folder
+}
+
+/// Read at once, or an image would come before it.
+fn backups_page(nesso: &mut Nesso) {
+    nesso.settings.page = Some(2);
+    nesso.backups.shown = Some(Shown::read(&nesso.data_folder()));
 }
 
 fn close(nesso: &mut Nesso) {

@@ -169,7 +169,7 @@ pub fn notifications(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>)
         .on_close(close)
         .progress(0.6),
     ];
-    overlays.push(toasts(theme, shown.into_iter().filter(|_| g.message)));
+    overlays.push(toasts(theme, None, shown.into_iter().filter(|_| g.message)));
     open_message(theme, "Notify")
 }
 

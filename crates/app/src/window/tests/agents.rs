@@ -125,6 +125,32 @@ fn read_only_and_a_refusal_are_not_asked_again() {
 }
 
 #[test]
+fn a_command_that_waits_does_not_go_to_the_document_restored() {
+    let (folder, mut window) = open("agent-restore");
+    let path = folder.0.join("copy");
+    let Phase::Open(storage) = &window.ui.state.phase else {
+        panic!("it is open");
+    };
+    let outside = Folder::new("agent-restore-copy");
+    fs::create_dir_all(&outside.0).unwrap();
+    let copy = outside.0.join("copy.db");
+    storage.save_copy(copy.clone()).recv().unwrap().unwrap();
+    fs::rename(copy, &path).unwrap();
+    let command = terminal(&folder, CREATE);
+    window.wait(|nesso| !nesso.agents.requests.is_empty());
+    window.frame();
+    let backup = nesso_host::storage::Backup { path, date: 0 };
+    window.update(|nesso| nesso.question = Some(Question::Restore(backup)));
+    window.click("Restore");
+    window.wait_open();
+    window.answer_to(command).unwrap_err();
+    window.click("Read and edit");
+    window.answer_to(terminal(&folder, CREATE)).unwrap();
+    assert_eq!(window.count("concept"), 1);
+    window.quit();
+}
+
+#[test]
 fn a_double_click_does_not_answer_the_next_request() {
     let mut window = Window::scene("agent");
     window.update(|nesso| {

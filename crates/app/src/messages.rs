@@ -1,18 +1,28 @@
 //! What the window says and asks.
 
 use crate::{
-    agents, details,
+    agents,
+    backups::restore_key,
+    details,
     explorer::{self, name},
-    window::{Event, Nesso, NotOpen, Phase, Start},
+    settings,
+    window::{Event, Nesso, NotOpen, Phase, Start, now},
 };
 use nesso_core::Id;
-use nesso_host::{Error, ErrorCode, storage::Recovery};
+use nesso_host::{
+    Error, ErrorCode,
+    storage::{Backup, Recovery},
+};
 use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::checkbox::Checkbox;
 use nesso_ui::components::confirmation::confirmation;
 use nesso_ui::components::empty_state::empty_state;
 use nesso_ui::components::toast::{self, Toast, ToastTimer, Tone, toast};
-use nesso_ui::{Theme, language::date, plural, t};
+use nesso_ui::{
+    Theme,
+    language::{date, recent},
+    plural, t,
+};
 use rune::{El, Tx, row};
 use serde_json::json;
 
@@ -44,6 +54,7 @@ pub enum Question {
     Unsaved(String),
     /// There is a backup to restore, made at this time.
     StartFromEmpty(String),
+    Restore(Backup),
 }
 
 pub fn question(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
@@ -116,6 +127,14 @@ pub fn question(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
                 t!("question.start-from-empty.text", date = date),
             )
         }
+        Question::Restore(backup) => {
+            yes = t!("restore");
+            let date = recent(backup.date, now());
+            (
+                t!("question.restore.title").into(),
+                t!("question.restore.text", date = date),
+            )
+        }
     };
     let toggle = |nesso: &mut Nesso| {
         if let Some(
@@ -142,9 +161,10 @@ pub fn question(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
     confirmation("question", &title, &text, choice, buttons)
         .open(true)
         .focus_return(match question {
-            Question::DeleteSelected { .. } => details::MENU,
-            Question::StartFromEmpty(_) => START,
-            _ => explorer::KEY,
+            Question::DeleteSelected { .. } => details::MENU.to_owned(),
+            Question::StartFromEmpty(_) => START.into(),
+            Question::Restore(backup) => restore_key(backup),
+            _ => explorer::KEY.into(),
         })
         .on_close(close)
         .build(theme, overlays);
@@ -166,6 +186,7 @@ fn confirm(nesso: &mut Nesso, tx: &mut Tx) {
         }
         Some(Question::Unsaved(_)) => tx.quit(),
         Some(Question::StartFromEmpty(_)) => nesso.handle(Event::Replace(Start::Empty), tx),
+        Some(Question::Restore(backup)) => nesso.restore(backup, tx),
         None => {}
     }
 }
@@ -240,7 +261,7 @@ fn undo(nesso: &mut Nesso) {
 }
 
 /// What went wrong stays until it is solved or closed.
-pub fn toasts(nesso: &Nesso, theme: &'static Theme) -> El {
+pub fn toasts(nesso: &Nesso, theme: &'static Theme, window: (f32, f32)) -> El {
     let retry = |nesso: &mut Nesso| {
         if let Phase::Open(storage) = &nesso.phase {
             storage.retry();
@@ -253,10 +274,7 @@ pub fn toasts(nesso: &Nesso, theme: &'static Theme) -> El {
             .on_press(retry);
         Some(toast(theme, key, Tone::Warning, title, Some(&why), [retry]))
     };
-    // The settings show it themselves.
-    let refused = nesso.refused.as_deref();
-    let refused = refused.filter(|_| nesso.settings.page.is_none());
-    let refused = refused.map(|why| {
+    let refused = nesso.refused.as_deref().map(|why| {
         let title = t!("notice.refused");
         let toast = toast(theme, "refused", Tone::Warning, title, Some(why), []);
         toast.on_close(|nesso: &mut Nesso| nesso.refused = None)
@@ -269,22 +287,33 @@ pub fn toasts(nesso: &Nesso, theme: &'static Theme) -> El {
         // Last, at the bottom: when another goes away this doesn't move under the pointer.
         agents::request(nesso, theme),
     ];
-    toast::toasts(theme, shown.into_iter().flatten())
+    // A question is over them, and Rune draws what is part of a dialog over everything.
+    let dialog = nesso.settings.page.filter(|_| nesso.question.is_none());
+    let dialog = dialog.map(|_| (settings::DIALOG, window));
+    toast::toasts(theme, dialog, shown.into_iter().flatten())
 }
 
 pub fn not_open(theme: &'static Theme, (error, recovery): &NotOpen) -> El {
     let title = t!("not-open.title");
     let reason = explain(error, About::Document);
-    let Some(Recovery { backup, .. }) = recovery else {
+    let Some(recovery) = recovery else {
         let quit = Button::new(t!("quit"))
             .variant(ButtonVariant::Submit)
             .on_press(|_: &mut Nesso, tx: &mut Tx| tx.request_quit());
         return empty_state(theme, title, &reason, Some(quit.build(theme)));
     };
+    let Recovery { backup, unseen, .. } = &**recovery;
     let date = backup.as_ref().map(|backup| date(backup.date));
     let detail = match &date {
         Some(date) => t!("not-open.backup", reason = reason, date = date),
         None => t!("not-open.no-backup", reason = reason),
+    };
+    let detail = match unseen {
+        Some(why) => {
+            let why = explain(why, About::Document);
+            t!("not-open.unseen", detail = detail, why = why)
+        }
+        None => detail,
     };
     let restore = backup.as_ref().map(|backup| {
         let path = backup.path.clone();
@@ -331,6 +360,13 @@ pub fn explain(error: &Error, about: About) -> String {
         }
         (ErrorCode::NewerFormat, Document, _) => t!("error.newer"),
         (ErrorCode::NewerFormat, Backup, _) => t!("error.backup-newer"),
+        (ErrorCode::NoBackupFolder, _, Some(folder)) => {
+            return t!("error.no-backup-folder", folder = folder);
+        }
+        (ErrorCode::OwnFile, ..) => t!("error.own-file"),
+        (ErrorCode::UnusableBackup, _, Some(reason)) => {
+            return t!("error.unusable-backup", reason = reason);
+        }
         (ErrorCode::OlderFormat, ..) => t!("error.backup-older"),
         (ErrorCode::InvalidSettings, _, Some(reason)) => {
             return t!("error.settings", reason = reason);

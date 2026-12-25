@@ -3,10 +3,13 @@
 use super::database;
 use crate::{
     Error, ErrorCode,
+    commands::new_id,
     error::{disk, in_use},
+    settings,
 };
 use nesso_core::Document;
 use rusqlite::{Connection, OpenFlags};
+use serde_json::{Value as Json, json};
 use std::{
     fs::{self, File, TryLockError},
     io,
@@ -48,8 +51,77 @@ pub fn own(folder: &Path) -> Result<Owned, Error> {
     }
 }
 
-fn backup_folder(folder: &Path) -> PathBuf {
+/// Where they go until the person chooses.
+fn default_folder(folder: &Path) -> PathBuf {
     folder.join("backups")
+}
+
+/// The folder the person chose for the backups, or the default one.
+pub fn backup_folder(folder: &Path) -> Result<PathBuf, Error> {
+    let place = settings::backups(folder)?;
+    let chosen = place.as_deref().and_then(Path::parent);
+    Ok(chosen.map_or_else(|| default_folder(folder), Path::to_owned))
+}
+
+/// Where the backups of this document are. A chosen folder can have those of other documents, so in
+/// it each has a folder of its own, made only when the person chooses: if it isn't there any more,
+/// the disk isn't either, and making it would write on another one.
+fn place(folder: &Path) -> Result<PathBuf, Error> {
+    match settings::backups(folder)? {
+        Some(place) if !place.is_dir() => Err(no_folder(place.parent().unwrap_or(&place))),
+        Some(place) => Ok(place),
+        None => Ok(default_folder(folder)),
+    }
+}
+
+/// The same, making the default one if it isn't there: a chosen one always is.
+fn ready_place(folder: &Path) -> Result<PathBuf, Error> {
+    let place = place(folder)?;
+    if !place.try_exists()? {
+        fs::create_dir(&place)?;
+    }
+    Ok(place)
+}
+
+/// From now on the backups go in this folder. The others stay where they are. Only for who has the
+/// document open.
+pub fn choose_backup_folder(folder: &Path, chosen: &Path) -> Result<(), Error> {
+    let real = chosen.canonicalize()?;
+    let is = |path: &Path| path.canonicalize().is_ok_and(|path| path == real);
+    if is(folder) || is(&default_folder(folder)) {
+        settings::choose(folder, "backups", Json::Null)?;
+        return Ok(());
+    }
+    let known = settings::choices(folder)?.backups;
+    if known.as_deref().is_some_and(is) {
+        return Ok(());
+    }
+    let name = match known.as_deref().and_then(Path::file_name) {
+        Some(name) => name.to_owned(),
+        None => format!("nesso-{}", new_id()?).into(),
+    };
+    let place = chosen.join(name);
+    match fs::create_dir(&place) {
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error.into()),
+        _ => sync(chosen)?,
+    }
+    settings::choose(folder, "backups", json!(text(&place)?))?;
+    Ok(())
+}
+
+fn no_folder(chosen: &Path) -> Error {
+    Error::because(ErrorCode::NoBackupFolder, chosen.display(), |path| {
+        format!(
+            "The folder for the backups, {path}, isn't there; connect its disk, or choose another \
+             in the settings"
+        )
+    })
+}
+
+/// Whether there are backups, or could be where nobody can look now.
+pub fn may_have_some(folder: &Path) -> Result<bool, Error> {
+    let elsewhere = backups(folder).map_or(true, |backups| !backups.is_empty());
+    Ok(elsewhere || !backups_in(&default_folder(folder))?.is_empty())
 }
 
 /// The day of a date. It is the UTC one, which needs no time zones.
@@ -59,7 +131,11 @@ pub fn day(date: i64) -> i64 {
 
 /// The backups of the document in this folder, latest first.
 pub fn backups(folder: &Path) -> Result<Vec<Backup>, Error> {
-    let entries = match fs::read_dir(backup_folder(folder)) {
+    backups_in(&place(folder)?)
+}
+
+fn backups_in(place: &Path) -> Result<Vec<Backup>, Error> {
+    let entries = match fs::read_dir(place) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         entries => entries?,
     };
@@ -81,34 +157,71 @@ pub fn backups(folder: &Path) -> Result<Vec<Backup>, Error> {
 /// Makes the day's backup, if there isn't one and something changed since the latest, and then
 /// deletes the oldest.
 pub fn back_up(db: &Connection, folder: &Path, now: i64) -> Result<(), Error> {
-    let existing = backups(folder)?;
+    let place = ready_place(folder)?;
+    let existing = backups_in(&place)?;
     if !existing.iter().any(|backup| day(backup.date) == day(now)) {
-        let part = clear_part(folder)?;
-        let target = part.to_str().ok_or_else(|| {
-            let message = "The path of the data folder isn't valid Unicode; rename it";
-            Error::new(ErrorCode::Disk, message)
-        })?;
-        db.execute("VACUUM INTO ?1", [target]).map_err(disk)?;
-        let copy = check(&part)?;
-        // Not the bytes, which also differ after an undo or a restore. A latest backup that can't
-        // be read doesn't count.
-        let same =
-            |latest: &Backup| check(&latest.path).is_ok_and(|latest| latest.same_data(&copy));
-        if existing.first().is_some_and(same) {
-            fs::remove_file(&part)?;
-        } else {
-            sync(&part)?;
-            let name = format!("nesso-{}.db", stamp(now)?);
-            fs::rename(&part, backup_folder(folder).join(name))?;
-        }
+        add(db, &place, now)?;
     }
     // Also without a new backup: the last try may have stopped here. It must be on disk under its
     // name before an older one goes.
-    sync(&backup_folder(folder))?;
-    for old in backups(folder)?.iter().skip(KEPT) {
+    sync(&place)?;
+    for old in backups_in(&place)?.iter().skip(KEPT) {
         fs::remove_file(&old.path)?;
     }
     Ok(())
+}
+
+/// Adds a backup, unless it would be the same as the latest.
+fn add(db: &Connection, place: &Path, mut now: i64) -> Result<(), Error> {
+    let part = clear_part(place)?;
+    let copy = copy(db, &part)?;
+    // Not the bytes, which also differ after an undo or a restore. A latest backup that can't be
+    // read doesn't count.
+    let same = |latest: &Backup| check(&latest.path).is_ok_and(|latest| latest.same_data(&copy));
+    if backups_in(place)?.first().is_some_and(same) {
+        return Ok(fs::remove_file(&part)?);
+    }
+    loop {
+        let path = place.join(format!("nesso-{}.db", stamp(now)?));
+        if !path.try_exists()? {
+            return Ok(fs::rename(&part, path)?);
+        }
+        now += 1_000;
+    }
+}
+
+/// Copies the document to a file that isn't there, and waits until it is whole and on disk.
+fn copy(db: &Connection, to: &Path) -> Result<Document, Error> {
+    db.execute("VACUUM INTO ?1", [text(to)?]).map_err(disk)?;
+    let copy = check(to)?;
+    sync(to)?;
+    Ok(copy)
+}
+
+/// Copies the document to a file anywhere, but never over one of Nesso's own.
+pub fn save_copy(db: &Connection, folder: &Path, to: &Path) -> Result<(), Error> {
+    let (Some(parent), Some(name)) = (to.parent(), to.file_name()) else {
+        return Err(disk("this isn't the path of a file"));
+    };
+    let parent = parent.canonicalize()?;
+    // Where the backups are can be unknown, but then nothing can be written there either.
+    let own = [Some(folder.to_owned()), place(folder).ok()];
+    let mut own = own
+        .iter()
+        .flatten()
+        .filter_map(|own| own.canonicalize().ok());
+    if own.any(|own| parent.starts_with(own)) {
+        let message = "Nesso keeps its own files in this folder; choose another for the copy";
+        return Err(Error::new(ErrorCode::OwnFile, message));
+    }
+    let part = parent.join(format!(".nesso-{}.part", new_id()?));
+    let copied = copy(db, &part).and_then(|_| Ok(fs::rename(&part, parent.join(name))?));
+    if copied.is_err() {
+        fs::remove_file(&part).ok();
+        fs::remove_file(part.with_extension("part-journal")).ok();
+    }
+    copied?;
+    Ok(sync(&parent)?)
 }
 
 /// What can replace a document that doesn't open.
@@ -117,6 +230,8 @@ pub struct Recovery {
     pub folder: PathBuf,
     /// The latest that can be read.
     pub backup: Option<Backup>,
+    /// Why those in the chosen folder can't be seen.
+    pub unseen: Option<Error>,
 }
 
 /// `None` if the document may be fine, and what stops it is something else. It reads whole backups,
@@ -125,10 +240,16 @@ pub fn recovery(folder: &Path, error: &Error) -> Result<Option<Recovery>, Error>
     if !replaceable(error) {
         return Ok(None);
     }
-    let mut backups = backups(folder)?.into_iter();
+    // Also those from before the person chose another folder.
+    let mut all = backups_in(&default_folder(folder))?;
+    let chosen = backups(folder);
+    let unseen = chosen.as_ref().err().cloned();
+    all.extend(chosen.unwrap_or_default());
+    all.sort_by_key(|backup| -backup.date);
     Ok(Some(Recovery {
         folder: folder.into(),
-        backup: backups.find(|backup| check(&backup.path).is_ok()),
+        backup: all.into_iter().find(|it| check(&it.path).is_ok()),
+        unseen,
     }))
 }
 
@@ -152,24 +273,79 @@ pub fn restore(folder: &Path, backup: &Path, now: i64) -> Result<(), Error> {
     let Some(_owned) = own_unreadable(folder)? else {
         return Ok(());
     };
-    let part = clear_part(folder)?;
-    // Not `fs::copy`, which would also make the document read-only if the backup is.
-    io::copy(&mut File::open(backup)?, &mut File::create(&part)?)?;
-    check(&part).map_err(|error| {
-        let message = format!("This backup can't be used, choose another. {error}");
-        Error::new(error.code, message)
-    })?;
-    sync(&part)?;
+    let part = bring(folder, backup)?;
     set_aside(folder, now, false)?;
     fs::rename(&part, database_path(folder))?;
     Ok(sync(folder)?)
 }
 
+/// Copies a backup next to the document, whose disk can be another one, and checks it.
+fn bring(folder: &Path, backup: &Path) -> Result<PathBuf, Error> {
+    let part = clear_part(folder)?;
+    // Not `fs::copy`, which would also make the document read-only if the backup is.
+    io::copy(&mut File::open(backup)?, &mut File::create(&part)?)?;
+    check(&part).map_err(|error| {
+        let reason = error.reason.unwrap_or(error.message);
+        Error::because(ErrorCode::UnusableBackup, reason, |reason| {
+            format!("This backup can't be used ({reason}); choose another")
+        })
+    })?;
+    sync(&part)?;
+    Ok(part)
+}
+
+/// Puts a backup in place of a document that opens, which first becomes a backup itself. Until the
+/// last step, which happens whole or not at all, the document stays as it was.
+pub fn go_back(folder: &Path, backup: &Path, now: i64) -> Result<(), Error> {
+    let _owned = own(folder)?;
+    let done = swap(folder, backup, now);
+    if done.is_err() {
+        // The disk can be full.
+        fs::remove_file(folder.join("nesso.part")).ok();
+    }
+    done
+}
+
+fn swap(folder: &Path, backup: &Path, now: i64) -> Result<(), Error> {
+    let part = bring(folder, backup)?;
+    let (db, _) = super::open_owned(folder)?;
+    let place = ready_place(folder)?;
+    // Without deleting the oldest, which can be the one to restore.
+    add(&db, &place, now)?;
+    sync(&place)?;
+    db.close().map_err(|(_, error)| error)?;
+    let document = database_path(folder);
+    // It would be applied to the backup.
+    let log = fs::metadata(document.with_extension("db-wal"));
+    if log.is_ok_and(|log| log.len() > 0) {
+        return Err(disk("the last changes are still in SQLite's log"));
+    }
+    fs::rename(&part, document)?;
+    Ok(sync(folder)?)
+}
+
 /// Makes room for an empty document, which the next opening creates. Does nothing if the document
 /// opens. The backups are set aside too, or those of the new document would replace them one by one.
+/// In a chosen folder they stay, and the new document gets another place in it, or the default one
+/// if the disk isn't there.
 pub fn start_from_empty(folder: &Path, now: i64) -> Result<(), Error> {
     match own_unreadable(folder)? {
-        Some(_owned) => set_aside(folder, now, true),
+        Some(_owned) => {
+            // First, because it can fail.
+            let old = settings::backups(folder)?;
+            set_aside(folder, now, true)?;
+            if let Some(old) = old {
+                // Whatever is wrong with the other choices.
+                settings::change(folder, |settings| {
+                    settings::set(settings, "backups", Json::Null);
+                    Ok(())
+                })?;
+                if let Some(chosen) = old.parent().filter(|_| old.is_dir()) {
+                    choose_backup_folder(folder, chosen).ok();
+                }
+            }
+            Ok(())
+        }
         None => Ok(()),
     }
 }
@@ -207,8 +383,7 @@ pub fn moves(folder: &Path, now: i64, backups: bool) -> Result<Vec<(PathBuf, Pat
 /// Where a copy is made before it gets its name. Clears what a crash may have left there: SQLite
 /// would apply an old journal to the new copy.
 fn clear_part(folder: &Path) -> Result<PathBuf, Error> {
-    let part = backup_folder(folder).join("nesso.part");
-    fs::create_dir_all(backup_folder(folder))?;
+    let part = folder.join("nesso.part");
     for path in [&part, &part.with_extension("part-journal")] {
         match fs::remove_file(path) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
@@ -221,6 +396,14 @@ fn clear_part(folder: &Path) -> Result<PathBuf, Error> {
 /// Reads a copy as a document, which also checks it.
 fn check(copy: &Path) -> Result<Document, Error> {
     database::read(&database::connect(copy, OpenFlags::SQLITE_OPEN_READ_ONLY)?)
+}
+
+/// SQLite and `settings.json` take a path only as text.
+fn text(path: &Path) -> Result<&str, Error> {
+    path.to_str().ok_or_else(|| {
+        let message = format!("{} isn't valid Unicode; rename it", path.display());
+        Error::new(ErrorCode::Disk, message)
+    })
 }
 
 /// Waits until a file, or the names in a folder, are on disk; on macOS with `F_FULLFSYNC`.

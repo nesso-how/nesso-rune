@@ -3,7 +3,7 @@
 use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::select::{SelectState, select};
 use nesso_ui::components::settings::{
-    Pages, heading, outside_link, problem, rows, setting, setting_with, settings,
+    Pages, heading, outside_link, rows, setting, setting_with, settings,
 };
 use nesso_ui::components::switch::switch;
 use nesso_ui::components::tabs::options;
@@ -107,9 +107,7 @@ pub fn view(g: &Gallery, theme: &'static Theme, overlays: &mut Vec<El>) -> El {
         ];
         let title = heading(theme, "General");
         let gap = col().gap(24.0).child(title);
-        let why = "The disk is full";
-        let problem = problem(theme, "That didn't work", why, |_: &mut Gallery| {});
-        gap.children([cards(g, theme), rows(theme, lines), problem])
+        gap.children([cards(g, theme), rows(theme, lines)])
     } else {
         let link = |name, place| outside_link(theme, name, place, |_: &mut Gallery, _| {});
         let links = [link("Website", "example.com"), link("License", "MIT")];

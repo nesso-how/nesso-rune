@@ -1,6 +1,7 @@
 //! What the window says without stopping the person, in its bottom right corner.
 
-use rune::{El, icon, row};
+use rune::{Align, El, Side, TxHandler, icon, row};
+use rune_kit::headless::dialog_key;
 use rune_kit::{Button, ControlSize, ToastRegion};
 pub use rune_kit::{Toast, ToastTimer};
 
@@ -50,13 +51,31 @@ pub fn toast(
     }
 }
 
-/// Where toasts show, the first at the top.
-pub fn toasts(theme: &Theme, toasts: impl IntoIterator<Item = Toast>) -> El {
+/// Where toasts show, the first at the top. Over a dialog, with its key and the size of the window,
+/// they are part of it: Rune keeps the pointer and Tab inside an open dialog.
+pub fn toasts(
+    theme: &Theme,
+    dialog: Option<(&str, (f32, f32))>,
+    toasts: impl IntoIterator<Item = Toast>,
+) -> El {
     let region = ToastRegion::new()
         .pin(None, None, Some(16.0), Some(16.0))
         .gap(6.0);
-    toasts
+    // A press on one must not reach what it covers.
+    let still = || TxHandler::any(|tx| tx.live_only());
+    let toasts = toasts
         .into_iter()
-        .fold(region, |region, toast| region.toast(toast.build(theme)))
-        .build(theme)
+        .fold(region, |region, toast| {
+            region.toast(toast.build(theme).on_press(still()).focusable(false))
+        })
+        .build(theme);
+    match dialog {
+        Some((key, (width, height))) => {
+            // Not a layer as large as the window: a press outside the dialog wouldn't close it.
+            let corner = [width, height, 0.0, 0.0];
+            let toasts = toasts.anchored_rect(corner, Side::Top, Align::End, 16.0);
+            toasts.anchored_margin(16.0).anchored_scope(dialog_key(key))
+        }
+        None => toasts,
+    }
 }

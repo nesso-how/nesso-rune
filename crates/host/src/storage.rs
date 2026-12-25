@@ -5,7 +5,9 @@ mod database;
 pub(crate) mod json;
 mod writer;
 
-pub use backup::{Backup, Recovery, backups, recovery, restore, start_from_empty};
+pub use backup::{
+    Backup, Recovery, backup_folder, backups, go_back, recovery, restore, start_from_empty,
+};
 pub use writer::Problems;
 
 use crate::{Error, ErrorCode};
@@ -186,6 +188,22 @@ impl Storage {
         self.send(Message::Retry);
     }
 
+    /// From now on the backups go in this folder, which gets today's at once: if that fails, it is
+    /// one of the [`Problems`]. Those made until now stay where they are.
+    pub fn choose_backup_folder(&self, chosen: PathBuf) -> Receiver<Result<(), Error>> {
+        let (answer, done) = channel();
+        self.send(Message::ChooseFolder(chosen, answer));
+        done
+    }
+
+    /// Writes the document as it is now to this file, which it replaces only once the copy is
+    /// whole.
+    pub fn save_copy(&self, to: PathBuf) -> Receiver<Result<(), Error>> {
+        let (answer, saved) = channel();
+        self.send(Message::Copy(to, answer));
+        saved
+    }
+
     /// Writes what is waiting, and closes. If it can't, it gives the document back still open, with
     /// the reason: dropping it then loses the changes that aren't on disk.
     pub fn close(self) -> Result<(), (Box<Self>, Error)> {
@@ -236,7 +254,7 @@ fn open_owned(folder: &Path) -> Result<(Connection, Document), Error> {
         metadata => metadata?.len() == 0,
     };
     // SQLite would delete a `-wal` without its database.
-    if empty && (path.with_extension("db-wal").try_exists()? || !backups(folder)?.is_empty()) {
+    if empty && (path.with_extension("db-wal").try_exists()? || backup::may_have_some(folder)?) {
         return Err(Error::new(
             ErrorCode::Missing,
             "The document is missing from its folder; put it back, restore a backup, or start from \

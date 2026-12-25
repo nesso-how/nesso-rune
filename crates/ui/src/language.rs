@@ -2,7 +2,7 @@
 //! [`t!`](crate::t) and [`plural!`](crate::plural) find them, and an unknown key doesn't compile.
 
 use rune::Label;
-use rune_i18n::{DateSkeleton, I18n, TimeZone};
+use rune_i18n::{DateSkeleton, I18n, RelativeNumeric, RelativeUnit, TimeZone};
 
 pub use rune_i18n::{Key, PluralKey, system_languages};
 
@@ -63,9 +63,28 @@ pub fn list(items: &[String]) -> String {
 
 /// A moment, on the person's clock.
 pub fn date(at: i64) -> String {
-    let day = TEXTS.date(at, DateSkeleton::YMMMMd, TimeZone::Local);
-    let time = TEXTS.time(at, DateSkeleton::Jm, TimeZone::Local);
-    format!("{day}, {time}")
+    format!("{}, {}", day(at), time(at))
+}
+
+/// The same for a moment not long before `now`: "today, 9:15 AM".
+pub fn recent(at: i64, now: i64) -> String {
+    let day_ms = 86_400_000;
+    match (0..2).find(|ago| day(now - ago * day_ms) == day(at)) {
+        Some(ago) => {
+            let day = TEXTS.relative(-ago, RelativeUnit::Day, RelativeNumeric::Auto);
+            format!("{day}, {}", time(at))
+        }
+        None => date(at),
+    }
+}
+
+/// Without the time.
+pub fn day(at: i64) -> String {
+    TEXTS.date(at, DateSkeleton::YMMMMd, TimeZone::Local)
+}
+
+fn time(at: i64) -> String {
+    TEXTS.time(at, DateSkeleton::Jm, TimeZone::Local)
 }
 
 /// What Rune itself writes, mostly in the menus of the system and of the fields.
@@ -126,6 +145,18 @@ mod tests {
         parts
             .filter_map(|part| Some(part.split_once("}}")?.0))
             .collect()
+    }
+
+    #[test]
+    fn a_recent_date_says_today_and_yesterday() {
+        let hour = 3_600_000;
+        // About noon in the zone of this computer, whichever it is.
+        let mut hours = (0..24).map(|i| 1_797_930_000_000 + i * hour);
+        let noon = hours.find(|at| day(at - 11 * hour) == day(at + 11 * hour));
+        let noon = noon.expect("one of them is");
+        assert!(recent(noon - hour, noon).starts_with("today, "));
+        assert!(recent(noon - 24 * hour, noon).starts_with("yesterday, "));
+        assert_eq!(recent(noon - 48 * hour, noon), date(noon - 48 * hour));
     }
 
     /// Reads the files, because the catalog hides a missing text behind the English one.

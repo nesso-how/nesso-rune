@@ -129,7 +129,7 @@ fn a_replacement_that_stops_halfway_can_be_done_again() {
                 assert!(names(folder.open().unwrap().document()).is_empty());
             } else {
                 // What a stop leaves of the copy.
-                fs::write(folder.0.join("backups/nesso.part"), "half").unwrap();
+                fs::write(folder.0.join("nesso.part"), "half").unwrap();
                 let backup = backups(&folder.0).unwrap().remove(0);
                 restore(&folder.0, &backup.path, later).unwrap();
                 let after = contents(&folder);

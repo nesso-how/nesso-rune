@@ -5,7 +5,7 @@ use serde_json::{Value as Json, json};
 use std::{
     collections::BTreeSet,
     fs, io,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Mutex, PoisonError},
 };
 
@@ -21,6 +21,8 @@ pub struct Choices {
     pub language: Option<String>,
     /// The ids of the plugins turned off. The others are on, so a new one starts on.
     pub off: BTreeSet<String>,
+    /// The folder for the backups of this document alone, in the one the person chose.
+    pub backups: Option<PathBuf>,
 }
 
 impl Choices {
@@ -48,6 +50,7 @@ impl Choices {
             dark,
             language,
             off: off_in(settings)?,
+            backups: backups_in(settings)?,
         })
     }
 }
@@ -66,6 +69,22 @@ fn off_in(settings: &Json) -> Result<BTreeSet<String>, Error> {
     Ok(off)
 }
 
+fn backups_in(settings: &Json) -> Result<Option<PathBuf>, Error> {
+    let Some(path) = settings.get("backups") else {
+        return Ok(None);
+    };
+    // Any other folder, written by hand, could have the backups of another document, which would be
+    // deleted as the oldest of this one.
+    let is_own = |path: &&Path| {
+        let name = path.file_name().and_then(|name| name.to_str());
+        path.is_absolute() && name.is_some_and(|name| name.starts_with("nesso-"))
+    };
+    let path = path.as_str().map(Path::new).filter(is_own);
+    let wrong = "backups must be the full path of a folder named \"nesso-\" and an id; take it \
+                 away, and choose the folder in the settings";
+    Ok(Some(path.ok_or_else(|| unreadable(wrong))?.into()))
+}
+
 pub fn choices(folder: &Path) -> Result<Choices, Error> {
     Choices::of(&read(folder)?)
 }
@@ -73,6 +92,11 @@ pub fn choices(folder: &Path) -> Result<Choices, Error> {
 /// [`Choices::off`] alone, whatever is wrong with the other choices.
 pub fn off(folder: &Path) -> Result<BTreeSet<String>, Error> {
     off_in(&read(folder)?)
+}
+
+/// The same for [`Choices::backups`].
+pub fn backups(folder: &Path) -> Result<Option<PathBuf>, Error> {
+    backups_in(&read(folder)?)
 }
 
 /// Sets one of [`Choices`] by its name in the file, or takes it away if it is null. An object does
@@ -85,7 +109,7 @@ pub fn choose(folder: &Path, name: &str, value: Json) -> Result<Choices, Error> 
     })
 }
 
-fn set(settings: &mut Json, name: &str, value: Json) {
+pub fn set(settings: &mut Json, name: &str, value: Json) {
     match value {
         Json::Null => drop(settings.as_object_mut().map(|all| all.remove(name))),
         Json::Object(changes) => {
@@ -180,6 +204,7 @@ mod tests {
             dark: Some(true),
             language: Some("it".into()),
             off: ["review".to_owned()].into(),
+            ..Choices::default()
         };
         assert_eq!(choices(&folder.0), Ok(expected));
     }
@@ -195,6 +220,10 @@ mod tests {
             r#"{ "language": "fr" }"#,
             r#"{ "plugins": ["maps"] }"#,
             r#"{ "plugins": { "maps": "off" } }"#,
+            r#"{ "backups": 7 }"#,
+            r#"{ "backups": "copies" }"#,
+            r#"{ "backups": "nesso-copies" }"#,
+            r#"{ "backups": "/Volumes/Archive" }"#,
         ] {
             fs::write(folder.0.join(FILE), wrong).unwrap();
             let code = |error: Error| error.code;
