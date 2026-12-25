@@ -37,10 +37,7 @@ What needs gestures or a real window is merged after its tests and listed here. 
 
 - On a system in Italian, the installed app opens in Italian, with the menu bar and the dialog to choose a file.
 - Writing a name on the map with an input method such as Japanese, by someone who uses one: where the system's window of suggestions opens. Accents went well.
-- In the installed app, choose Mist, Dark, and Italian in the settings, then open it again: it opens that way. With a name that isn't a theme in `settings.json` it opens in Kernel and says so, and the file stays as it was.
-- On macOS, "Settings…" is in the app's menu, and Cmd+, opens them. Choosing a language changes the menu bar at once, with the system's own items.
-- With the appearance on "System" after having chosen another, Nesso follows the system, also when it changes while the window is open.
-- In "About", each link opens the browser.
+- With a name that isn't a theme in `settings.json`, the installed app opens in Kernel and says so, and the file stays as it was.
 - While you write in the window, an agent in a terminal asks to use the document: the request appears without taking the keyboard, and the command goes on after the answer.
 - In the "…" menu at the top of the window, with a project open, "Export as JSON": the system's dialog proposes the project's name, and the file is where you saved it. Save it there a second time, over the first.
 - In the same menu, "Import JSON": the system's dialog lets you choose only JSON files, and that file comes back as a second project, which "Undo" takes away.
@@ -80,6 +77,10 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 Always write "record type" in full: **relation types**, such as "causes", are content chosen by the person studying. How to merge two identical relations created on separate devices is decided with sync.
 
 A new arrow has no label until it gets a name. The current Nesso does this with a hidden default type.
+
+**Importing what is already here**
+
+**Proposal:** Import uses the concept that is already here when the one in the file is identical, with the same name and the same note, instead of adding a second one. A relation between two of these that is already here, with the same type, isn't added again either. When the note differs, the concept is a new one, so importing never changes nor loses anything. The project is always a new one. Still to decide: two concepts with the same name and no note, and what plugins keep about a concept, such as its reviews, when both sides have it.
 
 **Saving**
 
@@ -201,6 +202,11 @@ The navbar stays as in the current Nesso. A plugin adds nothing to the Explorer,
 - **View:** fills the central content. With several, each has a tab in the navbar. A view's controls live in the view.
 - **Section:** a block in the right panel. Still to build is reordering and hiding them, once there are at least two.
 - **Commands:** in the "…" menu of the navbar.
+
+**Explorer and navbar,** still to build:
+
+- **A little space between what can be highlighted:** the buttons and rows of the Explorer, and the tabs of the navbar, such as Map and Review. Today the background of the one under the pointer touches that of the one that is open.
+- **Groups stay as they were left,** open or closed, when the app opens again. It is state of the window, so it goes in `window.json`.
 
 **Settings** have General and About. Three pages are still to build, between those two:
 
