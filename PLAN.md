@@ -24,7 +24,8 @@ The basic app and review are done. The next ones, in this order for now, each de
    1. Exporting an image (see "Export").
    2. Settings: appearance, active plugins, backups, and the agents connected, with their permissions.
    3. Commands for writing plugins.
-   4. MCP.
+   4. Import with less memory, because [it refuses](plugins/import/README.md) files that Export can make. Building the operations in batches is a possible way.
+   5. MCP.
 4. **Sync through a folder.** It comes before the release because the current Nesso has it, and whoever moves to this app would lose it.
 5. **Release:** installing external plugins, publishing, Windows and Linux, updates.
 6. **Reading:** PDF, sources, excerpts. It comes after the release because the current Nesso doesn't have it, so nobody loses anything by moving.
@@ -179,6 +180,8 @@ Before this app replaces the current Nesso, a long history has to stop slowing t
 | Reading | source: the material you study, such as a PDF or a web page | title, address or file |
 | Reading | project source | source, project |
 | Reading | excerpt: a passage you highlight in a source | source, text, location in the source |
+
+To decide with Reading: what Export takes with a project. It follows the references between the records of plugins both ways, so a project could bring the excerpts of another that has the same source.
 
 **Publishing**
 
