@@ -25,7 +25,7 @@ The basic app and review are done. The next ones, in this order for now, each de
    2. Commands for writing plugins.
    3. MCP.
 4. **Sync through a folder.** It comes before the release because the current Nesso has it, and whoever moves to this app would lose it.
-5. **Release:** installing external plugins, publishing, Windows and Linux, updates.
+5. **Release:** finding and installing external plugins, publishing, Windows and Linux, updates.
 6. **Reading:** PDF, sources, excerpts. It comes after the release because the current Nesso doesn't have it, so nobody loses anything by moving.
 7. **Backend:** sign-in and encrypted sync.
 
@@ -129,9 +129,12 @@ Built when a plugin first reads another's data, probably with Reading and Review
 Still to add to the one in `docs/plugins.md`; until they work, declaring them is an error:
 
 ```json
+"label": { "en": "Maps", "it": "Mappe" },
+"description": { "en": "A map for each project, with its concepts and relations" },
 "uses": { "reading.excerpt": { "version": 1, "optional": true } }
 ```
 
+- `label` and `description` come with the settings, which list the plugins. A theme then has its name there too, instead of inside `theme`.
 - TypeScript types are generated from the declared fields, which the core checks.
 - The id never changes after publishing, because it ends up in saved data.
 
@@ -184,6 +187,7 @@ To decide with Reading: what Export takes with a project. It follows the referen
 
 A normal `npm publish` from the author's account, with no registry or package manager of our own. Nesso finds plugins through the `nesso-plugin` keyword, as today, and downloads them itself, so whoever uses it doesn't need npm.
 
+- **In the settings,** the page of the plugins gets a search on npm, and each plugin a page of its own, opened from its row: author, version, what it can read and write, and its README. It is what a person needs to decide whether to trust one.
 - **Only npm, not GitHub too:** a published version never changes there, and two sources would double installing, updating, and checking.
 - **No list of approved plugins** at first: every plugin would wait for us, and the sandbox already limits what one can do. We add it if harmful plugins appear.
 - **Without publishing,** a plugin is loaded from a folder, by a person or by an agent, once a person confirms. This comes with the commands for writing plugins.
@@ -197,11 +201,19 @@ The navbar stays as in the current Nesso. A plugin adds nothing to the Explorer,
 - **Section:** a block in the right panel. Still to build is reordering and hiding them, once there are at least two.
 - **Commands:** in the "…" menu of the navbar.
 
-**Settings** is a dialog. It chooses the theme, and takes the light and dark switch from the bottom of the Explorer, adding a way back to following the system. When the theme changes, the views of plugins have to be drawn again: they are kept until light or dark changes, or what they read.
+**Settings** is a dialog, opened with Cmd+, or with a gear at the bottom of the Explorer, in place of the light and dark switch. Every choice applies at once, so there is no button to save. A bar on its side has five pages, the last one at its bottom:
+
+- **General:** the theme, with a small preview of each; light, dark, or like the system; and the language, also like the system unless chosen.
+- **Plugins:** a switch for each one, with its name and what it does. The data of one that is off stays in the document. Themes aren't there, because they are chosen in General.
+- **Backups:** see below.
+- **Agents:** for each one, whether it can only read or also edit, and a way to forget it, so Nesso asks again the next time. The button for `nesso` in the terminal is here too.
+- **About:** the logo, the version, what Nesso is, and links to the website, GitHub, and the license.
+
+When the theme changes, the views of plugins have to be drawn again: they are kept until light or dark changes, or what they read.
 
 What the person chooses there, such as shortcuts, active plugins, and language, goes in `settings.json`, which stays on this computer and is included in the backup. `window.json` keeps only how the window was left. They are apart because losing the width of a panel doesn't matter, while losing one's shortcuts does: if `settings.json` can't be read, Nesso says so and never overwrites it. It is a file and not part of the database so that it can be read before the document opens, even a damaged one, and corrected by hand. So far it has the permissions of agents and `"theme"`, the name of the theme, corrected by hand until there is the dialog. With the dialog it takes light or dark from `window.json`, as `"dark"`, true or false; without it, Nesso follows the system.
 
-**Backups in the settings:** restoring any of the backups, also when the document opens, after saving the current one; saving a copy anywhere; and choosing the folder they go in, for example on another disk.
+**Backups in the settings:** restoring any of the backups, also when the document opens, once the person confirms and after saving the current one; saving a copy anywhere; and choosing the folder they go in, for example on another disk.
 
 **`nesso` in the terminal:** a button in the settings puts it on the `PATH`, since the installed app keeps the program inside its own folder.
 
