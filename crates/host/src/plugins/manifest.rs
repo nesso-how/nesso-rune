@@ -264,7 +264,9 @@ fn label(at: &str, json: &Map<String, Json>, language: &str) -> Result<String, S
 /// Plain, or by language.
 fn text(at: &str, name: &str, json: &Map<String, Json>, language: &str) -> Result<String, String> {
     let text = match json.get(name) {
-        Some(Json::Object(texts)) if texts.values().all(Json::is_string) => {
+        Some(Json::Object(texts))
+            if texts.contains_key("en") && texts.values().all(Json::is_string) =>
+        {
             texts.get(language).or(texts.get("en"))
         }
         text => text,

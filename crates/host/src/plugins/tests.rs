@@ -802,6 +802,10 @@ fn a_plugin_speaks_the_language_of_the_window_or_english() {
         nesso.plugins = plugins(language);
         let mut manifest = manifest();
         manifest["commands"] = json!({ "test": { "label": { "en": "Test", "it": "Prova" } } });
+        manifest["description"] = json!({ "it": "Conta" });
+        let error = nesso.add(&manifest, code).unwrap_err();
+        assert!(error.message.contains("with English"), "{error}");
+        manifest["description"]["en"] = json!("Counts");
         nesso.add(&manifest, code).unwrap();
         assert_eq!(nesso.plugins.commands().last().unwrap().label, label);
         let answer = nesso.run("tally.test", json!({})).unwrap();
