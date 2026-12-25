@@ -230,7 +230,12 @@ fn run(nesso: &mut Nesso, request: Request, tx: &mut Tx) {
     if let Some((name, contents)) = returned {
         return handle(nesso, Event::Returned(for_a_file(&name), contents), tx);
     }
-    messages::say(nesso, t!("notice.done", what = command.label), can_undo, tx);
+    let said = answer["message"].as_str().map(str::trim);
+    let said = match said.filter(|said| !said.is_empty()) {
+        Some(said) => said.to_owned(),
+        None => t!("notice.done", what = command.label),
+    };
+    messages::say(nesso, said, can_undo, tx);
 }
 
 /// Without what the name of a file can't have on some system.

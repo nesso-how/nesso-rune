@@ -38,7 +38,7 @@ impl Window {
 }
 
 #[test]
-fn a_project_goes_to_a_file_and_comes_back_as_a_copy() {
+fn a_project_goes_to_a_file_and_comes_back_with_the_same_concepts() {
     let folder = Folder::new("export");
     fs::create_dir_all(&folder.0).unwrap();
     let file = folder.0.join("Memory.json");
@@ -69,9 +69,11 @@ fn a_project_goes_to_a_file_and_comes_back_as_a_copy() {
     window.choose_command("Import JSON");
     window.choose_file(Some(&file));
     assert_eq!(window.names("project").len(), projects + 1);
-    assert_eq!(window.names("concept").len(), concepts * 2);
-    window.click_on("button", "Undo");
     assert_eq!(window.names("concept").len(), concepts);
+    let said = format!("Imported 1 project and {concepts} concepts");
+    assert!(window.shows(&said, &["status"]));
+    window.click_on("button", "Undo");
+    assert_eq!(window.names("project").len(), projects);
     assert!(window.ui.state.done.is_none());
 
     // One without records, after one that has some: there is nothing of its own to undo.

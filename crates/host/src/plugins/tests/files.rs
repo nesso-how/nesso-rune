@@ -21,6 +21,8 @@ fn open(with: &[&str]) -> Nesso {
     nesso
 }
 
+mod already_here;
+
 const ALL: [&str; 4] = ["export", "import", "maps", "review"];
 
 /// A made-up id.
