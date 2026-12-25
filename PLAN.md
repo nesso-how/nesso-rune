@@ -43,8 +43,7 @@ What needs gestures or a real window is merged after its tests and listed here. 
 - Cancel both dialogs of the system: nothing changes, no message appears, and the menu works again.
 - In the settings, choose for the backups a folder on an external disk, then open Nesso without the disk: it says so, the document is saved all the same, and connecting the disk and pressing "Retry" makes the backup. The same with a folder on a network share: some may refuse the full flush that `sync` asks for on macOS, and then every backup there would fail.
 - In the settings of the installed app, "Remove" takes the `nesso` command away. Then "Install" again: giving up at the password changes nothing and shows no message. After moving the app to another folder, the row says that the link leads elsewhere, and "Install" corrects it. Installing with the password went well.
-- The first release that comes after another one, from an app installed with the dmg in Applications: the toast comes by itself, "Restart" opens the new version with what you were writing, macOS asks nothing, and `nesso help` still works in a terminal. Only then is it known that the app accepts what Apple signed, and that GitHub serves the files as expected.
-- With the same app opened from the dmg, without installing it: the settings offer "Download", which opens the dmg of the new version in the browser.
+- With an older release opened from its dmg, without installing it: the settings offer "Download", which opens the dmg of the new version in the browser.
 
 ### Technical trials
 
