@@ -80,7 +80,7 @@ A new arrow has no label until it gets a name. The current Nesso does this with 
 
 **Importing what is already here**
 
-**Proposal:** Import uses the concept that is already here when the one in the file is identical, with the same name and the same note, instead of adding a second one. A relation between two of these that is already here, with the same type, isn't added again either. When the note differs, the concept is a new one, so importing never changes nor loses anything. The project is always a new one. Still to decide: two concepts with the same name and no note, and what plugins keep about a concept, such as its reviews, when both sides have it.
+Still to build: Import uses the concept that is already here when the one in the file is identical, with the same name and the same note, or both without one, instead of adding a second one. A relation between two of these that is already here, with the same type, isn't added again either. When the note differs, the concept is a new one, so importing never changes nor loses anything. The project is always a new one. **Proposal:** what plugins keep about a concept, such as its reviews, stays as it is here when both sides have it.
 
 **Saving**
 
