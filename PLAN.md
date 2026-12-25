@@ -21,7 +21,7 @@ Out of the plan for now: mobile, web, real-time collaboration, automatic layout,
 The basic app, review, and agents are done. The next ones, in this order for now, each defined when its turn comes:
 
 4. **Sync through a folder.** It comes before the release because the current Nesso has it, and whoever moves to this app would lose it.
-5. **Release:** finding and installing external plugins, publishing, Windows and Linux, updates.
+5. **Release:** finding and installing external plugins, publishing, Windows and Linux. [Releases for macOS and updates](#releases-and-updates) are built earlier, next to folder sync, because the two have little code in common.
 6. **Reading:** PDF, sources, excerpts. It comes after the release because the current Nesso doesn't have it, so nobody loses anything by moving.
 7. **Backend:** sign-in and encrypted sync.
 
@@ -273,6 +273,15 @@ The server receives **encrypted** data and can't read it. The declarations of pl
 - The server still sees accounts, devices, times, and sizes.
 - A future web version will have to decrypt in the browser.
 
+### Releases and updates
+
+First for macOS with Apple silicon, one piece at a time:
+
+1. **Releases:** a `v*` tag makes a GitHub release with the app, signed and approved by Apple. Its notes are the titles of the pull requests since the one before, written by GitHub, so there is no `CHANGELOG.md` to keep.
+2. **Updates,** with `rune-update`, which is part of Rune. Nesso looks for a new version on GitHub by itself, downloads it without asking, checks its signature, and says in a toast that it is ready, with "Restart". The settings show the version, "Check now", and a switch to turn this off. `rune-update` is recent, so try it with care: a failed update must leave the app that was there.
+
+Until this app replaces the current Nesso, a new version may not open the document of the one before, as [Compatibility](#compatibility) says: an update doesn't change that.
+
 ### Compatibility
 
 Five contracts can't change freely from when this app replaces the current Nesso, after the release milestone. From then on every format change converts the data already written. Until then a change can make a document unreadable: the current Nesso stays the main one, and its backup is imported again.
@@ -320,10 +329,9 @@ Prefer configuration of existing tools over scripts of our own.
 | What | When |
 |---|---|
 | `nesso plugin check` on bundled plugins | with that command |
-| A release workflow for macOS, started by a `v*` tag: `rune bundle` signs the app and has Apple approve it. Updates wait for the release milestone | to decide |
 | `retro`, a skill that looks at past sessions for repeated corrections | when there are enough sessions to learn from |
-| `SECURITY.md` | before giving the app to anyone |
-| `CHANGELOG.md`, the release process, and a `release` skill | with the release workflow |
+| `SECURITY.md` | with the release workflow |
+| A `release` skill | with the release workflow |
 
 ## 5. Postponed and risks
 
