@@ -88,7 +88,7 @@ pub enum Phase {
     /// The storage is with the task that closes it.
     Closing,
     /// The same for the one that puts a backup in place of the document. Then it closes, if the
-    /// person has asked meanwhile.
+    /// person has asked meanwhile and it worked.
     Restoring {
         close: bool,
     },
@@ -142,16 +142,18 @@ fn step(phase: &mut Phase, event: Event) -> Effects<Effect> {
         (Phase::Restoring { .. }, Event::Close) => {
             (Phase::Restoring { close: true }, Effects::none())
         }
-        (Phase::Restoring { close: false }, Event::Restored(Ok(storage), done)) => (
+        (Phase::Restoring { close: true }, Event::Restored(Ok(storage), Ok(_)))
+        | (Phase::Open(storage), Event::Close) => {
+            (Phase::Closing, Effects::one(Effect::Save(storage)))
+        }
+        // If it failed, also when closing: the person would believe it worked.
+        (Phase::Restoring { .. }, Event::Restored(Ok(storage), done)) => (
             Phase::Open(storage),
             Effects::Many(vec![Effect::Show, Effect::SayRestored(done)]),
         ),
-        (Phase::Restoring { close: false }, Event::Restored(Err(why), _)) => {
+        (Phase::Restoring { close: false }, Event::Restored(Err(why), _))
+        | (Phase::Restoring { close: true }, Event::Restored(Err(why), Err(_))) => {
             (Phase::NotOpen(why), Effects::none())
-        }
-        (Phase::Restoring { close: true }, Event::Restored(Ok(storage), _))
-        | (Phase::Open(storage), Event::Close) => {
-            (Phase::Closing, Effects::one(Effect::Save(storage)))
         }
         (Phase::Closing, Event::Closed(Err((storage, error)))) => (
             Phase::Open(storage),
@@ -160,7 +162,7 @@ fn step(phase: &mut Phase, event: Event) -> Effects<Effect> {
         (Phase::Closing, Event::Closed(Ok(())))
         // Until it is open, there is nothing to lose: replacing it can stop anywhere.
         | (Phase::Opening | Phase::NotOpen(_), Event::Close)
-        | (Phase::Restoring { close: true }, Event::Restored(Err(_), _)) => {
+        | (Phase::Restoring { close: true }, Event::Restored(Err(_), Ok(_))) => {
             (Phase::Closing, Effects::one(Effect::Quit))
         }
         (phase, _) => (phase, Effects::none()),
@@ -332,6 +334,7 @@ impl Nesso {
         self.commands = Commands::default();
         self.clipboard = Clipboard::default();
         self.done = None;
+        self.refused = None;
         self.handle(Event::Restore(backup), tx);
     }
 

@@ -239,7 +239,7 @@
   "settings.website": "Website",
   "settings.license": "License",
   "settings.backups": "Backups",
-  "backups.what": "Nesso saves a copy a day and keeps the last seven different versions.",
+  "backups.what": "Nesso saves a copy on each day you change something, and keeps those of the last seven.",
   "backups.folder": "Folder",
   "backups.change": "Change",
   "backups.anywhere": "A copy wherever you want",

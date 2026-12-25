@@ -16,7 +16,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// How many backups are kept.
+/// Of how many days backups are kept.
 const KEPT: usize = 7;
 const DAY: i64 = 86_400_000;
 
@@ -88,11 +88,10 @@ fn ready_place(folder: &Path) -> Result<PathBuf, Error> {
 pub fn choose_backup_folder(folder: &Path, chosen: &Path) -> Result<(), Error> {
     let real = chosen.canonicalize()?;
     let is = |path: &Path| path.canonicalize().is_ok_and(|path| path == real);
+    let known = settings::backups(folder)?;
     if is(folder) || is(&default_folder(folder)) {
-        settings::choose(folder, "backups", Json::Null)?;
-        return Ok(());
+        return remember(folder, Json::Null);
     }
-    let known = settings::choices(folder)?.backups;
     if known.as_deref().is_some_and(is) {
         return Ok(());
     }
@@ -105,8 +104,15 @@ pub fn choose_backup_folder(folder: &Path, chosen: &Path) -> Result<(), Error> {
         Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error.into()),
         _ => sync(chosen)?,
     }
-    settings::choose(folder, "backups", json!(text(&place)?))?;
-    Ok(())
+    remember(folder, json!(text(&place)?))
+}
+
+/// Whatever is wrong with the other choices.
+fn remember(folder: &Path, place: Json) -> Result<(), Error> {
+    settings::change(folder, |settings| {
+        settings::set(settings, "backups", place);
+        Ok(())
+    })
 }
 
 fn no_folder(chosen: &Path) -> Error {
@@ -155,7 +161,7 @@ fn backups_in(place: &Path) -> Result<Vec<Backup>, Error> {
 }
 
 /// Makes the day's backup, if there isn't one and something changed since the latest, and then
-/// deletes the oldest.
+/// deletes those older than the latest seven days that have one. By day, because each restore adds one.
 pub fn back_up(db: &Connection, folder: &Path, now: i64) -> Result<(), Error> {
     let place = ready_place(folder)?;
     let existing = backups_in(&place)?;
@@ -165,14 +171,19 @@ pub fn back_up(db: &Connection, folder: &Path, now: i64) -> Result<(), Error> {
     // Also without a new backup: the last try may have stopped here. It must be on disk under its
     // name before an older one goes.
     sync(&place)?;
-    for old in backups_in(&place)?.iter().skip(KEPT) {
-        fs::remove_file(&old.path)?;
+    let backups = backups_in(&place)?;
+    let mut days: Vec<i64> = backups.iter().map(|backup| day(backup.date)).collect();
+    days.dedup();
+    if let Some(oldest) = days.get(KEPT - 1) {
+        for old in backups.iter().filter(|backup| day(backup.date) < *oldest) {
+            fs::remove_file(&old.path)?;
+        }
     }
     Ok(())
 }
 
-/// Adds a backup, unless it would be the same as the latest.
-fn add(db: &Connection, place: &Path, mut now: i64) -> Result<(), Error> {
+/// Adds a backup, unless it would be the same as the latest. None can have this date already.
+fn add(db: &Connection, place: &Path, date: i64) -> Result<(), Error> {
     let part = clear_part(place)?;
     let copy = copy(db, &part)?;
     // Not the bytes, which also differ after an undo or a restore. A latest backup that can't be
@@ -181,13 +192,8 @@ fn add(db: &Connection, place: &Path, mut now: i64) -> Result<(), Error> {
     if backups_in(place)?.first().is_some_and(same) {
         return Ok(fs::remove_file(&part)?);
     }
-    loop {
-        let path = place.join(format!("nesso-{}.db", stamp(now)?));
-        if !path.try_exists()? {
-            return Ok(fs::rename(&part, path)?);
-        }
-        now += 1_000;
-    }
+    let path = place.join(format!("nesso-{}.db", stamp(date)?));
+    Ok(fs::rename(&part, path)?)
 }
 
 /// Copies the document to a file that isn't there, and waits until it is whole and on disk.
@@ -310,8 +316,11 @@ fn swap(folder: &Path, backup: &Path, now: i64) -> Result<(), Error> {
     let part = bring(folder, backup)?;
     let (db, _) = super::open_owned(folder)?;
     let place = ready_place(folder)?;
+    // The latest, also if the clock was once ahead, or it would be the first to be deleted.
+    let latest = backups_in(&place)?.first().map(|latest| latest.date);
+    let date = latest.map_or(now, |latest| now.max(latest + 1_000));
     // Without deleting the oldest, which can be the one to restore.
-    add(&db, &place, now)?;
+    add(&db, &place, date)?;
     sync(&place)?;
     db.close().map_err(|(_, error)| error)?;
     let document = database_path(folder);
@@ -335,11 +344,7 @@ pub fn start_from_empty(folder: &Path, now: i64) -> Result<(), Error> {
             let old = settings::backups(folder)?;
             set_aside(folder, now, true)?;
             if let Some(old) = old {
-                // Whatever is wrong with the other choices.
-                settings::change(folder, |settings| {
-                    settings::set(settings, "backups", Json::Null);
-                    Ok(())
-                })?;
+                remember(folder, Json::Null)?;
                 if let Some(chosen) = old.parent().filter(|_| old.is_dir()) {
                     choose_backup_folder(folder, chosen).ok();
                 }

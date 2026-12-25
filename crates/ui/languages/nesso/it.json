@@ -239,7 +239,7 @@
   "settings.website": "Sito web",
   "settings.license": "Licenza",
   "settings.backups": "Backup",
-  "backups.what": "Nesso salva una copia al giorno e tiene le ultime sette versioni diverse.",
+  "backups.what": "Nesso salva una copia ogni giorno in cui cambi qualcosa e tiene quelle degli ultimi sette.",
   "backups.folder": "Cartella",
   "backups.change": "Cambia",
   "backups.anywhere": "Una copia dove vuoi tu",

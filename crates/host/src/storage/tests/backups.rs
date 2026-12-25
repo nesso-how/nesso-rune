@@ -13,9 +13,13 @@ fn with_backups(name: &str) -> Folder {
     folder
 }
 
+fn open_on(folder: &Folder, day: i64) -> Storage {
+    Storage::open(&folder.0, move || NOW + day * DAY, |_| {}).unwrap()
+}
+
 /// Opens the document on this day and renames its concept.
 fn change(folder: &Folder, day: i64, name: &str) {
-    let mut storage = Storage::open(&folder.0, move || NOW + day * DAY, |_| {}).unwrap();
+    let mut storage = open_on(folder, day);
     apply(&mut storage, vec![rename(id('a'), name)]).unwrap();
     storage.settle();
     storage.close_well();
@@ -185,7 +189,7 @@ fn a_document_that_does_not_open_finds_its_backups_in_the_chosen_folder() {
 
 #[test]
 fn a_mistake_in_another_choice_stops_no_backup() {
-    let (folder, disk) = (with_backups("before"), Folder::new());
+    let (folder, disk, other) = (with_backups("before"), Folder::new(), Folder::new());
     choose(&folder, &disk.0);
     let settings = folder.0.join("settings.json");
     let mut wrong: serde_json::Value =
@@ -201,10 +205,20 @@ fn a_mistake_in_another_choice_stops_no_backup() {
     let found = recovery(&folder.0, &error).unwrap().unwrap();
     assert_eq!(found.backup.as_ref(), Some(&there[0]));
     assert_eq!(found.unseen, None);
-    // The new document can't choose the folder again, but doesn't use the old one.
     start_from_empty(&folder.0, NOW).unwrap();
-    assert_eq!(backup_folder(&folder.0), Ok(folder.0.join("backups")));
-    assert_eq!(fs::read_dir(&disk.0).unwrap().count(), 1);
+    assert_eq!(backup_folder(&folder.0), Ok(disk.0.clone()));
+    assert!(backups(&folder.0).unwrap().is_empty());
+    for chosen in [folder.0.clone(), other.0.clone()] {
+        choose(&folder, &chosen);
+    }
+    assert_eq!(backup_folder(&folder.0), Ok(other.0.clone()));
+    let kept: serde_json::Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
+    assert_eq!(kept["theme"], true);
+
+    // One about the backups isn't overwritten.
+    fs::write(&settings, r#"{ "backups": 7 }"#).unwrap();
+    choose_backup_folder(&folder.0, &folder.0).unwrap_err();
+    assert_eq!(fs::read(&settings).unwrap(), br#"{ "backups": 7 }"#);
 }
 
 #[test]
@@ -246,9 +260,28 @@ fn going_back_keeps_the_present_document_and_every_backup() {
     assert_eq!(read(&after[0].path), ["day 8"]);
     assert_eq!(content(&folder), expected);
 
-    // And back again.
-    go_back(&folder.0, &after[0].path, NOW + 9 * DAY).unwrap();
-    assert_eq!(content(&folder), ["day 8"]);
+    // And back again, and then to each of them, opening the document every time.
+    for backup in after.iter().chain(&before) {
+        go_back(&folder.0, &backup.path, NOW + 8 * DAY).unwrap();
+        let storage = open_on(&folder, 8);
+        storage.settle();
+        assert_eq!(names(storage.document()), read(&backup.path));
+        storage.close_well();
+        let kept = backups(&folder.0).unwrap();
+        assert!(after.iter().all(|backup| kept.contains(backup)));
+    }
+}
+
+#[test]
+fn going_back_keeps_the_present_document_also_if_the_clock_was_ahead() {
+    let folder = with_backups("day 0");
+    for day in 1..9 {
+        change(&folder, day, &format!("day {day}"));
+    }
+    let oldest = backups(&folder.0).unwrap().remove(6);
+    go_back(&folder.0, &oldest.path, NOW).unwrap();
+    content(&folder);
+    assert_eq!(kept(&folder)[0], ["day 8"]);
 }
 
 #[test]

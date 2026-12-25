@@ -95,12 +95,31 @@ fn a_restore_that_fails_leaves_the_document_and_says_why() {
     assert_eq!(window.names("project"), now);
     let why = window.ui.state.refused.clone().unwrap();
     assert!(why.starts_with("This copy can't be used"), "{why}");
+
+    // It goes once another works.
+    let latest = all(&window).remove(0);
+    window.update(move |nesso| nesso.question = Some(Question::Restore(latest)));
+    window.click("Restore");
+    restored(&mut window);
+    assert_eq!(window.ui.state.refused, None);
 }
 
 #[test]
 fn closing_while_a_backup_is_restored_waits_for_it() {
     let mut window = Window::scene("settings-backups");
-    ask(&mut window);
+    let backup = ask(&mut window);
+    let whole = fs::read(&backup.path).unwrap();
+    // One that fails says so instead of closing.
+    fs::write(&backup.path, "damaged").unwrap();
+    window.click("Restore");
+    assert!(window.ui.request_quit(QuitReason::User) == QuitResponse::Defer);
+    restored(&mut window);
+    assert!(window.ui.state.document().is_some());
+    let why = window.ui.state.refused.clone().unwrap();
+    assert!(why.starts_with("This copy can't be used"), "{why}");
+
+    fs::write(&backup.path, whole).unwrap();
+    window.update(move |nesso| nesso.question = Some(Question::Restore(backup)));
     window.click("Restore");
     assert!(window.ui.request_quit(QuitReason::User) == QuitResponse::Defer);
     window.wait(|nesso| !matches!(nesso.phase, Phase::Restoring { .. }));
