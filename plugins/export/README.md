@@ -1,10 +1,10 @@
 # Export
 
-Saves the open project, or the whole graph, as a JSON file that [Import](../import/README.md) reads. It uses only what every plugin can.
+Saves the open project, or the whole graph, as a JSON file that [Import](../import/README.md) reads, or the view on screen as a PNG image. It uses only what every plugin can.
 
-In a terminal, `nesso export json > all.json` exports everything, and `--project` one project. Nesso has to be open, and an agent needs the permission to edit, as for any command of a plugin.
+In a terminal, `nesso export json > all.json` exports everything, and `--project` one project. Nesso has to be open, and an agent needs the permission to edit, as for any command of a plugin. Only the window can save an image.
 
-## The file
+## The JSON file
 
 ```json
 {

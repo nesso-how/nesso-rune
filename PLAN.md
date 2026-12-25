@@ -21,10 +21,9 @@ Out of the plan for now: mobile, web, real-time collaboration, automatic layout,
 The basic app and review are done. The next ones, in this order for now, each defined when its turn comes:
 
 3. **Agents,** in this order:
-   1. Exporting an image (see "Export").
-   2. Settings: appearance, active plugins, backups, and the agents connected, with their permissions.
-   3. Commands for writing plugins.
-   4. MCP.
+   1. Settings: appearance, active plugins, backups, and the agents connected, with their permissions.
+   2. Commands for writing plugins.
+   3. MCP.
 4. **Sync through a folder.** It comes before the release because the current Nesso has it, and whoever moves to this app would lose it.
 5. **Release:** installing external plugins, publishing, Windows and Linux, updates.
 6. **Reading:** PDF, sources, excerpts. It comes after the release because the current Nesso doesn't have it, so nobody loses anything by moving.
@@ -43,6 +42,7 @@ What needs gestures or a real window is merged after its tests and listed here. 
 - In the "…" menu at the top of the window, with a project open, "Export as JSON": the system's dialog proposes the project's name, and the file is where you saved it. Save it there a second time, over the first.
 - In the same menu, "Import JSON": the system's dialog lets you choose only JSON files, and that file comes back as a second project, which "Undo" takes away.
 - With an empty document, "Import JSON" from the same menu does the same.
+- In the same menu, "Export as image", with a map open and then on the graph, in light and in dark: the system's dialog proposes "Memory - Map.png" for the project Memory, and the image, in another program, has everything, sharp, also what was off screen. With a large map, the window goes on answering while the file is written.
 - Cancel both dialogs of the system: nothing changes, no message appears, and the menu works again.
 
 ### Technical trials
@@ -158,9 +158,7 @@ The first components are there (see "Components" in [docs/plugins.md](docs/plugi
 
 Choosing the language by hand comes with the settings, and Chinese, which the current Nesso has, later. Changing it enables the plugins again, because they read their texts when they start.
 
-**Export**
-
-[Export](plugins/export/README.md) still has to save a project or the graph as a PNG image too, which needs a way to draw a view. Rune can draw a part of the window at any scale (`Tx::capture_subtree_with`). To try when it is built: a map larger than the window.
+**Wide permissions**
 
 Once plugins by others can be installed, the person sees that one has `"read": "all"` or `"write": "all"` before accepting.
 
@@ -368,6 +366,7 @@ Prefer configuration of existing tools over scripts of our own.
 - **Replacing the current Nesso:** how its users move to this one, such as whether its own update installs this app, is decided at the end of the release milestone, when this app can take its place. Reading and the backend come after. The import and its dialog are deleted a few months after that; whoever comes later can import with an earlier version and then update.
 - **Reading plugin:** highlighting creates an excerpt, which becomes a concept when you rewrite it in your own words. Agreed direction, to pick up when the plugin is designed. Sources and excerpts open inside the project and don't appear in the Explorer.
 - **Fixed content in the right panel**, such as a timer or a chat: only if a real plugin needs it.
+- **Exporting an image from a terminal** while the window is open. Today only the person can do it, from the "…" menu.
 - **Running the commands with a file off the window's thread,** if the wait, of 5 seconds or a little more, bothers in use.
 - **Functions shared between plugins:** when a real case needs them. OpenCode Rune already has a similar model (`Contracts`).
 

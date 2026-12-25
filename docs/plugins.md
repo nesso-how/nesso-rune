@@ -137,11 +137,13 @@ export const commands = {
 | A parameter of type `file` | the system's dialog, for a file with one of the extensions | the path of the file |
 | A parameter with a `label` | a box to tick, off at first, in a dialog before the command runs | an option like any other |
 | `"returns": "file"` | the system's dialog, to choose where to save it | prints the contents |
+| `"returns": "picture"` | the same, for a PNG image of the view on screen | refused before it runs, because only the window can draw it |
 
 - **The command gets the text of the file,** not its path nor its name. One that isn't UTF-8 text is refused. A command can take one file.
 - Only a `boolean` can have a label for now.
 - **An event can't `run` a command with a file,** and fails with an error that says so: each could hold the window for seconds, and what it returns would be lost. Nor can a command, whose `run` reaches only Nesso's.
 - **A command that returns a file** gives `{ name, contents }`, both texts. The name is only a proposal, without folders.
+- **A command that returns a picture** gives only `{ name }`, and Nesso draws the view of the open project that is on screen, or the graph. It adds the label of the view and the extension to the name: `{ name: "Memory" }` becomes "Memory - Map.png". The plugin never gets what is drawn, the pixels, or the path. Only a view that is a `Scene` can be a picture; for any other, and when there is nothing to draw, Nesso says why to the person.
 - **Where a command shows in the window:** in the "…" menu at the top of the window, which acts on the open project or on the graph, whatever is selected, and only if Nesso can fill all its required parameters. It can fill three kinds: a reference to a `project`, with the open one, a file, and what has a label. So:
   - a command that requires a project isn't in the menu of the graph, and one where it is optional is in both, and runs without it from the graph;
   - a command that requires anything else, such as a concept, isn't in the menu, and is for views, sections, and the terminal;
@@ -153,7 +155,7 @@ export const commands = {
 A view shows the open project in the center, a section what is selected in the right panel. They work in the same way, so what follows about a view holds for a section too. Each is a function that says what to show, and Nesso draws it. It receives:
 
 - `view`, Rune's own argument, which also says whether the theme is dark;
-- `ctx`, with the id of the open `project`, the `selection`, always a list, which for a section has only the records of its type, and `cut`, the ids of the concepts of the project that are cut.
+- `ctx`, with the id of the open `project`, the `selection`, always a list, which for a section has only the records of its type, and `cut`, the ids of the concepts of the project that are cut. `picture` is `true` when the view is drawn for an image and not for the screen: the selection and `cut` are then empty, and it leaves out what is only for who is using it, such as a hint.
 
 It is called again when something it read changes, when `ctx` or the theme does, or after its plugin's code has run. There is nothing to declare, so nothing to forget.
 
