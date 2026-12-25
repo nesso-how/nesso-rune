@@ -1,8 +1,15 @@
 #!/usr/bin/env python3
-"""Records .github/app.webp, the animation in the README, from the scene "readme".
+r"""Records target/app.webp, the animation in the README, from the scene "readme".
 
 Needs cargo and ffmpeg. Run it with a folder to keep the frames there, and look at them: the places
 below are in points of the window, so they move when the interface does.
+
+The README shows the one in the branch "media". This puts the new one there, in place of its only
+commit:
+
+    file=$(git hash-object -w target/app.webp)
+    tree=$(printf '100644 blob %s\tapp.webp\n' "$file" | git mktree)
+    git push --force origin "$(git commit-tree "$tree" -m "docs: animate the README"):refs/heads/media"
 """
 
 import json
@@ -16,9 +23,23 @@ import tempfile
 # corners and border.
 SIZE, SCALE = (960, 640), 1.75
 # Played faster than it is recorded, so the animations of the app are faster too.
-RECORDED, PLAYED = 14, 20
+RECORDED, PLAYED = 28, 40
 
 STEPS = [
+    ("wait", 0.8),
+    ("move", 887, 602, 0.8),  # Read and edit
+    ("click",),
+    ("wait", 0.8),
+    ("again", 3),  # the concepts of the agent, then its relations
+    ("wait", 0.4),
+    ("again", 3),
+    ("wait", 0.4),
+    ("again", 3),
+    ("wait", 0.4),
+    ("again", 1),
+    ("wait", 0.3),
+    ("again", 1),
+    ("wait", 0.7),
     ("move", 457, 481, 0.5),  # Feedback
     ("click",),
     ("wait", 0.3),
@@ -90,6 +111,9 @@ def play():
         elif step == "key":
             add("key", name=values[0])
             time += 0.15
+        elif step == "again":
+            for _ in range(values[0]):
+                add("key", name="z", cmd=True, shift=True)
         elif step == "wait":
             time += values[0]
         else:
@@ -126,20 +150,24 @@ def record(folder):
         f"if(eq({button},1),{close},if(eq({button},2),{minimize},{zoom}))"
         for close, minimize, zoom in [(255, 254, 40), (95, 188, 200), (87, 46, 64)]
     )
+    # The first frames are left out: the map isn't fitted to the window yet.
+    # Fewer colors, too close to tell apart, make the file a quarter smaller. A lossy one would leave
+    # traces of the frames before.
+    fewer = "min(255,round(val/4)*4)"
     filters = f"""
         [0]sendcmd=f={folder}/pointer.txt[app];
         [app][1]overlay=format=gbrp[pointed];
         {one},format=rgba,geq=r=220:g=223:b=227:a='255*clip({outside}+2.5,0,1)'[border];
         [pointed][border]overlay=format=gbrp[bordered];
         {one},format=rgba,geq=r='{red}':g='{green}':b='{blue}':a='255*clip({inside},0,1)'[buttons];
-        [bordered][buttons]overlay=format=gbrp[framed];
+        [bordered][buttons]overlay=format=gbrp,lutrgb=r='{fewer}':g='{fewer}':b='{fewer}'[framed];
         {one},format=gray,geq=lum='255*clip(.5-({outside}),0,1)'[shape];
-        [framed][shape]alphamerge,format=bgra
+        [framed][shape]alphamerge,trim=start_frame=6,setpts=PTS-STARTPTS,format=bgra
     """
     video = ["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(PLAYED)]
     video += ["-i", folder / "frame_%04d.png", "-i", "scripts/pointer.png"]
     video += ["-filter_complex", filters, "-c:v", "libwebp_anim", "-lossless", "1", "-loop", "0"]
-    subprocess.run([*video, ".github/app.webp"], check=True)
+    subprocess.run([*video, "target/app.webp"], check=True)
 
 
 if len(sys.argv) > 1:
