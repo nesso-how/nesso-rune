@@ -9,7 +9,7 @@ use crate::{
     window::{Nesso, Phase},
     zoom,
 };
-use nesso_host::{Choices, Error, choose as write};
+use nesso_host::{Choices, Error, choices, choose as write, off};
 use nesso_ui::components::logo::logo;
 use nesso_ui::components::select::{SelectState, select};
 use nesso_ui::components::settings::{
@@ -20,7 +20,7 @@ use nesso_ui::components::theme_cards::{ThemeCard, theme_cards};
 use nesso_ui::{Theme, icons, language, t};
 use rune::{ColorScheme, El, Icon, MenuItem, Tx, col, text};
 use serde_json::{Value as Json, json};
-use std::{collections::VecDeque, mem};
+use std::{collections::VecDeque, mem, path::Path};
 
 /// What opens them.
 pub const KEY: &str = "settings";
@@ -81,6 +81,21 @@ pub fn menu() -> impl Iterator<Item = MenuItem<Nesso>> {
     let keys = "mod+,".parse().expect("the shortcut is written here");
     let settings = MenuItem::new(t!("settings.menu"), open).key_equivalent(keys);
     [settings].into_iter().chain(zoom::menu())
+}
+
+/// If something is wrong, says what, and only the plugins turned off are kept, if they can be read.
+pub fn read(folder: &Path) -> (Choices, Option<Error>) {
+    match choices(folder) {
+        Ok(choices) => (choices, None),
+        Err(error) => {
+            let off = off(folder).unwrap_or_default();
+            let choices = Choices {
+                off,
+                ..Choices::default()
+            };
+            (choices, Some(error))
+        }
+    }
 }
 
 pub fn choose(nesso: &mut Nesso, name: &'static str, value: Json) {

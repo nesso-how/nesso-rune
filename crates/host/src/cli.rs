@@ -12,7 +12,7 @@ use crate::{
     agents::{NAMELESS, access, caller, no_permission, read_only},
     commands::{Returns, commands, expected, find},
     plugins::{Manifest, file, read_file},
-    settings::choices,
+    settings::off,
     storage::{Storage, when_free},
 };
 use nesso_core::{ErrorCode as Core, FieldKind, Permissions, nesso_types};
@@ -80,9 +80,8 @@ fn answer(
     match &request.asked {
         Asked::Help(words) => {
             // Without a folder, or without knowing, none is off.
-            let choices = folder().and_then(|folder| choices(&folder));
-            let off = choices.unwrap_or_default().off;
-            return help(words, files, &off).map(Ok);
+            let off = folder().and_then(|folder| off(&folder));
+            return help(words, files, &off.unwrap_or_default()).map(Ok);
         }
         // Before the folder of the document is even known.
         Asked::Plugin(words) => return plugin::answer(words, files, try_scene),
@@ -106,7 +105,7 @@ fn answer(
         // First, so that who has no permission leaves no trace, not even an empty document.
         let access = access(&folder, &request.agent)?;
         let access = access.ok_or_else(|| no_permission(&request.agent))?;
-        plugins.off = choices(&folder)?.off;
+        plugins.off = off(&folder)?;
         let storage = Storage::open(&folder, plugins.clock, |_| {})?;
         Ok(Answers::Us(caller(&request.agent, access), storage))
     })?;

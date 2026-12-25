@@ -285,9 +285,20 @@ fn a_plugin_that_is_off_has_no_commands() {
     // Its name is still taken.
     let error = run(&["run", "-e", "1", "--as", "tally"]).unwrap_err();
     assert_eq!(error.code, ErrorCode::InvalidParameter);
+    let list = ["project", "list", "--as", "claude"];
+    let with = |name: &str, value: Json| {
+        let mut settings = json!({ "agents": { "claude": "edit" }, "plugins": { "tally": false } });
+        settings[name] = value;
+        fs::write(terminal.0.0.join("settings.json"), settings.to_string()).unwrap();
+    };
+    // What is wrong elsewhere in the settings turns nothing on, and stops nothing.
+    with("theme", json!(true));
+    assert!(!run(&["help"]).unwrap().contains("tally"));
+    run(&list).unwrap();
     // Without knowing which are off, help shows them all and nothing runs.
-    fs::write(terminal.0.0.join("settings.json"), "{").unwrap();
+    with("plugins", json!(["tally"]));
     assert!(run(&["help"]).unwrap().contains("tally"));
+    assert_eq!(run(&list).unwrap_err().code, ErrorCode::InvalidSettings);
 }
 
 #[test]

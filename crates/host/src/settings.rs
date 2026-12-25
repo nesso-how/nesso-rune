@@ -43,27 +43,36 @@ impl Choices {
             Some(Some(id @ ("en" | "it"))) => Some(id.into()),
             Some(_) => return Err(unreadable("language must be \"en\" or \"it\"")),
         };
-        let mut off = BTreeSet::new();
-        let wrong = || unreadable("plugins must be like { \"review\": false }");
-        let plugins = settings
-            .get("plugins")
-            .map(|it| it.as_object().ok_or_else(wrong));
-        for (id, on) in plugins.transpose()?.into_iter().flatten() {
-            if !on.as_bool().ok_or_else(wrong)? {
-                off.insert(id.clone());
-            }
-        }
         Ok(Self {
             theme,
             dark,
             language,
-            off,
+            off: off_in(settings)?,
         })
     }
 }
 
+fn off_in(settings: &Json) -> Result<BTreeSet<String>, Error> {
+    let mut off = BTreeSet::new();
+    let wrong = || unreadable("plugins must be like { \"review\": false }");
+    let plugins = settings
+        .get("plugins")
+        .map(|it| it.as_object().ok_or_else(wrong));
+    for (id, on) in plugins.transpose()?.into_iter().flatten() {
+        if !on.as_bool().ok_or_else(wrong)? {
+            off.insert(id.clone());
+        }
+    }
+    Ok(off)
+}
+
 pub fn choices(folder: &Path) -> Result<Choices, Error> {
     Choices::of(&read(folder)?)
+}
+
+/// [`Choices::off`] alone, whatever is wrong with the other choices.
+pub fn off(folder: &Path) -> Result<BTreeSet<String>, Error> {
+    off_in(&read(folder)?)
 }
 
 /// Sets one of [`Choices`] by its name in the file, or takes it away if it is null. An object does

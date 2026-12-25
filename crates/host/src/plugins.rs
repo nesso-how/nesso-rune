@@ -275,20 +275,19 @@ impl Plugins {
         Ok(())
     }
 
-    /// All of them, or none.
+    /// All of them, or none. Which are personal is known in any case.
     fn declare(
         &self,
         types: BTreeMap<Name, RecordType>,
         personal: &BTreeSet<Name>,
         storage: &mut Storage,
     ) -> Result<(), Error> {
+        let impersonal = types.keys().filter(|name| !personal.contains(*name));
+        self.impersonal.borrow_mut().extend(impersonal.cloned());
         for (name, declared) in &types {
             storage.document().check_declaration(name, declared)?;
         }
         for (name, declared) in types {
-            if !personal.contains(&name) {
-                self.impersonal.borrow_mut().insert(name.clone());
-            }
             storage.declare(name, declared)?;
         }
         Ok(())

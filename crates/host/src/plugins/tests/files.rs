@@ -309,6 +309,25 @@ fn a_plugin_that_is_off_loses_no_data() {
 }
 
 #[test]
+fn a_plugin_that_is_off_is_exported_also_if_its_declaration_changed() {
+    let manifest = |title: &str| {
+        let types = json!({ "page": { "version": 1, "fields": { "title": title } } });
+        json!({ "id": "notes", "api": "0.1", "label": "Notes", "types": types })
+    };
+    let mut nesso = open(&["export"]);
+    nesso.add(&manifest("text"), "").unwrap();
+    let page = create("notes.page", uuid(7, 0), [("title", text("Monday"))]);
+    apply(&mut nesso.storage, vec![page]).unwrap();
+
+    nesso.plugins = plugins("en");
+    nesso.plugins.off = ["notes".to_owned()].into();
+    let export = bundled("export");
+    nesso.plugins.enable(export, &mut nesso.storage).unwrap();
+    nesso.add(&manifest("number"), "").unwrap();
+    assert_eq!(counts(&nesso.export(json!({}))), json!({ "notes.page": 1 }));
+}
+
+#[test]
 fn what_points_to_personal_data_leaves_without_it() {
     let mut nesso = sample();
     add_notes(&mut nesso);

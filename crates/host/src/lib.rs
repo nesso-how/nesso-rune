@@ -23,4 +23,4 @@ pub use plugins::{
     file_name, read_file,
 };
 pub use relation_types::suggested;
-pub use settings::{Choices, choices, choose};
+pub use settings::{Choices, choices, choose, off};

@@ -98,6 +98,16 @@ fn what_is_written_stays_when_a_plugin_is_turned_off() {
 }
 
 #[test]
+fn a_mistake_in_the_settings_turns_no_plugin_on() {
+    let window = Window::scene("concept");
+    let settings = json!({ "theme": true, "plugins": { "review": false } });
+    fs::write(file(&window), settings.to_string()).unwrap();
+    let (choices, error) = crate::settings::read(&window.ui.state.data_folder());
+    assert_eq!(choices.off, ["review".to_owned()].into());
+    assert!(error.unwrap().message.contains("theme"));
+}
+
+#[test]
 fn a_choice_that_cannot_be_saved_does_not_apply() {
     let mut window = Window::scene("settings-unreadable");
     let before = theme(false).c.bg_base;
