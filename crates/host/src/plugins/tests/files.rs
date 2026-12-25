@@ -134,6 +134,24 @@ fn sample() -> Nesso {
     nesso
 }
 
+/// A plugin with records that need nothing of Nesso's, and some that point to personal ones.
+fn add_notes(nesso: &mut Nesso) {
+    let to = |type_name: &str| json!({ "ref": type_name });
+    let mood = json!({ "ref": "notes.mood", "optional": true });
+    let manifest = json!({
+        "id": "notes",
+        "api": "0.1",
+        "types": {
+            "page": { "version": 1, "fields": { "title": "text" } },
+            "line": { "version": 1, "fields": { "page": to("notes.page"), "concept": to("concept"), "mood": mood } },
+            "mood": { "version": 1, "personal": true, "fields": { "concept": to("concept") } },
+            "why": { "version": 1, "fields": { "mood": to("notes.mood") } },
+        },
+        "read": ["concept"],
+    });
+    nesso.add(&manifest, "").unwrap();
+}
+
 /// How many records of each type there are in a file.
 fn counts(file: &Json) -> Json {
     let mut counts = BTreeMap::<_, usize>::new();
@@ -224,15 +242,57 @@ fn personal_data_is_in_the_file_only_if_asked_for() {
 }
 
 #[test]
+fn what_points_to_personal_data_leaves_without_it() {
+    let mut nesso = sample();
+    add_notes(&mut nesso);
+    let [concept, page, mood] = [uuid(3, 0), uuid(7, 0), uuid(7, 1)];
+    let to = |id: &Id| Value::Ref(id.clone());
+    let line = [
+        ("page", to(&page)),
+        ("concept", to(&concept)),
+        ("mood", to(&mood)),
+    ];
+    let operations = vec![
+        create("notes.page", page.clone(), [("title", text("Monday"))]),
+        create("notes.mood", mood.clone(), [("concept", to(&concept))]),
+        create("notes.line", uuid(7, 2), line),
+        create("notes.why", uuid(7, 3), [("mood", to(&mood))]),
+    ];
+    apply(&mut nesso.storage, operations).unwrap();
+    for params in [json!({}), json!({ "project": *uuid(2, 0) })] {
+        let file = nesso.export(params);
+        assert!(!file.to_string().contains(&*mood));
+        let counts = counts(&file);
+        assert_eq!(counts["notes.line"], 1);
+        assert!(counts.get("notes.why").is_none(), "it needs the mood");
+        let mut to = open(&ALL);
+        add_notes(&mut to);
+        to.import(&file).unwrap();
+    }
+}
+
+#[test]
 fn a_project_leaves_with_what_belongs_to_it() {
     let mut nesso = sample();
+    add_notes(&mut nesso);
+    // The first page is about the project only through its line, and the others about none of it.
+    let page = |n| create("notes.page", uuid(7, n), [("title", text(""))]);
+    let line = |n, page, concept| {
+        let fields = [
+            ("page", Value::Ref(uuid(7, page))),
+            ("concept", Value::Ref(uuid(3, concept))),
+        ];
+        create("notes.line", uuid(8, n), fields)
+    };
+    let operations = vec![page(0), page(1), page(2), line(0, 0, 0), line(1, 1, 2)];
+    apply(&mut nesso.storage, operations).unwrap();
     let params = json!({ "project": *uuid(2, 0), "include-personal": true });
     let answer = nesso.run("export.json", params.clone()).unwrap();
     assert_eq!(answer["name"], "Sky day night.json");
     let file = nesso.export(params);
     let expected = json!({
-        "concept": 2, "maps.node": 2, "membership": 2, "project": 1, "relation": 1,
-        "relation-type": 1, "review.answer": 2,
+        "concept": 2, "maps.node": 2, "membership": 2, "notes.line": 1, "notes.page": 1,
+        "project": 1, "relation": 1, "relation-type": 1, "review.answer": 2,
     });
     assert_eq!(counts(&file), expected);
     let nodes = file["@graph"].as_array().unwrap();
@@ -246,7 +306,9 @@ fn a_project_leaves_with_what_belongs_to_it() {
         "its group stays out"
     );
     // It would refuse a reference to something that isn't there.
-    open(&ALL).import(&file).unwrap();
+    let mut to = open(&ALL);
+    add_notes(&mut to);
+    to.import(&file).unwrap();
 }
 
 #[test]
@@ -291,7 +353,7 @@ fn what_is_imported_joins_what_was_there() {
     assert_eq!(names(&nesso, "project"), ["Mine", "Sea", sky].map(text));
     assert_eq!(names(&nesso, "group"), ["Old", "Nature"].map(text));
 
-    // Again is another copy. As far as from 0 to 9, these two orders would be the same number.
+    // Again is another copy. With 9 added to them, these two orders would be the same number.
     for node in file["@graph"].as_array_mut().unwrap() {
         match node["fields"]["name"].as_str() {
             Some("Sea") => node["fields"]["order"] = 0.30000000000000004.into(),
@@ -471,18 +533,20 @@ proptest! {
     }
 }
 
-/// A plugin that does the same in a command with a file, in one without, and in a view.
+/// A plugin that does the same in a command that returns a file, in one that takes it, in one
+/// without, and in a view.
 fn with_everywhere(code: &str) -> Nesso {
     let mut manifest = manifest();
     manifest["commands"] = json!({
         "file": { "label": "File", "returns": "file" },
+        "open": { "label": "Open", "params": { "text": { "type": "file", "extensions": ["txt"] } } },
         "plain": { "label": "Plain" },
     });
     manifest["views"] = json!({ "slow": { "label": "Slow" } });
     let code = format!(
         r#"const nesso = require("nesso");
         const run = () => {{ {code} }};
-        module.exports = {{ commands: {{ file: run, plain: run }}, views: {{ slow: run }} }};"#
+        module.exports = {{ commands: {{ file: run, open: run, plain: run }}, views: {{ slow: run }} }};"#
     );
     let mut nesso = Nesso::new();
     nesso.add(&manifest, &code).unwrap();
@@ -500,6 +564,7 @@ fn only_a_command_with_a_file_has_more_time() {
     );
     nesso.plugins.file_time = Duration::from_secs(3600);
     nesso.run("tally.file", json!({})).unwrap();
+    nesso.run("tally.open", json!({ "text": "" })).unwrap();
 
     nesso.run("project.create", json!({ "name": "" })).unwrap();
     let error = nesso.run("tally.plain", json!({})).unwrap_err();
