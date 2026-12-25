@@ -174,7 +174,7 @@ fn confirm(nesso: &mut Nesso, tx: &mut Tx) {
 pub struct Done {
     said: String,
     /// Whether it is the last change, that its button can take back.
-    can_undo: bool,
+    pub can_undo: bool,
     timer: ToastTimer,
 }
 

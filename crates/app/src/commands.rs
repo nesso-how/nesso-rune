@@ -178,15 +178,19 @@ fn chosen(nesso: &mut Nesso, file: rune::FileDialogResult, tx: &mut Tx) {
 
 /// If it is refused, the window says why, as for any other change.
 fn run(nesso: &mut Nesso, Request { command, params }: Request, tx: &mut Tx) {
-    let Some(answer) = nesso.run(&command.id, params.into()) else {
-        return;
-    };
+    let plugins = nesso.plugins.clone();
+    let mut can_undo = false;
+    let answer = nesso.change(|storage, person| {
+        let before = storage.changes();
+        let answer = plugins.run(&command.id, params.into(), person, storage);
+        can_undo = storage.changes() != before;
+        answer
+    });
+    let Some(answer) = answer else { return };
     if let Some((name, contents)) = file(&answer).filter(|_| command.dialogs.saves) {
         let (name, contents) = (name.to_owned(), contents.to_owned());
         return handle(nesso, Event::Returned { name, contents }, tx);
     }
-    let last = nesso.document().and_then(|document| document.next_undo());
-    let can_undo = last.is_some_and(|step| *step.command == *command.id);
     messages::say(nesso, t!("notice.done", what = command.label), can_undo, tx);
 }
 

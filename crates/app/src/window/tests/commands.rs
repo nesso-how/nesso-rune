@@ -59,6 +59,19 @@ fn a_project_goes_to_a_file_and_comes_back_as_a_copy() {
     window.click_on("button", "Undo");
     assert_eq!(window.names("concept").len(), concepts);
     assert!(window.ui.state.done.is_none());
+
+    // One without records, after one that has some: there is nothing of its own to undo.
+    window.choose_command("Import JSON");
+    window.choose_file(Some(&file));
+    assert!(window.ui.state.done.as_ref().unwrap().can_undo);
+    fs::write(
+        &file,
+        r#"{ "nesso": { "version": 1, "types": {} }, "@graph": [] }"#,
+    )
+    .unwrap();
+    window.choose_command("Import JSON");
+    window.choose_file(Some(&file));
+    assert!(!window.ui.state.done.as_ref().unwrap().can_undo);
 }
 
 /// The menu is there in an empty document, in a graph without concepts, and whatever is selected.

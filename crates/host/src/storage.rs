@@ -205,7 +205,7 @@ impl Storage {
     }
 
     /// How many times the document changed since it was opened.
-    pub(crate) fn changes(&self) -> u64 {
+    pub fn changes(&self) -> u64 {
         self.changes
     }
 
