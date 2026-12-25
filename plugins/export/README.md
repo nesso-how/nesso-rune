@@ -27,4 +27,4 @@ In a terminal, `nesso export json > all.json` exports everything, and `--project
 
 - **Of a project:** itself, its concepts, the relations between them with their types, and the records of plugins that have to do with any of these, also through other records of plugins.
 - **Personal data stays out** unless the person asks for it, or whoever receives a project would also get the review schedule of who made it. In a terminal the option is `--include-personal true`.
-- **A document whose file would pass about 14 MB can't be exported,** because the sandbox can't make a longer text. The error suggests a single project. 10,000 concepts with notes of 1,000 characters fit.
+- **A document whose file would pass about 14 MB can't be exported,** because the sandbox can't make a longer text. 10,000 concepts with notes of 1,000 characters fit.
