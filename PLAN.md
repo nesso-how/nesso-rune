@@ -261,6 +261,7 @@ Computers exchange operations through a folder that a service such as iCloud Dri
 
 - **Not encrypted by us:** protecting the folder is left to the service, and Nesso says so when it is set up.
 - Merging the changes of two devices is the hard part, and the backend uses the same.
+- **A note written on two computers before they synced keeps both texts,** merged line by line: a line changed on both is there twice, one under the other, in the same order on every computer. Until someone presses "OK", which counts for every computer, a strip above the note says so, the lines that came from the other computer are highlighted, and "Next" goes from one to the next. Editing the note doesn't remove them, or fixing the first place would hide the others. We don't keep the text from before the two changes, so a line deleted or changed on one side only can also come back. Show the user an image before building it, also with the words that differ highlighted within a line.
 
 ### Backend
 
