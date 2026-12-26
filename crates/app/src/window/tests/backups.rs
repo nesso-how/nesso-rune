@@ -41,14 +41,19 @@ fn a_backup_takes_the_place_of_the_open_document() {
     let now = window.names("project");
     let oldest = language::date(before[2].date);
     window.click(&format!("Restore: {oldest}"));
-    window.click("Restore");
-    assert!(window.ui.state.document().is_none());
-    // Nothing gets in the document meanwhile.
-    window.update(|nesso| {
+    let handle = window.ui.state.handle.clone();
+    handle.update(|nesso, tx| {
+        let Some(Question::Restore(backup)) = nesso.question.take() else {
+            panic!("it doesn't ask")
+        };
+        nesso.restore(backup, tx);
+        // Nothing gets in the document meanwhile. The answer can come with the next frame.
+        assert!(nesso.document().is_none());
         let project = json!({ "name": "Late" });
         assert!(nesso.run("project.create", project).is_none());
         nesso.refused = None;
     });
+    window.ui.frame(0.1);
     restored(&mut window);
     assert!(window.names("project").is_empty());
     assert!(window.shows(&format!("Restored the copy: {oldest}"), &["status"]));
