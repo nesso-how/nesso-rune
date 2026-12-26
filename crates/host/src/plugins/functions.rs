@@ -4,6 +4,7 @@
 use super::{Asked, MINUTE, Select, manifest::owner};
 use crate::{
     Caller, Error, ErrorCode, Transaction,
+    commands::relation_type_id,
     storage::json::{read_value, write_declaration, write_fields},
 };
 use nesso_core::{
@@ -424,10 +425,17 @@ fn operation(json: &Json, document: &Document) -> Result<Operation, Error> {
         && has(&["create", "id", "fields"])
         && json.get("id").is_none_or(Json::is_string)
     {
+        let fields = fields(given, document.record_type(type_name)?)?;
+        let id = match (text("id"), type_name, fields.get("name")) {
+            (None, "relation-type", Some(Value::Text(name))) => {
+                Some(relation_type_id(name, document)?)
+            }
+            (id, ..) => id.map(Into::into),
+        };
         return Ok(Operation::Create {
             type_name: type_name.into(),
-            id: text("id").map(Into::into),
-            fields: fields(given, document.record_type(type_name)?)?,
+            id,
+            fields,
         });
     }
     if let Some(id) = text("update")

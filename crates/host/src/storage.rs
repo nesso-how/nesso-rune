@@ -5,9 +5,7 @@ mod database;
 pub(crate) mod json;
 mod writer;
 
-pub use backup::{
-    Backup, Recovery, backup_folder, backups, go_back, recovery, restore, start_from_empty,
-};
+pub use backup::{Backup, Recovery, backup_folder, backups, recovery, restore, start_from_empty};
 pub use writer::Problems;
 
 use crate::{Error, ErrorCode};
@@ -16,6 +14,7 @@ use nesso_core::{Author, Document, Name, RecordType, Transaction, Visit};
 use rusqlite::Connection;
 use std::{
     env, fs, io,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -109,7 +108,10 @@ impl Storage {
     ) -> Result<Self, Error> {
         fs::create_dir_all(folder)?;
         let owned = backup::own(folder)?;
-        let (db, document) = open_owned(folder)?;
+        let (db, mut document) = open_owned(folder)?;
+        let file = fs::metadata(backup::database_path(folder))?;
+        let file = database::identity(file.ino(), file.created());
+        let moved = database::moved(&db, file, &mut document)?;
         let clock: Clock = Arc::new(clock);
         let writer = Writer {
             db,
@@ -123,13 +125,17 @@ impl Storage {
         let thread = thread::Builder::new()
             .name("storage".into())
             .spawn(move || writer.run(inbox))?;
-        Ok(Self {
+        let storage = Self {
             document: Arc::new(document),
             clock,
             queue,
             thread,
             changes: 0,
-        })
+        };
+        if let Some(moved) = moved {
+            storage.send(Message::Write([moved].into()));
+        }
+        Ok(storage)
     }
 
     pub fn document(&self) -> &Document {
@@ -237,14 +243,19 @@ impl Storage {
         self.changes
     }
 
-    /// Hands over the records with these ids as they are now.
+    /// Hands over what is kept now of the records with these ids, also deleted.
     fn write(&mut self, ids: Vec<nesso_core::Id>) {
-        let change = |id: nesso_core::Id| match self.document.get(&id) {
-            Some(record) => Change::Put(record.clone()),
-            None => Change::Delete(id),
+        let document = &self.document;
+        let change = |id| {
+            Some(Change::Put(
+                Arc::clone(&id),
+                document.marked().get(&id)?.clone(),
+            ))
         };
-        let changes: Vec<_> = ids.into_iter().map(change).collect();
+        let mut changes: Vec<_> = ids.into_iter().filter_map(change).collect();
         if !changes.is_empty() {
+            let seen = document.seen().iter();
+            changes.extend(seen.map(|(it, time)| Change::Seen(it.clone(), *time)));
             self.changes += 1;
             self.send(Message::Write(changes));
         }

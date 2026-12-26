@@ -21,21 +21,20 @@ use crate::{
     updates::Updates,
     zoom::{self, Zoom},
 };
-use nesso_core::Document;
+use nesso_core::{Document, Name};
 use nesso_host::{
     Caller, Error, Plugins, Sources,
     cli::listen,
     person,
     storage::{
-        Backup, Problems, Recovery, Storage, go_back, recovery, restore, start_from_empty,
-        when_free,
+        Backup, Problems, Recovery, Storage, recovery, restore, start_from_empty, when_free,
     },
 };
 use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::panel_header::{HEIGHT, after_button, window_header};
 use nesso_ui::components::scene::Camera;
 use nesso_ui::components::split_view::{PaneState, pane, split_view};
-use nesso_ui::{Theme, language::recent, root, t, theme, tooltips};
+use nesso_ui::{Theme, root, t, theme, tooltips};
 use rune::machine::Effects;
 use rune::{
     AppHandle, Cx, El, Icon, Key, KeyEvent, Mods, QuitReason, QuitResponse, Tx, WindowPlacement,
@@ -43,6 +42,7 @@ use rune::{
 };
 use serde_json::{Value as Json, json};
 use std::{
+    collections::BTreeSet,
     mem,
     path::{Path, PathBuf},
     rc::Rc,
@@ -96,15 +96,24 @@ pub enum Phase {
     Closing,
     /// Nothing is left to save: the app quits, or an update takes its place first.
     Closed,
-    /// The same for the one that puts a backup in place of the document. Then it closes, if the
-    /// person has asked meanwhile and it worked.
+    /// The same for the one that goes back to a backup. Then it closes, if the person has asked
+    /// meanwhile and it worked. `plugins` is whether to enable them again after it.
     Restoring {
         close: bool,
+        plugins: bool,
     },
 }
 
 /// Why the document isn't open, and what can replace it, if that helps.
 pub type NotOpen = (Error, Option<Box<Recovery>>);
+
+pub struct Restored {
+    pub backup: Backup,
+    /// The types whose records are still those of now.
+    pub stay: BTreeSet<Name>,
+    /// Not if the document already was as in the backup.
+    pub changed: bool,
+}
 
 /// What to open.
 pub enum Start {
@@ -118,8 +127,8 @@ pub enum Event {
     Opened(Result<Box<Storage>, NotOpen>),
     Replace(Start),
     Restore(Backup),
-    /// With the document open now, and what went wrong if it is still the one from before.
-    Restored(Result<Box<Storage>, NotOpen>, Result<Backup, Error>),
+    /// Or what went wrong, if nothing changed.
+    Restored(Box<Storage>, Result<Restored, Error>),
     Close,
     Closed(Result<(), (Box<Storage>, Error)>),
     /// The update that the app closed for didn't start.
@@ -130,7 +139,7 @@ enum Effect {
     Open(PathBuf, Start),
     Show,
     Restore(Box<Storage>, Backup),
-    ShowRestored(Result<Backup, Error>),
+    ShowRestored(Result<Restored, Error>, bool),
     Save(Box<Storage>),
     WarnUnsaved(Error),
     Quit,
@@ -147,33 +156,32 @@ fn step(phase: &mut Phase, event: Event) -> Effects<Effect> {
             (Phase::Opening, Effects::one(open))
         }
         (Phase::Open(storage), Event::Restore(backup)) => (
-            Phase::Restoring { close: false },
+            Phase::Restoring {
+                close: false,
+                plugins: false,
+            },
             Effects::one(Effect::Restore(storage, backup)),
         ),
-        (Phase::Restoring { .. }, Event::Close) => {
-            (Phase::Restoring { close: true }, Effects::none())
+        (Phase::Restoring { plugins, .. }, Event::Close) => {
+            let close = true;
+            (Phase::Restoring { close, plugins }, Effects::none())
         }
-        (Phase::Restoring { close: true }, Event::Restored(Ok(storage), Ok(_)))
+        (Phase::Restoring { close: true, .. }, Event::Restored(storage, Ok(_)))
         | (Phase::Open(storage), Event::Close) => {
             (Phase::Closing, Effects::one(Effect::Save(storage)))
         }
         // If it failed, also when closing: the person would believe it worked.
-        (Phase::Restoring { .. }, Event::Restored(Ok(storage), done)) => (
+        (Phase::Restoring { plugins, .. }, Event::Restored(storage, done)) => (
             Phase::Open(storage),
-            Effects::one(Effect::ShowRestored(done)),
+            Effects::one(Effect::ShowRestored(done, plugins)),
         ),
-        (Phase::Restoring { close: false }, Event::Restored(Err(why), _))
-        | (Phase::Restoring { close: true }, Event::Restored(Err(why), Err(_))) => {
-            (Phase::NotOpen(why), Effects::none())
-        }
         (Phase::Closing, Event::Closed(Err((storage, error)))) => (
             Phase::Open(storage),
             Effects::one(Effect::WarnUnsaved(error)),
         ),
         (Phase::Closing, Event::Closed(Ok(())))
         // Until it is open, there is nothing to lose: replacing it can stop anywhere.
-        | (Phase::Opening | Phase::NotOpen(_), Event::Close)
-        | (Phase::Restoring { close: true }, Event::Restored(Err(_), Ok(_))) => {
+        | (Phase::Opening | Phase::NotOpen(_), Event::Close) => {
             (Phase::Closed, Effects::one(Effect::Quit))
         }
         // An update asks again once it is ready to take the place of the app.
@@ -307,7 +315,7 @@ impl Nesso {
         // An update that waits for the app to close must know that it won't.
         if !matches!(
             self.phase,
-            Phase::Closing | Phase::Closed | Phase::Restoring { close: true }
+            Phase::Closing | Phase::Closed | Phase::Restoring { close: true, .. }
         ) {
             tx.cancel_quit();
         }
@@ -318,16 +326,27 @@ impl Nesso {
             Effect::Open(folder, start) => self.load(Ok(folder), start),
             Effect::Show => self.start(plugins::bundled()),
             Effect::Restore(storage, backup) => {
-                let restore = self.restoring(storage, backup);
+                let restore = move || {
+                    let mut storage = storage;
+                    let before = storage.changes();
+                    let done = storage.go_back(&backup.path).map(|stay| Restored {
+                        backup,
+                        stay,
+                        changed: storage.changes() != before,
+                    });
+                    Event::Restored(storage, done)
+                };
                 self.work("restore backup", restore, Self::handle);
             }
-            Effect::ShowRestored(done) => {
-                self.enable_plugins(plugins::bundled());
+            Effect::ShowRestored(done, plugins) => {
+                // Otherwise one that its old records stopped would start, which drops the step.
+                if plugins {
+                    self.enable_plugins(plugins::bundled());
+                }
                 match done {
-                    Ok(backup) => {
+                    Ok(restored) => {
                         self.show();
-                        let date = recent(backup.date, now());
-                        messages::say(self, t!("notice.restored", date = date), false, tx);
+                        messages::show(self, messages::restored(self, &restored), tx);
                     }
                     Err(error) => {
                         // The document is the same: what was written meanwhile stays.
@@ -372,25 +391,6 @@ impl Nesso {
         self.done = None;
         self.refused = None;
         self.handle(Event::Restore(backup), tx);
-    }
-
-    /// What restores a backup, and then opens the document, whichever it is now.
-    fn restoring(
-        &self,
-        storage: Box<Storage>,
-        backup: Backup,
-    ) -> impl FnOnce() -> Event + Send + use<> {
-        let (folder, handle) = (self.data_folder(), self.handle.clone());
-        move || {
-            if let Err((storage, error)) = storage.close() {
-                return Event::Restored(Ok(storage), Err(error));
-            }
-            // The next opening tells its own.
-            handle.update(|nesso, _| nesso.problems = Problems::default());
-            let done = when_free(|| go_back(&folder, &backup.path, now()));
-            let opened = load(&folder, Start::Document, show_problems(handle));
-            Event::Restored(opened, done.map(|()| backup))
-        }
     }
 
     /// Closing the window comes here too. The answer is no until everything is on disk.
@@ -464,7 +464,8 @@ impl Nesso {
         self.show();
     }
 
-    /// They read their texts only now. Then come those in a folder.
+    /// They read their texts only now. Then come those in a folder. While it goes back to a backup,
+    /// it waits.
     pub fn enable_plugins(&mut self, files: impl IntoIterator<Item = Sources>) {
         if let Phase::Open(storage) = &mut self.phase {
             let mut plugins = plugins::none(self.camera.clone(), self.handlers.clone());
@@ -488,6 +489,8 @@ impl Nesso {
                 }
             }
             self.plugins = Rc::new(plugins);
+        } else if let Phase::Restoring { plugins, .. } = &mut self.phase {
+            *plugins = true;
         }
     }
 

@@ -39,7 +39,6 @@ pub enum ErrorCode {
     SelfRelation,
     UnknownField,
     UnknownRecordType,
-    WrongVersion,
 }
 
 impl ErrorCode {
@@ -61,7 +60,6 @@ impl ErrorCode {
             Self::SelfRelation => "self-relation",
             Self::UnknownField => "unknown-field",
             Self::UnknownRecordType => "unknown-record-type",
-            Self::WrongVersion => "wrong-version",
         }
     }
 }

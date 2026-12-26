@@ -102,8 +102,7 @@ pub(super) fn pin_type() -> RecordType {
 /// Concepts a, b, and c; relations 1, a → b with type 3, and 2, b → c without one. Project d
 /// holds every concept; project e holds a and b. Each membership has a pin about c.
 fn document() -> Document {
-    let mut document =
-        Document::open("here".into(), [("test.pin".into(), pin_type())], []).unwrap();
+    let mut document = Document::open("here".into(), [("test.pin".into(), pin_type())]).unwrap();
     let mut batch = vec![
         create("project", Some(id('d')), [("name", text("D"))]),
         create("project", Some(id('e')), [("name", text(""))]),
@@ -477,43 +476,4 @@ fn undo_never_brings_back_records_of_a_replaced_declaration() {
     document.undo(0).unwrap();
     document.declare(0, "test.pin".into(), wider).unwrap();
     assert!(document.next_redo().is_none());
-}
-
-#[test]
-fn a_document_opens_only_with_valid_records() {
-    let document = document();
-    let records = || {
-        document
-            .records
-            .values()
-            .map(|record| Record::clone(record))
-    };
-    let open = |records: Vec<Record>| {
-        Document::open("here".into(), [("test.pin".into(), pin_type())], records)
-    };
-    let opened = open(records().collect()).unwrap();
-    assert_eq!(opened.records, document.records);
-    assert!(opened.undo.is_empty());
-
-    let broken = |at: Id, change: fn(&mut Record)| {
-        let mut records: Vec<Record> = records().collect();
-        change(records.iter_mut().find(|record| record.id == at).unwrap());
-        open(records).unwrap_err()
-    };
-    type Change = fn(&mut Record);
-    let cases: [(Id, Change, ErrorCode); 4] = [
-        (id('a'), |r| r.version = 2, ErrorCode::WrongVersion),
-        (id('a'), |r| r.id = id('f'), ErrorCode::MissingReference),
-        (id('a'), |r| r.id = id('b'), ErrorCode::AlreadyExists),
-        (member('d', 'a'), |r| r.id = id('f'), ErrorCode::InvalidId),
-    ];
-    for (at, change, code) in cases {
-        assert_eq!(broken(at, change).code, code);
-    }
-    let error = broken(id('a'), |record| record.fields.clear());
-    assert_eq!(error.code, ErrorCode::MissingField);
-    assert!(error.message.contains(&*id('a')), "{error}");
-    // The declaration of its plugin is missing.
-    let error = Document::open("here".into(), [], records()).unwrap_err();
-    assert_eq!(error.code, ErrorCode::UnknownRecordType);
 }

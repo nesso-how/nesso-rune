@@ -24,6 +24,8 @@ pub enum Message {
     /// For the backups.
     ChooseFolder(PathBuf, Sender<Result<(), Error>>),
     Copy(PathBuf, Sender<Result<(), Error>>),
+    /// Before going back to a backup.
+    Keep(Sender<Result<(), Error>>),
     #[cfg(test)]
     Do(Box<dyn FnOnce(&Connection) + Send>),
 }
@@ -68,6 +70,7 @@ impl Writer {
             };
             let mut retry = false;
             let (mut askers, mut folders, mut copies) = (Vec::new(), Vec::new(), Vec::new());
+            let mut keepers = Vec::new();
             for message in std::iter::once(message).chain(inbox.try_iter()) {
                 match message {
                     // Only the last of each is needed: a note is written again at every letter,
@@ -79,6 +82,7 @@ impl Writer {
                     Message::Save(answer) => askers.push(answer),
                     Message::ChooseFolder(to, answer) => folders.push((to, answer)),
                     Message::Copy(to, answer) => copies.push((to, answer)),
+                    Message::Keep(answer) => keepers.push(answer),
                     #[cfg(test)]
                     Message::Do(run) => run(&self.db),
                 }
@@ -101,6 +105,11 @@ impl Writer {
                 let copied = saved.clone();
                 let copied = copied.and_then(|()| backup::save_copy(&self.db, &self.folder, &to));
                 answer.send(copied).ok();
+            }
+            for answer in keepers {
+                let kept = saved.clone();
+                let kept = kept.and_then(|()| backup::keep(&self.db, &self.folder, (self.clock)()));
+                answer.send(kept).ok();
             }
             let due = changed && day((self.clock)()) != backup_day;
             if saved.is_ok() && (due || retry && self.problems.backup.is_some()) {

@@ -675,6 +675,27 @@ fn a_new_declaration_deletes_for_good_what_was_hidden() {
 }
 
 #[test]
+fn a_document_opens_after_a_declaration_with_other_ids() {
+    let mut document = computers(1).remove(0);
+    let pins = [pin('d', 'a'), pin('d', 'b'), pin('e', 'a')];
+    let delete = pins.map(|id| Operation::Delete { id });
+    apply(&mut document, delete.into()).unwrap();
+    let declared = RecordType {
+        version: 2,
+        fields: BTreeMap::new(),
+        key: Vec::new(),
+    };
+    document
+        .declare(0, "test.pin".into(), declared.clone())
+        .unwrap();
+    let mut saved = computer("one");
+    saved.declare(0, "test.pin".into(), declared).unwrap();
+    let (seen, marked) = whole(&document);
+    saved.merge(None, &seen, marked).unwrap();
+    assert_eq!(saved.records, document.records);
+}
+
+#[test]
 fn a_target_that_arrives_later_is_checked_too() {
     let (seen, mut marked) = whole(&start());
     marked.retain(|known, _| *known == id('1'));
@@ -684,6 +705,15 @@ fn a_target_that_arrives_later_is_checked_too() {
     let group = [(id('a'), Marked::new("group".into()))].into();
     let error = late.merge(Some(0), &seen, group).unwrap_err();
     assert_eq!(error.code, ErrorCode::MissingReference);
+    // Also if it is made here, or the document wouldn't open again.
+    let create = |type_name: &str| Operation::Create {
+        type_name: type_name.into(),
+        id: Some(id('a')),
+        fields: [("name".into(), text(""))].into(),
+    };
+    let error = apply(&mut late, vec![create("group")]).unwrap_err();
+    assert_eq!(error.code, ErrorCode::MissingReference);
+    apply(&mut late, vec![create("concept")]).unwrap();
 }
 
 #[test]

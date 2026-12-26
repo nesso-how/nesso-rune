@@ -59,13 +59,17 @@ pub(super) fn types() -> BTreeMap<Name, RecordType> {
     types
 }
 
-fn open(records: &Records) -> Result<Document, Error> {
+fn empty() -> Document {
     let plugins = types().into_iter().filter(|(name, _)| name.contains('.'));
-    Document::open(
-        "here".into(),
-        plugins,
-        records.values().map(|record| Record::clone(record)),
-    )
+    Document::open("here".into(), plugins).unwrap()
+}
+
+/// As another program would find what was saved.
+fn reopened(document: &Document) -> Document {
+    let mut reopened = empty();
+    let marked = document.marked.clone();
+    reopened.merge(None, &document.seen, marked).unwrap();
+    reopened
 }
 
 fn value(kind: &FieldKind) -> BoxedStrategy<Value> {
@@ -175,9 +179,9 @@ pub(super) fn start() -> Document {
         ("to", Value::Ref(pin('e', 'a'))),
     ];
     batch.push(create("test.link", id('8'), &fields));
-    let mut document = open(&Records::new()).unwrap();
+    let mut document = empty();
     apply(&mut document, batch).unwrap();
-    open(&document.records).unwrap()
+    reopened(&document)
 }
 
 /// The rules of a valid document, written without the core's own checks.
@@ -208,7 +212,8 @@ pub(super) fn assert_valid(document: &Document) {
             assert!(relations.insert(ends), "two identical relations");
         }
     }
-    let reopened = open(&document.records).unwrap();
+    let reopened = reopened(document);
+    assert_eq!(reopened.records, document.records);
     assert_eq!(reopened.by_type, document.by_type);
     assert_eq!(reopened.referrers, document.referrers);
 }

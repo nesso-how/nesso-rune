@@ -142,6 +142,7 @@
   "notice.done": "{{what}}: fatto",
   "notice.saved": "{{name}} salvato",
   "notice.restored": "Copia ripristinata: {{date}}",
+  "notice.not-restored": "I dati di {{plugins}} hanno cambiato formato dopo quella copia: restano quelli di adesso, tranne ciò che apparteneva a elementi che la copia non ha.",
 
   "agent.title": "{{agent}} vuole usare il documento",
   "agent.text": "Lo vedrebbe tutto, e ciò che legge può arrivare al servizio su cui funziona. Le modifiche si possono annullare finché non chiudi Nesso.",
@@ -192,6 +193,7 @@
   "error.disk": "Impossibile leggere o scrivere sul disco ({{reason}}); controlla lo spazio libero e i permessi, poi riprova",
   "error.damaged": "Impossibile leggere il documento ({{reason}}); ripristina un backup o ricomincia da vuoto",
   "error.newer": "Il documento è stato salvato da un Nesso più recente; aggiorna questo per aprirlo",
+  "error.older": "Il documento è stato salvato da un Nesso precedente, e questo non può leggerlo; esporta i progetti con quello, o ricomincia da vuoto: viene messo da parte, non eliminato",
   "error.backup-damaged": "Impossibile leggere questo backup ({{reason}}); scegline un altro o creane uno nuovo nel Nesso precedente",
   "error.backup-newer": "Questo backup viene da una versione più recente di quelle che questo Nesso legge; aggiorna questo Nesso",
   "error.backup-older": "Questo backup ha un formato vecchio; aggiorna il tuo Nesso attuale, ripristina lì il backup se il suo contenuto non c'è più, e creane uno nuovo",

@@ -74,7 +74,7 @@ The backend is not a host: it can't read the data, so it can use neither the cor
 
 **Relation types**
 
-Always write "record type" in full: **relation types**, such as "causes", are content chosen by the person studying. The same one made on two computers is one record, because sync makes its id come from its name.
+Always write "record type" in full: **relation types**, such as "causes", are content chosen by the person studying.
 
 A new arrow has no label until it gets a name. The current Nesso does this with a hidden default type.
 
@@ -265,17 +265,16 @@ Computers exchange operations through a folder that a service such as iCloud Dri
 - **A note written on two computers before they synced keeps both texts,** merged line by line: a line changed on both is there twice, one under the other, in the same order on every computer. Until someone presses "OK", which counts for every computer, a strip above the note says so, the lines that came from the other computer are highlighted, and "Next" goes from one to the next. Editing the note doesn't remove them, or fixing the first place would hide the others. We don't keep the text from before the two changes, so a line deleted or changed on one side only can also come back. Show the user an image before building it, also with the words that differ highlighted within a line.
 - **Deleted on one computer and changed on another before they synced, it comes back,** with what hung from it, such as its relations and its place on the map, and a short message says why. A deletion counts only for what its author had seen, so nothing written elsewhere is lost without a word. What nobody touched stays deleted.
 - **Linking a computer when both it and the folder have a document, Nesso asks:** "Use the one in the folder", after a backup of this one, or "Add mine to it", which can give two concepts with the same name, because Nesso can't know whether they are the same. When one of the two is empty, it doesn't ask.
-- **Going back to a backup takes every linked computer back,** as one change that can be undone, after a backup of the document as it was. The dialog says so. What another computer had changed and not sent yet still arrives.
-- **The document always keeps when and on which computer each value was written,** also for who doesn't sync: one format to test, for about 15% more space, and linking later just works. Documents made before are not converted.
+- **Going back to a backup takes every linked computer back,** because it is a change like any other. The dialog says so. What another computer had changed and not sent yet still arrives.
 - **What is deleted stays in the document's file and in the shared folder,** unseen, until there is a real cleanup, which has to know that every computer has read it. The sync page says so.
 
-The core already joins what several computers wrote, as [ARCHITECTURE.md](ARCHITECTURE.md#several-computers) says. The rest:
+The core already joins what [several computers](ARCHITECTURE.md#several-computers) wrote, and the document keeps [all that this needs](ARCHITECTURE.md#files). The rest:
 
 - **Each computer has a folder with numbered files,** written once and renamed into place: changes with their marks and the declarations they need, and now and then a full one, after which the earlier ones go. Nobody waits for the others, so months away are no special case. Only what is already on disk is sent.
-- **Two computers must never have one identity,** as after copying the data folder: their changes couldn't be told apart. In doubt, a computer takes a new one and sends a full file.
+- **Two computers must never have one identity:** their changes couldn't be told apart. A computer already takes a new one when its file is a copy. When only the shared folder can show it, as after an older copy was written over the document, it takes a new one too, and sends a full file.
 - **Changes of a plugin's type in another version** are kept apart, passed on, and counted for the person, never dropped.
 
-In three pieces: storage, with going back to a backup as a change; files and folder in the host, with a way back for a computer that wrote with its clock far ahead, which the others refuse even once the clock is right, because its marks stay ahead; the settings page and the strip on notes.
+In two pieces: files and folder in the host, with a way back for a computer that wrote with its clock far ahead, which the others refuse even once the clock is right, because its marks stay ahead; the settings page and the strip on notes.
 
 ### Backend
 

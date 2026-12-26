@@ -43,7 +43,7 @@ fn a_backup_takes_the_place_of_the_open_document() {
     window.click(&format!("Restore: {oldest}"));
     window.click("Restore");
     assert!(window.ui.state.document().is_none());
-    // Nothing gets in the document of before, nor in the next one.
+    // Nothing gets in the document meanwhile.
     window.update(|nesso| {
         let project = json!({ "name": "Late" });
         assert!(nesso.run("project.create", project).is_none());
@@ -58,6 +58,29 @@ fn a_backup_takes_the_place_of_the_open_document() {
     assert_eq!(after[1..], before);
     restore(&mut window, after[0].clone());
     assert_eq!(window.names("project"), now);
+
+    // Each is a change, and one that changes nothing leaves the last as it was.
+    window.shortcut('z');
+    assert!(window.names("project").is_empty());
+    window.run("project.create", json!({ "name": "Since" }));
+    let copies = Folder::new("same");
+    fs::create_dir_all(&copies.0).unwrap();
+    let path = copies.0.join("same.db");
+    let Phase::Open(storage) = &window.ui.state.phase else {
+        panic!("it isn't open")
+    };
+    storage.save_copy(path.clone()).recv().unwrap().unwrap();
+    let date = before[2].date;
+    restore(&mut window, Backup { path, date });
+    let can_undo = |window: &Window| window.ui.state.done.as_ref().unwrap().can_undo;
+    assert!(!can_undo(&window));
+    assert_eq!(window.names("project"), ["Since"]);
+    // Also if the last change went back to the same one.
+    for changes in [true, false] {
+        restore(&mut window, before[2].clone());
+        assert_eq!(can_undo(&window), changes);
+        assert!(window.names("project").is_empty());
+    }
 }
 
 #[test]
@@ -71,6 +94,54 @@ fn a_plugin_turned_off_stays_off_after_restoring() {
     let plugins = &window.ui.state.plugins;
     assert!(plugins.off.contains("review"));
     assert!(plugins.about.iter().any(|plugin| plugin.id == "review"));
+
+    // Also if it is turned off meanwhile, whether going back works or not.
+    for (on, works) in [(true, true), (false, false)] {
+        let backup = all(&window).pop().unwrap();
+        if !works {
+            fs::write(&backup.path, "damaged").unwrap();
+        }
+        let handle = window.ui.state.handle.clone();
+        handle.update(move |nesso, tx| {
+            nesso.restore(backup, tx);
+            nesso.settings.choices.off = (!on).then(|| "review".into()).into_iter().collect();
+            nesso.enable_plugins(plugins::bundled());
+        });
+        window.ui.frame(0.1);
+        restored(&mut window);
+        assert_eq!(window.ui.state.plugins.off.contains("review"), !on);
+    }
+}
+
+#[test]
+fn a_plugin_that_going_back_would_start_leaves_undo() {
+    let mut window = Window::scene("settings-backups");
+    let copies = Folder::new("old-form");
+    fs::create_dir_all(&copies.0).unwrap();
+    let path = copies.0.join("copy.db");
+    let to = path.clone();
+    window.update(move |nesso| {
+        let [_, review, ..] = plugins::bundled();
+        let old = include_str!("../../../../../plugins/review/package.json");
+        let old = old.replace("\"version\": 1", "\"version\": 0");
+        nesso.start([review.with("package.json", old)]);
+        let Phase::Open(storage) = &nesso.phase else {
+            panic!("it isn't open")
+        };
+        storage.save_copy(to).recv().unwrap().unwrap();
+        let concept = nesso.run("concept.create", json!({ "name": "Rated" }));
+        let rating = json!({ "concept": concept.unwrap()["id"], "rating": 3 });
+        nesso.run("review.rate", rating).unwrap();
+        // Its records have the old form, so the new one can't start.
+        nesso.start(plugins::bundled());
+        assert!(nesso.plugins.refusal("review").is_some());
+    });
+    let date = now();
+    restore(&mut window, Backup { path, date });
+    assert!(window.names("concept").is_empty());
+    assert!(window.ui.state.done.as_ref().unwrap().can_undo);
+    window.shortcut('z');
+    assert_eq!(window.names("concept"), ["Rated"]);
 }
 
 #[test]
@@ -119,7 +190,7 @@ fn what_is_written_during_a_restore_that_fails_stays() {
     let handle = window.ui.state.handle.clone();
     handle.update(|nesso, tx| {
         let error = fs::read("missing").unwrap_err().into();
-        nesso.apply(Effect::ShowRestored(Err(error)), tx);
+        nesso.apply(Effect::ShowRestored(Err(error), false), tx);
         details::finish_edit(nesso);
     });
     window.frame();

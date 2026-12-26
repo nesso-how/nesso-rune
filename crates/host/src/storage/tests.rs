@@ -1,8 +1,8 @@
 use super::*;
 use crate::{commands::create, storage::backup::database_path};
 use nesso_core::{
-    Author, Field, FieldKind, Fields, Id, Operation, Originals, Permissions, Record, Value,
-    nesso_types,
+    Author, Field, FieldKind, Fields, Id, Mark, Marked, Note, Operation, Permissions, Record, Seen,
+    Value, nesso_types,
 };
 use rusqlite::{Connection, OpenFlags};
 use std::{
@@ -220,14 +220,20 @@ fn saved(folder: &Folder) {
 /// Writes one more concept and leaves it in the `-wal`, as a crash does.
 fn crash_after_saving(folder: &Folder) {
     let mut db = database::connect(&folder.database(), OpenFlags::default()).unwrap();
-    let record = Record {
-        id: id('b'),
-        type_name: "concept".into(),
-        version: 1,
-        fields: fields([("name", text("in the log"))]),
-        originals: Originals::new(),
+    let changed: Seen = [("one".into(), NOW)].into();
+    let mark = Mark {
+        time: NOW,
+        computer: "one".into(),
     };
-    database::write(&mut db, &[Change::Put(record.into())]).unwrap();
+    let marked = Marked {
+        type_name: "concept".into(),
+        fields: [("name".into(), (Some(text("in the log")), mark))].into(),
+        note: Note::default(),
+        changed,
+        deleted: Seen::new(),
+        restored: Seen::new(),
+    };
+    database::write(&mut db, &[Change::Put(id('b'), marked)]).unwrap();
     drop(db);
     assert!(folder.0.join("nesso.db-wal").metadata().unwrap().len() > 0);
 }
@@ -261,14 +267,15 @@ fn the_format_is_the_documented_one() {
     let version: i64 = db
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 1);
+    assert_eq!(version, 2);
     let row = db.query_row("SELECT * FROM records WHERE id = ?1", [&node], |row| {
-        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        assert_eq!(row.get::<_, Option<String>>(4)?, None);
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
     });
     let expected = format!(
         r#"{{"at":1797930900000,"bold":true,"color":"\"red\"","membership":{{"@id":"{membership}"}},"x":5.0}}"#
     );
-    assert_eq!(row, Ok((node, "test.node".to_string(), 3, expected)));
+    assert_eq!(row, Ok((node, "test.node".to_string(), expected)));
     let row = db.query_row("SELECT * FROM record_types", [], |row| {
         Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
     });
@@ -454,7 +461,7 @@ fn a_damaged_document_does_not_open_and_stays_as_it_is() {
     fn sql(folder: &Folder, sql: &str) {
         folder.sqlite().execute_batch(sql).unwrap();
     }
-    let damages: [fn(&Folder); 9] = [
+    let damages: [fn(&Folder); 13] = [
         |folder| {
             fs::write(
                 folder.database(),
@@ -478,6 +485,10 @@ fn a_damaged_document_does_not_open_and_stays_as_it_is() {
             )
         },
         |folder| sql(folder, "UPDATE records SET type = 'other'"),
+        |folder| sql(folder, "UPDATE records SET changed = '{}'"),
+        |folder| sql(folder, "UPDATE records SET marks = '[1]'"),
+        |folder| sql(folder, "UPDATE records SET note = '{}'"),
+        |folder| sql(folder, "DELETE FROM document"),
     ];
     for (at, damage) in damages.into_iter().enumerate() {
         let folder = Folder::new();
@@ -493,7 +504,7 @@ fn a_newer_document_stays_as_it_is() {
     saved(&folder);
     folder
         .sqlite()
-        .execute_batch("PRAGMA user_version = 2; PRAGMA writable_schema = ON; \
+        .execute_batch("PRAGMA user_version = 3; PRAGMA writable_schema = ON; \
              UPDATE sqlite_schema SET sql = 'CREATE TABLE records IN A NEW WAY' WHERE name = 'records'",
         )
         .unwrap();
@@ -504,10 +515,45 @@ fn a_newer_document_stays_as_it_is() {
     saved(&folder);
     crash_after_saving(&folder);
     let db = database::connect(&folder.database(), OpenFlags::default()).unwrap();
-    db.pragma_update(None, "user_version", 2).unwrap();
+    db.pragma_update(None, "user_version", 3).unwrap();
     drop(db);
     assert_eq!(folder.files().len(), 2, "the document and its log");
     assert_eq!(folder.refused_untouched(), ErrorCode::NewerFormat);
+}
+
+/// As the versions up to 0.1.2 left it.
+fn older() -> Folder {
+    let folder = Folder::new();
+    let tables = "CREATE TABLE records (id TEXT PRIMARY KEY, type TEXT NOT NULL,
+          version INTEGER NOT NULL, fields TEXT NOT NULL) STRICT;
+        CREATE TABLE record_types (name TEXT PRIMARY KEY, version INTEGER NOT NULL,
+          fields TEXT NOT NULL, key TEXT NOT NULL) STRICT;
+        INSERT INTO records VALUES
+          ('a0000000-0000-4000-8000-000000000000', 'concept', 1, '{\"name\":\"old\"}');
+        PRAGMA user_version = 1;";
+    folder.sqlite().execute_batch(tables).unwrap();
+    folder
+}
+
+#[test]
+fn an_older_document_stays_until_the_person_starts_from_empty() {
+    let folder = older();
+    assert_eq!(folder.refused_untouched(), ErrorCode::OlderFormat);
+    let before = fs::read(folder.database()).unwrap();
+    // Its backups are of the same format.
+    fs::create_dir(folder.0.join("backups")).unwrap();
+    let backup = folder.0.join("backups/nesso-2026-12-20T091500Z.db");
+    fs::write(&backup, &before).unwrap();
+    let error = folder.open().err().unwrap();
+    let recovery = recovery(&folder.0, &error).unwrap().unwrap();
+    assert!(recovery.backup.is_none());
+
+    start_from_empty(&folder.0, NOW).unwrap();
+    let storage = folder.open().unwrap();
+    assert!(names(storage.document()).is_empty());
+    storage.close_well();
+    let files = folder.files();
+    assert_eq!(files.values().filter(|it| **it == before).count(), 2);
 }
 
 #[test]
@@ -690,6 +736,7 @@ fn a_failed_backup_leaves_the_older_ones() {
 }
 
 mod backups;
+mod identity;
 mod recovery;
 
 /// Another process, which runs one ignored test on a folder.

@@ -6,7 +6,7 @@ use crate::{
     details,
     explorer::{self, name},
     folders, news, settings, updates,
-    window::{Event, Nesso, NotOpen, Phase, Start, now},
+    window::{Event, Nesso, NotOpen, Phase, Restored, Start, now},
 };
 use nesso_core::Id;
 use nesso_host::{
@@ -20,12 +20,12 @@ use nesso_ui::components::empty_state::empty_state;
 use nesso_ui::components::toast::{self, Toast, ToastTimer, Tone, toast};
 use nesso_ui::{
     Theme,
-    language::{date, recent},
+    language::{self, date, recent},
     plural, t,
 };
 use rune::{El, Tx, row};
 use serde_json::json;
-use std::path::Path;
+use std::{collections::BTreeSet, path::Path};
 
 /// The key of the button that replaces the document with an empty one.
 const START: &str = "start-from-empty";
@@ -236,8 +236,33 @@ impl Done {
 }
 
 pub fn say(nesso: &mut Nesso, said: String, can_undo: bool, tx: &mut Tx) {
-    nesso.done = Some(Done::held(said, can_undo));
+    show(nesso, Done::held(said, can_undo), tx);
+}
+
+pub fn show(nesso: &mut Nesso, done: Done, tx: &mut Tx) {
+    nesso.done = Some(done);
     hold(nesso, false, tx);
+}
+
+/// The copy it went back to, and the plugins whose data is still that of now.
+pub fn restored(nesso: &Nesso, restored: &Restored) -> Done {
+    let mut said = t!(
+        "notice.restored",
+        date = recent(restored.backup.date, now())
+    );
+    let plugins = restored.stay.iter().map(|type_name| {
+        let id = type_name.split('.').next().unwrap_or_default();
+        let plugin = nesso.plugins.about.iter().find(|it| it.id == id);
+        plugin.map_or(id, |plugin| &plugin.label).to_owned()
+    });
+    let plugins: BTreeSet<_> = plugins.collect();
+    if !plugins.is_empty() {
+        let plugins = language::list(&Vec::from_iter(plugins));
+        said = format!("{said}\n{}", t!("notice.not-restored", plugins = plugins));
+    }
+    // A plugin turned on meanwhile can have dropped the step.
+    let step = nesso.document().and_then(|document| document.next_undo());
+    Done::held(said, restored.changed && step.is_some())
 }
 
 /// The time of the toast starts again when the pointer leaves it.
@@ -388,7 +413,8 @@ pub fn explain(error: &Error, about: About) -> String {
         (ErrorCode::UnusableBackup, _, Some(reason)) => {
             return t!("error.unusable-backup", reason = reason);
         }
-        (ErrorCode::OlderFormat, ..) => t!("error.backup-older"),
+        (ErrorCode::OlderFormat, Document, _) => t!("error.older"),
+        (ErrorCode::OlderFormat, Backup, _) => t!("error.backup-older"),
         (ErrorCode::InvalidSettings, _, Some(reason)) => {
             return t!("error.settings", reason = reason);
         }

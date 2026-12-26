@@ -83,9 +83,18 @@ fn a_translated_error_keeps_its_reason() {
     fs::write(&file, "damaged").unwrap();
     let document = load(&folder.0, Start::Document, |_| {}).err().unwrap().0;
     let backup = nesso_host::import::read(&file).err().unwrap();
+    fs::remove_file(&file).unwrap();
+    folder.open().unwrap().close().map_err(|_| ()).unwrap();
+    let mut bytes = fs::read(&file).unwrap();
+    // Where SQLite keeps the number of the format.
+    bytes[60..64].copy_from_slice(&1_u32.to_be_bytes());
+    fs::write(&file, bytes).unwrap();
+    let older = load(&folder.0, Start::Document, |_| {}).err().unwrap().0;
+    assert_eq!(older.code, ErrorCode::OlderFormat);
     let disk = std::io::Error::other("full (really)").into();
     for (error, about) in [
         (document, About::Document),
+        (older, About::Document),
         (backup, About::Backup),
         (disk, About::Document),
     ] {
