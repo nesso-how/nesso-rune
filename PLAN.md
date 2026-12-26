@@ -14,7 +14,7 @@ A modern, fast, customizable, and extensible learning app that covers the whole 
 - External agents connect to the local Nesso, use it as a person would, and write, test, and publish plugins with ease.
 - Desktop first, mobile later.
 
-Out of the plan for now: mobile, web, real-time collaboration, automatic layout, functions shared between plugins.
+Out of the plan for now: web, real-time collaboration, automatic layout, functions shared between plugins.
 
 ## 2. Milestones
 
@@ -24,6 +24,7 @@ The basic app, review, and agents are done. The next ones, in this order for now
 5. **Release:** finding and installing external plugins, publishing, Windows and Linux.
 6. **Reading:** PDF, sources, excerpts. It comes after the release because the current Nesso doesn't have it, so nobody loses anything by moving.
 7. **Backend:** sign-in and encrypted sync.
+8. **Mobile:** a small app for iPhone and Android, to review, read, and add concepts on the go, with maps only to look at. It comes after the backend because on iPhone an app reaches a shared folder with more limits, so it probably needs that sync.
 
 ### To try by hand
 
@@ -54,8 +55,9 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 
 - **CLI** (3). An agent creates, tests, and fixes a plugin without help.
 - **PDF** (6). Try `reader-rune-view` from `anomalyco/darkline` (MIT or Apache 2.0): a viewer that embeds in Rune, with text selection. It uses a different Rune revision from ours. Succeeds if a saved passage is found again after reopening.
-- **Windows and Linux** (5). On Windows, a program with a window doesn't normally write to the terminal: check whether `nesso` needs a small second executable there. The storage locks the data folder, and waits until it is on disk, by opening it as a file: Windows normally refuses, so the document probably won't open there until that is changed. New ids also rest on weaker random sources there: check whether they are enough. On Linux, check that commands run on a machine without a display. There other users may also be able to read the data folder, which on macOS they can't: create it readable only by its owner. On Linux Rune has no native menus, so right-clicking in a note opens nothing until we show its menu with ours, through `Menu::from_popup_menu`.
+- **Windows and Linux** (5). On Windows, a program with a window doesn't normally write to the terminal: check whether `nesso` needs a small second executable there. The host doesn't compile there yet: how `nesso` reaches the open window, and how a document is told from its copy, use what only Unix has. The storage also locks the data folder, and waits until it is on disk, by opening it as a file: Windows normally refuses, so the document probably won't open there until that is changed. New ids also rest on weaker random sources there: check whether they are enough. On Linux, check that commands run on a machine without a display. There other users may also be able to read the data folder, which on macOS they can't: create it readable only by its owner. On Linux Rune has no native menus, so right-clicking in a note opens nothing until we show its menu with ours, through `Menu::from_popup_menu`.
 - **`nesso` in the terminal** (5). On Windows and Linux the settings don't install it yet: how depends on how the app gets there, and an AppImage, for example, runs from a folder that changes each time. On macOS, an app just downloaded and never moved also runs from such a folder, under `/AppTranslocation/`, and a link to it would soon lead nowhere: refuse to install it from there.
+- **Mobile** (8). Rune and the engine of the plugins support iOS and Android. Compile the core and the host for both: succeeds if they need only small changes, so that what is left is the interface, with one screen at a time and touch instead of hover, right click, and shortcuts. Check also what Apple allows for plugins by others, which are code that the app downloads.
 
 ## 3. Design
 
@@ -182,11 +184,16 @@ To decide with Reading: what Export takes with a project. It follows the referen
 
 **Publishing**
 
-A normal `npm publish` from the author's account, with no registry or package manager of our own. Nesso finds plugins through the `nesso-plugin` keyword, as today, and downloads them itself, so whoever uses it doesn't need npm.
+A normal `npm publish` from the author's account, with no registry or package manager of our own. Nesso finds plugins in a public list, one line each with the id and the npm package, and downloads them itself, so whoever uses it doesn't need npm or GitHub.
 
-- **In the settings,** the page of the plugins gets a search on npm, and each plugin a page of its own, opened from its row: author, version, what it can read and write, and its README. It is what a person needs to decide whether to trust one.
+- **In the settings,** the page of the plugins gets a search in the list, and each plugin a page of its own, opened from its row: author, version, what it can read and write, and its README. It is what a person needs to decide whether to trust one.
 - **Only npm, not GitHub too:** a published version never changes there, and two sources would double installing, updating, and checking.
-- **No list of approved plugins** at first: every plugin would wait for us, and the sandbox already limits what one can do. We add it if harmful plugins appear.
+- **To enter the list,** once, the author opens an issue that has only the name of the package, with a link that `nesso plugin check` gives already filled in, or through their agent, which first asks them. A workflow downloads the package, checks it, and reads its id: if nobody has it, it adds the line and closes the issue, otherwise it answers what to fix. New versions need nothing more. Once there is a backend, a "Publish" button in the app can add the line without a GitHub account: before, the key to write in the list would have to be in the app, where anyone could take it.
+- **The list, and not a keyword on npm,** because there an id could belong to two plugins, those of the current Nesso would show up, and we couldn't take away a harmful one. It is in a repo of its own, so the workflow can't change the code of Nesso. An issue can come from anyone: the workflow takes only a package name from it, and never runs the plugin's code where it can write.
+- **We don't approve plugins:** every one would wait for us, and the sandbox already limits what it can do. The page of a plugin says so.
+- **When a plugin goes away,** its records stay in the document, as for one that is off. If its author takes it off npm, it goes on working from the copy on the computer, and its page says that it gets no more updates. If it is harmful, we don't remove its line but mark it as blocked, with the reason: Nesso turns the plugin off and tells the person why.
+- **Plugins update by themselves.** Nesso asks only when the new version wants to read or write more than the person agreed to, as for a plugin in a folder; until they answer, the version from before keeps running.
+- **Themes by others** follow the same path, and show in the same search, marked as themes and with their colors. Installing one asks nothing more, because it runs no code and reads nothing. It is then chosen where themes are today. `nesso plugin dev`, which now refuses them, loads one too, so that an agent can show it while writing it.
 - **Without publishing,** a plugin is loaded from a folder with `nesso plugin dev`. A button for it in the settings can come later, for who doesn't use the terminal.
 - **A plugin whose manifest can't be read** has no id, so the CLI can't say why its commands are missing, nor keep its name from an agent. To solve with the first plugins from others.
 
@@ -246,7 +253,6 @@ Still to build:
 
 The CLI, scripts, and the two permissions, read or read and edit, are in `ARCHITECTURE.md`, with how the window asks for them. What is left has no milestone, and waits for someone who needs it:
 
-- **MCP** is a thin adapter (`nesso mcp`) for clients without a terminal, such as Claude Desktop and ChatGPT. The others, such as Claude Code and OpenCode, already use the `nesso` command. It needs very few tools: run a script, read the documentation, work on a plugin.
 - Leaving out single projects from the **permissions** of an agent can come later.
 - Installing a plugin, widening permissions, and publishing always need a person's confirmation.
 - Limit: a program running under the user's account can still read Nesso's files. Permissions prevent mistakes and abuse through Nesso, not a hostile program.
@@ -344,6 +350,7 @@ Prefer configuration of existing tools over scripts of our own.
 - **Reading plugin:** highlighting creates an excerpt, which becomes a concept when you rewrite it in your own words. Agreed direction, to pick up when the plugin is designed. Sources and excerpts open inside the project and don't appear in the Explorer.
 - **Fixed content in the right panel**, such as a timer or a chat: only if a real plugin needs it.
 - **Exporting an image from a terminal** while the window is open. Today only the person can do it, from the "…" menu.
+- **MCP** (`nesso mcp`), only if someone asks to use Nesso from the ordinary chats of Claude Desktop or ChatGPT, whose commands can't reach the computer. Claude Code, Codex, and OpenCode, also inside the desktop apps, use the `nesso` command. It would be a thin adapter with very few tools: run a script, read the documentation, work on a plugin. The chats in a browser need a server on the internet instead, so they wait for the backend.
 - **Running the commands with a file off the window's thread,** if the wait, of 5 seconds or a little more, bothers in use.
 - **Functions shared between plugins:** when a real case needs them. OpenCode Rune already has a similar model (`Contracts`).
 

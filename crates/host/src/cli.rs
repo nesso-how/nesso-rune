@@ -7,7 +7,7 @@ mod socket;
 pub use crate::agents::{Access, NAMELESS, agents, allow};
 pub use crate::plugins::Candidate;
 pub use plugin::{Trial, Tried};
-pub use socket::{AboutFolder, Answer, Waiting, listen};
+pub use socket::{AboutFolder, Answer, Screen, Waiting, listen};
 
 use crate::{
     Caller, Command, Error, ErrorCode, Plugins, Sources,
@@ -44,6 +44,8 @@ enum Asked {
     /// As typed, because only who has the document open knows the parameters of all plugins.
     Command(Vec<String>),
     Script(String),
+    /// What the person has open and selected.
+    Window,
     /// What to do for who writes one. It needs no document.
     Plugin(Vec<String>),
     /// Loads the plugin in this folder, a full path, in the open window.
@@ -119,6 +121,11 @@ fn answer(
         // First, so that who has no permission leaves no trace, not even an empty document.
         let access = access(&folder, &request.agent)?;
         let access = access.ok_or_else(|| no_permission(&request.agent))?;
+        if request.asked == Asked::Window {
+            let message = "Nesso is closed, so nothing is on screen; see nesso project list, or \
+                           ask the person to open Nesso";
+            return Err(Error::new(ErrorCode::WindowClosed, message));
+        }
         plugins
             .off
             .clone_from(&chosen.as_ref().map_err(Error::clone)?.off);
@@ -246,6 +253,8 @@ impl Request {
                     return Err(refuse(problem));
                 }
             }),
+            Some("window") if words.len() == 1 => Asked::Window,
+            Some("window") => return Err(refuse("window takes nothing else; see nesso help")),
             Some("plugin") if words.get(1).is_some_and(|word| word == "dev") => match &words[2..] {
                 [stop, id] if stop == "--stop" => Asked::Stop(id.clone()),
                 [folder] if !folder.starts_with('-') => Asked::Load(plugin::full_path(folder)?),
@@ -301,6 +310,7 @@ impl Request {
         match &self.asked {
             Asked::Script(code) => args.extend(["run".into(), "-e".into(), code.clone()]),
             Asked::Command(words) => args.extend(words.iter().cloned()),
+            Asked::Window => args.push("window".into()),
             Asked::Load(folder) => args.extend(["plugin", "dev", folder].map(str::to_owned)),
             Asked::Stop(id) => args.extend(["plugin", "dev", "--stop", id].map(str::to_owned)),
             Asked::Help(_) | Asked::Plugin(_) => unreachable!("it needs no document"),
@@ -357,7 +367,9 @@ impl Request {
                 caller.permissions.check_all()?;
                 Err(refuse("Only the window loads a plugin from a folder"))
             }
-            Asked::Help(_) | Asked::Plugin(_) => unreachable!("it needs no document"),
+            Asked::Help(_) | Asked::Plugin(_) | Asked::Window => {
+                unreachable!("it needs no document")
+            }
         }
     }
 }
@@ -427,7 +439,7 @@ fn help(
     }
     let mut text = String::new();
     let first = words.first().map_or("help", String::as_str);
-    if first == "help" {
+    if ["help", "window"].contains(&first) {
         let mut groups = BTreeMap::<_, Vec<_>>::new();
         for (group, action) in commands.iter().filter_map(|it| it.id.rsplit_once('.')) {
             groups.entry(group).or_default().push(action);

@@ -540,7 +540,7 @@ fn a_wrong_manifest_says_what_to_fix() {
         (changed("/api", json!("2.0")), "nesso.api must be \"0.1\""),
         (
             changed("/panels", json!({})),
-            "remove nesso.panels; nesso can have api, commands, description, id",
+            "remove nesso.panels; nesso can have api, commands, description, icon, id",
         ),
         (
             changed("/id", json!("Tally")),
@@ -605,6 +605,10 @@ fn a_wrong_manifest_says_what_to_fix() {
         (
             changed("/description", json!({ "it": "Conta" })),
             "nesso.description must be",
+        ),
+        (
+            changed("/icon", json!("rocket")),
+            "nesso.icon must be one of arrow-right, book-open,",
         ),
         (
             changed(&format!("{count}/personal"), json!(1)),
@@ -699,6 +703,7 @@ fn a_wrong_theme_says_what_to_fix() {
     let is_code = "nesso.theme.light.text must be a color, like \"#2f3237\"";
     for (parent, name, value, problem) in [
         ("", "views", json!({}), "remove nesso.views, or move it"),
+        ("", "icon", json!("rocket"), "remove nesso.icon, or move it"),
         (theme, "font", json!("Geist"), "remove nesso.theme.font"),
         ("", "label", Json::Null, "nesso.label must be"),
         (

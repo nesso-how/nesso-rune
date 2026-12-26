@@ -5,6 +5,7 @@
   "nesso": {
     "api": "0.1",
     "id": "export",
+    "icon": "download",
     "label": { "en": "Export", "it": "Esporta" },
     "description": {
       "en": "Saves a project or the graph as a JSON file or an image",

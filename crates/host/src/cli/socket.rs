@@ -4,13 +4,14 @@
 //! `{ "error": text }`. Before a change it sends a space. So if the connection ends with nothing at
 //! all, nothing was done, and the terminal can try again.
 
-use super::{Asked, Candidate, Request, failure, refuse};
+use super::{Asked, Candidate, Request, denied, failure, refuse};
 use crate::{
     Choices, Error, ErrorCode, Plugins, Sources,
-    agents::{Access, access, agents, caller},
+    agents::{Access, access, agents, caller, read_only},
     plugins::is_off,
     storage::Storage,
 };
+use nesso_core::Document;
 use serde_json::{Value as Json, json};
 use std::{
     fs,
@@ -174,6 +175,28 @@ pub enum AboutFolder {
     Stop(String),
 }
 
+/// What the window shows: the id of the open project, if there is one, and those selected.
+pub struct Screen<'a> {
+    pub project: Option<&'a str>,
+    pub selected: &'a [String],
+}
+
+impl Screen<'_> {
+    fn json(&self, document: &Document) -> Json {
+        let project = self.project.and_then(|id| document.get(id));
+        let project = project.map(|it| json!({ "id": *it.id, "name": it.text("name") }));
+        let selected = self.selected.iter().filter_map(|id| document.get(id));
+        let selected = selected.map(|it| {
+            let (id, kind) = (&*it.id, &*it.type_name);
+            match it.text("name") {
+                Some(name) => json!({ "id": id, "type": kind, "name": name }),
+                None => json!({ "id": id, "type": kind }),
+            }
+        });
+        json!({ "project": project, "selected": selected.collect::<Json>() })
+    }
+}
+
 /// What a terminal asked, and is waiting for. Dropping it tells the terminal that nothing was done,
 /// and it tries again by itself if its agent already has a permission.
 #[derive(Debug)]
@@ -265,10 +288,11 @@ impl Waiting {
     }
 
     /// Does it, and answers once its changes are on disk. Says whether it changed the document, or
-    /// gives itself back with no `access`: the person has to give one first.
+    /// gives itself back if `access` isn't enough: the person has to give more first.
     pub fn run(
         mut self,
         access: Option<Access>,
+        screen: &Screen,
         plugins: &Plugins,
         storage: &mut Storage,
     ) -> Result<bool, Self> {
@@ -284,7 +308,13 @@ impl Waiting {
         }
         let before = storage.changes();
         let caller = caller(self.agent(), access);
-        let answer = self.request.answer(&caller, plugins, storage);
+        let answer = match self.request.asked {
+            Asked::Window => Ok(screen.json(storage.document())),
+            _ => self.request.answer(&caller, plugins, storage),
+        };
+        if access == Access::Read && answer.as_ref().is_err_and(denied) {
+            return Err(self);
+        }
         let changed = storage.changes() != before;
         let saved = changed.then(|| storage.saved());
         let answer = answer.map(|answer| answer.to_string());
@@ -292,22 +322,35 @@ impl Waiting {
         Ok(changed)
     }
 
-    /// The person hasn't answered yet.
-    pub fn late(self) {
+    /// The person hasn't answered yet, about an agent that can already read or not.
+    pub fn late(self, reads: bool) {
+        let what = if reads { "edit" } else { "use" };
         let message = format!(
-            "The person hasn't answered yet; ask them to answer in Nesso whether {} can use the \
+            "The person hasn't answered yet; ask them to answer in Nesso whether {} can {what} the \
              document, then try again",
             self.agent()
         );
         self.deny(message);
     }
 
-    pub fn refused(self) {
+    /// The person said no, about an agent that can already read or not.
+    pub fn refused(self, reads: bool) {
+        let (what, how) = if reads {
+            ("can only read", "let it edit")
+        } else {
+            ("can't use the document", "allow it")
+        };
         let message = format!(
-            "The person decided that {} can't use the document; don't try again unless they tell \
-             you to, after they allow it on the Agents page of Nesso",
+            "The person decided that {} {what}, so nothing has changed; don't try again unless \
+             they tell you to, after they {how} on the Agents page of Nesso",
             self.agent()
         );
+        self.deny(message);
+    }
+
+    /// The person has just chosen that its agent only reads, and it wants to change something.
+    pub fn read_only(self) {
+        let message = read_only(self.agent()).message;
         self.deny(message);
     }
 

@@ -16,10 +16,39 @@ use std::collections::{BTreeMap, BTreeSet};
 /// The version of the manifest and of what a plugin finds in `require("nesso")`.
 const API: &str = "0.1";
 
+/// The icons that a plugin can choose from, by name. The app draws them.
+pub const ICONS: [&str; 23] = [
+    "arrow-right",
+    "book-open",
+    "clipboard-paste",
+    "copy",
+    "download",
+    "file-down",
+    "file-up",
+    "folder",
+    "glasses",
+    "globe",
+    "layers",
+    "map",
+    "pencil",
+    "play",
+    "plus",
+    "refresh",
+    "repeat",
+    "scissors",
+    "search",
+    "share",
+    "sparkles",
+    "upload",
+    "zap",
+];
+
 pub struct Manifest {
     pub id: Name,
     pub label: String,
     pub description: Option<String>,
+    /// One of [`ICONS`].
+    pub icon: Option<&'static str>,
     /// By full name, like everything below.
     pub types: BTreeMap<Name, RecordType>,
     /// Those of them about the person who studies, and not about the content.
@@ -56,6 +85,7 @@ impl Manifest {
             "api",
             "commands",
             "description",
+            "icon",
             "id",
             "label",
             "read",
@@ -70,7 +100,8 @@ impl Manifest {
         let id = nesso.get("id").and_then(Json::as_str).unwrap_or_default();
         check_name("nesso.id", id)?;
         // The first are commands of the terminal, with those that `PLAN.md` adds.
-        let own = ["help", "mcp", "plugin", "run"].contains(&id) || nesso_types().contains_key(id);
+        let own = ["help", "mcp", "plugin", "run", "window"].contains(&id)
+            || nesso_types().contains_key(id);
         if own || commands().iter().any(|command| owner(&command.id) == id) {
             return Err(format!("nesso.id can't be {id:?}, which is Nesso's"));
         }
@@ -82,6 +113,10 @@ impl Manifest {
         }
         let description = nesso.get("description");
         let description = description.map(|_| text("nesso", "description", &nesso, language));
+        let icon = nesso.get("icon").map(|given| {
+            let found = ICONS.into_iter().find(|name| given == name);
+            found.ok_or_else(|| format!("nesso.icon must be one of {}", ICONS.join(", ")))
+        });
         let is_theme = nesso.contains_key("theme");
         let theme = is_theme.then(|| Theme::read(id, name.clone(), &nesso));
         let full = |name: &str| format!("{id}.{name}");
@@ -177,13 +212,15 @@ impl Manifest {
             id: id.into(),
             label: name,
             description: description.transpose()?,
+            // Before the icon, which a theme can't have.
+            theme: theme.transpose()?,
+            icon: icon.transpose()?,
             types,
             personal,
             permissions: Permissions::Only { read, write },
             commands,
             views,
             sections,
-            theme: theme.transpose()?,
         })
     }
 }

@@ -28,6 +28,8 @@ pub struct Agreed {
 #[derive(Clone, Debug)]
 pub struct Candidate {
     pub id: String,
+    /// One of [`ICONS`](super::ICONS).
+    pub icon: Option<&'static str>,
     pub wants: Agreed,
     pub files: Sources,
 }
@@ -183,6 +185,7 @@ impl Candidate {
         })?;
         Ok(Self {
             id: id.to_string(),
+            icon: manifest.icon,
             wants: Agreed::wanted(folder, &manifest),
             files,
         })

@@ -6,6 +6,7 @@ use crate::{
     backups::in_home,
     commands, details,
     messages::{About, explain},
+    plugins::icon,
     settings,
     window::{self, Nesso},
 };
@@ -131,14 +132,9 @@ pub fn request(nesso: &Nesso, theme: &'static Theme) -> Option<Toast> {
     let title = t!("folder.title", name = plugin.label(language::current()));
     let (folder, read, write) = (in_home(folder), in_words(read), in_words(write));
     let text = t!("folder.text", folder = folder, read = read, write = write);
-    Some(toast(
-        theme,
-        &key,
-        Tone::Question,
-        &title,
-        Some(&text),
-        answers,
-    ))
+    let toast = toast(theme, &key, Tone::Question, &title, Some(&text), answers);
+    let glyph = rune::icon(icon(plugin.icon), 16.0);
+    Some(toast.lead(glyph.color(theme.c.icon_base)))
 }
 
 fn in_words(types: &Types) -> String {

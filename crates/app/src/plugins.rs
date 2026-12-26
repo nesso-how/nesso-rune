@@ -7,8 +7,8 @@ use nesso_ui::components::button::Button;
 use nesso_ui::components::empty_state::empty_state;
 use nesso_ui::components::scene::{Camera, Layer};
 use nesso_ui::components::section::section;
-use nesso_ui::{Theme, chosen_color, language, t, theme};
-use rune::{Color, El, Tx};
+use nesso_ui::{Theme, chosen_color, icons, language, t, theme};
+use rune::{Color, El, Icon, Tx};
 use rune_psychoscript::{Press, ScriptOptions};
 use std::{
     any::Any,
@@ -112,6 +112,36 @@ pub fn review() -> Sources {
         )
         .with("init.tsx", include_str!("../../../plugins/review/init.tsx"))
         .with("fsrs.ts", include_str!("../../../plugins/review/fsrs.ts"))
+}
+
+/// The one that a plugin chose from [`host::ICONS`].
+pub fn icon(name: Option<&str>) -> &'static Icon {
+    match name.unwrap_or_default() {
+        "arrow-right" => &icons::ARROW_RIGHT,
+        "book-open" => &icons::BOOK_OPEN,
+        "clipboard-paste" => &icons::CLIPBOARD_PASTE,
+        "copy" => &icons::COPY,
+        "download" => &icons::DOWNLOAD,
+        "file-down" => &icons::FILE_DOWN,
+        "file-up" => &icons::FILE_UP,
+        "folder" => &icons::FOLDER,
+        "glasses" => &icons::GLASSES,
+        "globe" => &icons::GLOBE,
+        "layers" => &icons::LAYERS,
+        "map" => &icons::MAP,
+        "pencil" => &icons::PENCIL,
+        "play" => &icons::PLAY,
+        "plus" => &icons::PLUS,
+        "refresh" => &icons::REFRESH,
+        "repeat" => &icons::REPEAT,
+        "scissors" => &icons::SCISSORS,
+        "search" => &icons::SEARCH,
+        "share" => &icons::SHARE,
+        "sparkles" => &icons::SPARKLES,
+        "upload" => &icons::UPLOAD,
+        "zap" => &icons::ZAP,
+        _ => &icons::PACKAGE,
+    }
 }
 
 /// The themes that come with the program. They run no code, so nothing enables them.
@@ -302,6 +332,13 @@ mod tests {
                 assert_eq!(text, theme(dark).c.text_base, "{id}: {name}");
             }
             assert_eq!(colors() == first, id == "kernel", "{id}");
+        }
+    }
+
+    #[test]
+    fn every_icon_of_a_plugin_is_drawn() {
+        for name in host::ICONS {
+            assert_ne!(icon(Some(name)).name, icon(None).name, "{name}");
         }
     }
 
