@@ -238,7 +238,6 @@ Still to build:
 
 The CLI, scripts, and the two permissions, read or read and edit, are in `ARCHITECTURE.md`, with how the window asks for them. What is left has no milestone, and waits for someone who needs it:
 
-- **MCP** is a thin adapter (`nesso mcp`) for clients without a terminal, such as Claude Desktop and ChatGPT. The others, such as Claude Code and OpenCode, already use the `nesso` command. It needs very few tools: run a script, read the documentation, work on a plugin.
 - Leaving out single projects from the **permissions** of an agent can come later.
 - Installing a plugin, widening permissions, and publishing always need a person's confirmation.
 - Limit: a program running under the user's account can still read Nesso's files. Permissions prevent mistakes and abuse through Nesso, not a hostile program.
@@ -345,6 +344,7 @@ Prefer configuration of existing tools over scripts of our own.
 - **Reading plugin:** highlighting creates an excerpt, which becomes a concept when you rewrite it in your own words. Agreed direction, to pick up when the plugin is designed. Sources and excerpts open inside the project and don't appear in the Explorer.
 - **Fixed content in the right panel**, such as a timer or a chat: only if a real plugin needs it.
 - **Exporting an image from a terminal** while the window is open. Today only the person can do it, from the "…" menu.
+- **MCP** (`nesso mcp`), only if someone asks to use Nesso from the ordinary chats of Claude Desktop or ChatGPT, whose commands can't reach the computer. Claude Code, Codex, and OpenCode, also inside the desktop apps, use the `nesso` command. It would be a thin adapter with very few tools: run a script, read the documentation, work on a plugin. The chats in a browser need a server on the internet instead, so they wait for the backend.
 - **Running the commands with a file off the window's thread,** if the wait, of 5 seconds or a little more, bothers in use.
 - **Functions shared between plugins:** when a real case needs them. OpenCode Rune already has a similar model (`Contracts`).
 
