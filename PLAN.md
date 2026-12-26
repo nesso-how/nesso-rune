@@ -174,11 +174,13 @@ To decide with Reading: what Export takes with a project. It follows the referen
 
 **Publishing**
 
-A normal `npm publish` from the author's account, with no registry or package manager of our own. Nesso finds plugins through the `nesso-plugin` keyword, as today, and downloads them itself, so whoever uses it doesn't need npm.
+A normal `npm publish` from the author's account, with no registry or package manager of our own. Nesso finds plugins in a public list, one line each with the id and the npm package, and downloads them itself, so whoever uses it doesn't need npm or GitHub.
 
-- **In the settings,** the page of the plugins gets a search on npm, and each plugin a page of its own, opened from its row: author, version, what it can read and write, and its README. It is what a person needs to decide whether to trust one.
+- **In the settings,** the page of the plugins gets a search in the list, and each plugin a page of its own, opened from its row: author, version, what it can read and write, and its README. It is what a person needs to decide whether to trust one.
 - **Only npm, not GitHub too:** a published version never changes there, and two sources would double installing, updating, and checking.
-- **No list of approved plugins** at first: every plugin would wait for us, and the sandbox already limits what one can do. We add it if harmful plugins appear.
+- **To enter the list,** once, the author opens an issue that has only the name of the package, with a link that `nesso plugin check` gives already filled in, or through their agent, which first asks them. A workflow downloads the package, checks it, and reads its id: if nobody has it, it adds the line and closes the issue, otherwise it answers what to fix. New versions need nothing more.
+- **The list, and not a keyword on npm,** because there an id could belong to two plugins, those of the current Nesso would show up, and we couldn't take away a harmful one. It is in a repo of its own, so the workflow can't change the code of Nesso. An issue can come from anyone: the workflow takes only a package name from it, and never runs the plugin's code where it can write.
+- **We don't approve plugins:** every one would wait for us, and the sandbox already limits what it can do. The page of a plugin says so. We remove the line of a harmful one.
 - **Plugins update by themselves.** Nesso asks only when the new version wants to read or write more than the person agreed to, as for a plugin in a folder; until they answer, the version from before keeps running.
 - **Without publishing,** a plugin is loaded from a folder with `nesso plugin dev`. A button for it in the settings can come later, for who doesn't use the terminal.
 - **A plugin whose manifest can't be read** has no id, so the CLI can't say why its commands are missing, nor keep its name from an agent. To solve with the first plugins from others.
