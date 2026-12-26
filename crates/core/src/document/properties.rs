@@ -7,7 +7,7 @@ use super::{
 };
 use proptest::{collection::vec, option, prelude::*, sample::select};
 
-type Records = BTreeMap<Id, Arc<Record>>;
+pub(super) type Records = BTreeMap<Id, Arc<Record>>;
 
 /// Something that can be done to a document.
 #[derive(Clone, Debug)]
@@ -38,7 +38,7 @@ fn target(type_name: &str) -> BoxedStrategy<Id> {
     prop_oneof![40 => known, 1 => Just(id('9'))].boxed()
 }
 
-fn types() -> BTreeMap<Name, RecordType> {
+pub(super) fn types() -> BTreeMap<Name, RecordType> {
     // Optional and required references to the same types, and to records of its own.
     let reference = |target: &str, required| Field {
         kind: FieldKind::Ref(target.into()),
@@ -62,6 +62,7 @@ fn types() -> BTreeMap<Name, RecordType> {
 fn open(records: &Records) -> Result<Document, Error> {
     let plugins = types().into_iter().filter(|(name, _)| name.contains('.'));
     Document::open(
+        "here".into(),
         plugins,
         records.values().map(|record| Record::clone(record)),
     )
@@ -85,7 +86,7 @@ fn value(kind: &FieldKind) -> BoxedStrategy<Value> {
     prop_oneof![40 => valid, 1 => wild].boxed()
 }
 
-fn operation() -> impl Strategy<Value = Operation> {
+pub(super) fn operation() -> impl Strategy<Value = Operation> {
     let types: Vec<(Name, RecordType)> = types().into_iter().collect();
     select(types).prop_flat_map(|(type_name, declared)| {
         // Almost always a valid set of fields; each optional one half of the time.
@@ -137,7 +138,7 @@ fn actions() -> impl Strategy<Value = Vec<Action>> {
 }
 
 /// A document with something of every type, so that random operations have what to meet.
-fn start() -> Document {
+pub(super) fn start() -> Document {
     let create = |type_name: &str, id: Id, fields: &[(&str, Value)]| Operation::Create {
         type_name: type_name.into(),
         id: Some(id),
@@ -179,12 +180,8 @@ fn start() -> Document {
     open(&document.records).unwrap()
 }
 
-fn ids(step: &Step) -> BTreeSet<Id> {
-    step.ids().cloned().collect()
-}
-
 /// The rules of a valid document, written without the core's own checks.
-fn assert_valid(document: &Document) {
+pub(super) fn assert_valid(document: &Document) {
     let types = types();
     let mut relations = BTreeSet::new();
     for (id, record) in &document.records {
@@ -249,12 +246,12 @@ proptest! {
         // The documents that undo and redo have to give back, and whether the step is of the visit.
         let (mut past, mut future) = (Vec::new(), Vec::new());
         for action in actions {
-            let before = document.records.clone();
+            let (before, marked) = (document.records.clone(), document.marked.clone());
             let revisions = document.revisions.clone();
             let changed = match action {
                 Action::Transaction(batches, visit, fails) => {
                     let given = visit.then(|| only.clone());
-                    let result = document.transaction(Author::Person, "test".into(), given, |mut transaction| {
+                    let result = document.transaction(0, Author::Person, "test".into(), given, |mut transaction| {
                         for operations in batches {
                             let before = transaction.document().records.clone();
                             if transaction.apply(operations, &Permissions::All).is_err() {
@@ -263,7 +260,7 @@ proptest! {
                         }
                         (transaction, if fails { Err(()) } else { Ok(()) })
                     });
-                    let changed = result.ok().map(|((), ids)| ids.into_iter().collect());
+                    let changed = result.map_or(Vec::new(), |((), ids)| ids);
                     if fails {
                         prop_assert_eq!(&document.records, &before);
                     }
@@ -277,8 +274,8 @@ proptest! {
                     changed
                 }
                 Action::Undo => {
-                    let changed = document.undo().map(ids);
-                    prop_assert_eq!(changed.is_some(), !past.is_empty());
+                    let changed = document.undo(0).unwrap();
+                    prop_assert_eq!(!changed.is_empty(), !past.is_empty());
                     if let Some((records, visit)) = past.pop() {
                         prop_assert_eq!(&document.records, &records);
                         future.push((before.clone(), visit));
@@ -286,8 +283,8 @@ proptest! {
                     changed
                 }
                 Action::Redo => {
-                    let changed = document.redo().map(ids);
-                    prop_assert_eq!(changed.is_some(), !future.is_empty());
+                    let changed = document.redo(0).unwrap();
+                    prop_assert_eq!(!changed.is_empty(), !future.is_empty());
                     if let Some((records, visit)) = future.pop() {
                         prop_assert_eq!(&document.records, &records);
                         past.push((before.clone(), visit));
@@ -295,10 +292,12 @@ proptest! {
                     changed
                 }
             };
-            let differs = |id: &&Id| before.get(*id) != document.records.get(*id);
-            let expected: BTreeSet<Id> =
-                before.keys().chain(document.records.keys()).filter(differs).cloned().collect();
-            prop_assert_eq!(changed.unwrap_or_default(), expected);
+            let differs = |id: &&Id| {
+                before.get(*id) != document.records.get(*id)
+                    || marked.get(*id) != document.marked.get(*id)
+            };
+            let expected: Vec<Id> = document.marked.keys().filter(differs).cloned().collect();
+            prop_assert_eq!(changed, expected);
             prop_assert_eq!(document.undo.len(), past.len());
             prop_assert_eq!(document.redo.len(), future.len());
             assert_valid(&document);

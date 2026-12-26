@@ -82,7 +82,7 @@ A new arrow has no label until it gets a name. The current Nesso does this with 
 
 Still to build, each with the part that needs it:
 
-- **When a plugin brings a new version of its type**, the document opens as it is, and the records are converted when the plugin is enabled. If that fails, they stay as they were and only that plugin isn't enabled, which is what happens today whenever there are records.
+- **When a plugin brings a new version of its type**, the document opens as it is, and the records are converted when the plugin is enabled, also those that sync keeps hidden, which today a new declaration deletes for good. If that fails, they stay as they were and only that plugin isn't enabled, which is what happens today whenever there are records.
 - **A lasting history** is designed with agents and sync. Until then the author of a change is only on its undo step, and who made the earlier changes won't be known. It also brings changes from the CLI with the window closed, which until then can only read, because undo steps are lost when the document closes.
 
 **What is not data**
@@ -261,7 +261,7 @@ The CLI, scripts, and the two permissions, read or read and edit, are in `ARCHIT
 Computers exchange operations through a folder that a service such as iCloud Drive or Dropbox shares, as in the current Nesso. Each writes only its own files there, so the service never has to choose between two versions of one.
 
 - **Not encrypted by us:** protecting the folder is left to the service, and Nesso says so when it is set up.
-- Merging the changes of two devices is the hard part, and the backend uses the same.
+- The backend uses the same merge.
 - **A note written on two computers before they synced keeps both texts,** merged line by line: a line changed on both is there twice, one under the other, in the same order on every computer. Until someone presses "OK", which counts for every computer, a strip above the note says so, the lines that came from the other computer are highlighted, and "Next" goes from one to the next. Editing the note doesn't remove them, or fixing the first place would hide the others. We don't keep the text from before the two changes, so a line deleted or changed on one side only can also come back. Show the user an image before building it, also with the words that differ highlighted within a line.
 - **Deleted on one computer and changed on another before they synced, it comes back,** with what hung from it, such as its relations and its place on the map, and a short message says why. A deletion counts only for what its author had seen, so nothing written elsewhere is lost without a word. What nobody touched stays deleted.
 - **Linking a computer when both it and the folder have a document, Nesso asks:** "Use the one in the folder", after a backup of this one, or "Add mine to it", which can give two concepts with the same name, because Nesso can't know whether they are the same. When one of the two is empty, it doesn't ask.
@@ -269,20 +269,13 @@ Computers exchange operations through a folder that a service such as iCloud Dri
 - **The document always keeps when and on which computer each value was written,** also for who doesn't sync: one format to test, for about 15% more space, and linking later just works. Documents made before are not converted.
 - **What is deleted stays in the document's file and in the shared folder,** unseen, until there is a real cleanup, which has to know that every computer has read it. The sync page says so.
 
-How it works:
+The core already joins what several computers wrote, as [ARCHITECTURE.md](ARCHITECTURE.md#several-computers) says. The rest:
 
-- **A mark is `(time, computer)`,** one per transaction. The time is the clock or, if higher, the highest seen plus one, so what is written after seeing something comes later even with a wrong clock. The host passes it in, because the core has no clock.
-- **A record keeps** each field with its mark, when each computer last changed it, and, if deleted, up to where whoever deleted it had seen each computer. One time for the whole record isn't enough: in the trials it lost work.
-- **Joining two copies takes the later mark** of each field and the later time of each computer, so order, repetition, and grouping of what arrives don't matter. Changing one end of a relation marks both, or a merge could join a concept to itself.
-- **The document is calculated from the marked values,** in the core, by rules equal everywhere. A record is there if someone changed it without having seen its deletion, and keeps what it needs. One whose required target isn't there is hidden, an optional reference to it is empty, and of identical relations only the one with the lowest id shows. So what falls with a deletion isn't recorded, and comes back with it.
-- **After a local change** the marked values must give exactly the document the core made, so the core also deletes what would reappear, such as an identical relation that was hidden.
-- **A note keeps every version that no later one has seen,** and a write says which it replaces, with all that those had replaced. The merged text is calculated; plugins and agents read it as plain text. Text fields of plugins follow the later mark.
-- **A merge makes no undo step,** and drops the steps up to the last one that touches a record it changed. An undo that is no longer valid changes nothing and says why.
 - **Each computer has a folder with numbered files,** written once and renamed into place: changes with their marks and the declarations they need, and now and then a full one, after which the earlier ones go. Nobody waits for the others, so months away are no special case. Only what is already on disk is sent.
 - **Two computers must never have one identity,** as after copying the data folder: their changes couldn't be told apart. In doubt, a computer takes a new one and sends a full file.
 - **Changes of a plugin's type in another version** are kept apart, passed on, and counted for the person, never dropped.
 
-In four pieces: the core; storage, with going back to a backup as a change; files and folder in the host; the settings page and the strip on notes.
+In three pieces: storage, with going back to a backup as a change; files and folder in the host, with a way back for a computer that wrote with its clock far ahead, which the others refuse even once the clock is right, because its marks stay ahead; the settings page and the strip on notes.
 
 ### Backend
 
@@ -329,9 +322,7 @@ Storage, plugins, and sync start as modules of the host and become crates only i
 
 ### Tests
 
-An image can't show a lost record, and a test can't say whether a view looks right: hence the rules in `AGENTS.md`. Still to come:
-
-- **Property tests**, as the core, the storage, and Export with Import have: two devices that receive the same changes end up equal.
+An image can't show a lost record, and a test can't say whether a view looks right: hence the rules in `AGENTS.md`.
 
 To be reviewed during development if it proves unsustainable.
 
