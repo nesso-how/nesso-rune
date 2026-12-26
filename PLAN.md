@@ -183,6 +183,7 @@ A normal `npm publish` from the author's account, with no registry or package ma
 - **We don't approve plugins:** every one would wait for us, and the sandbox already limits what it can do. The page of a plugin says so.
 - **When a plugin goes away,** its records stay in the document, as for one that is off. If its author takes it off npm, it goes on working from the copy on the computer, and its page says that it gets no more updates. If it is harmful, we don't remove its line but mark it as blocked, with the reason: Nesso turns the plugin off and tells the person why.
 - **Plugins update by themselves.** Nesso asks only when the new version wants to read or write more than the person agreed to, as for a plugin in a folder; until they answer, the version from before keeps running.
+- **Themes by others** follow the same path, and show in the same search, marked as themes and with their colors. Installing one asks nothing more, because it runs no code and reads nothing. It is then chosen where themes are today. `nesso plugin dev`, which now refuses them, loads one too, so that an agent can show it while writing it.
 - **Without publishing,** a plugin is loaded from a folder with `nesso plugin dev`. A button for it in the settings can come later, for who doesn't use the terminal.
 - **A plugin whose manifest can't be read** has no id, so the CLI can't say why its commands are missing, nor keep its name from an agent. To solve with the first plugins from others.
 
