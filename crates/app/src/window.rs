@@ -14,6 +14,7 @@ use crate::{
     import::{self, Importing},
     messages::{self, About, Done, Question, explain},
     news::{self, News},
+    opening,
     plugins::{self, Handled, Handlers},
     remembered,
     search::{self, Search},
@@ -86,6 +87,8 @@ pub struct Nesso {
     pub view: Option<String>,
     pub updates: Updates,
     pub news: News,
+    /// Until when the logo covers the window.
+    pub logo: Option<f64>,
 }
 
 pub enum Phase {
@@ -230,6 +233,7 @@ impl Nesso {
             view: None,
             updates: Updates::default(),
             news: News::default(),
+            logo: None,
         }
     }
 
@@ -552,10 +556,12 @@ pub fn now() -> i64 {
 pub fn poll(nesso: &mut Nesso, now: f64, tx: &mut Tx) -> bool {
     let toast = messages::poll(nesso, now);
     let picker = colors::poll(nesso, tx);
-    graph::poll(nesso, tx) || toast || picker
+    let logo = opening::poll(nesso, now, tx);
+    graph::poll(nesso, tx) || toast || picker || logo
 }
 
 pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, tx: &mut Tx) -> bool {
+    nesso.logo = None;
     if zoom::on_key(nesso, key, tx) {
         return true;
     }
@@ -696,7 +702,7 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
     };
     overlays.push(messages::toasts(nesso, theme, cx.window_size()));
     let window = match &nesso.phase {
-        Phase::Opening => main((system.leading, system.trailing), el(), Vec::new(), None),
+        Phase::Opening => el(),
         Phase::NotOpen(why) => {
             let why = messages::not_open(theme, why);
             main(
@@ -756,6 +762,7 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
     };
     // Over everything: it can come while another dialog is open.
     messages::question(nesso, theme, &mut overlays);
+    opening::view(nesso, theme, &mut overlays);
     if let Some(at) = nesso.plugins.next_draw() {
         cx.wake_at_unix(at);
     }
