@@ -14,17 +14,17 @@ Nesso today is built around concepts and maps. The redesign covers the whole pat
 - **Projects become the container.** A project holds what you are studying. Its map is one way to look at it, next to reading and review.
 - **A small core, and plugins for the rest.** Maps, reading, and review are plugins that use the same API as anyone else's.
 - **Agents work like people do.** They read, edit, and write plugins through a command line, within permissions you give and can revoke. Every change can be undone.
-- **Local first.** Everything works offline. Sync comes later: first through a folder you already share between computers, such as one in iCloud Drive, then through a server that can't read your data.
+- **Local first.** Everything works offline. Your computers sync through a folder they already share, such as one in iCloud Drive, and later also through a server that can't read your data.
 
 ## Roadmap
 
-[![Roadmap: basic app (done), review (done), agents (done), folder sync (now), release, reading, server, mobile](.github/roadmap.svg)](PLAN.md#2-milestones)
+[![Roadmap: basic app (done), review (done), agents (done), folder sync (done), release (now), reading, server, mobile](.github/roadmap.svg)](PLAN.md#2-milestones)
 
 1. **Basic app** (done): projects in groups, concepts with notes in Markdown, maps, a graph across projects, search, undo, and daily backups. It can import a backup of the current Nesso, which stays as it is.
 2. **Review** (done): questions about each concept, when you are about to forget it.
 3. **Agents** (done): agents and scripts work from the terminal, and read or edit only if you let them. They can also write plugins, try them on made-up documents, and load them in the open window for you to try: start from `nesso help plugin`.
-4. **Folder sync** (now): the same document on all your computers, through a folder they already share.
-5. **Release:** plugins made by others, and Windows and Linux. From here on it can replace the current Nesso.
+4. **Folder sync** (done): the same document on all your computers, through a folder they already share, such as one in iCloud Drive or Dropbox.
+5. **Release** (now): plugins made by others, and Windows and Linux. From here on it can replace the current Nesso.
 6. **Reading:** PDFs and other sources, with excerpts to keep.
 7. **Server:** sync through a server that can't read your data.
 8. **Mobile:** a small app for iPhone and Android, to review, read, and add concepts on the go.
@@ -64,7 +64,7 @@ Compared with the current app, 1.0.0-beta.51, on an M4 Pro with an empty documen
 | Code of the app | 41,000 lines | 22,000 lines |
 | Code of the review plugin | 1,700 lines | 370 lines |
 
-Lines leave out tests, the scenes used to check the interface, and blank ones. The new app does less so far, so its numbers will grow: it has no sync yet. Time and memory are from an earlier build than size and code: the time is the median of five openings after the first, and the memory adds up all the processes of the app. We haven't compared them with a large document.
+Lines leave out tests, the scenes used to check the interface, and blank ones. The new app does less so far, so its numbers will grow. Time and memory are from an earlier build than size and code: the time is the median of five openings after the first, and the memory adds up all the processes of the app. We haven't compared them with a large document.
 
 Rune is young and its API still changes.
 

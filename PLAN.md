@@ -1,6 +1,6 @@
 # Nesso on Rune: plan
 
-Where we want to go, and why. Current phase: **building milestone 4, sync through a folder**. The image in the README, `.github/roadmap.svg`, shows it too: update both together.
+Where we want to go, and why. Current phase: **designing milestone 5, release**. The image in the README, `.github/roadmap.svg`, shows it too: update both together.
 
 How to read it: what is written here is decided, unless it is marked **Proposal**. The mark on a section covers all of it. What is built leaves this file, which gets shorter over time; past versions are in Git. The rules and reasons that the code doesn't show go in [ARCHITECTURE.md](ARCHITECTURE.md), and the plugin API in [docs/plugins.md](docs/plugins.md).
 
@@ -8,7 +8,7 @@ How to read it: what is written here is decided, unless it is marked **Proposal*
 
 A modern, fast, customizable, and extensible learning app that covers the whole path: **source → excerpt → note → map → review**.
 
-- It works locally and offline. After that come sync through a shared folder and a backend with basic authentication.
+- It works locally and offline, and syncs through a shared folder. After that comes a backend with basic authentication.
 - The design is modular and made to last: a minimal core, with everything else in versioned plugins that have a manifest.
 - It ships with a set of study plugins, and anyone can write their own.
 - External agents connect to the local Nesso, use it as a person would, and write, test, and publish plugins with ease.
@@ -18,9 +18,8 @@ Out of the plan for now: web, real-time collaboration, automatic layout, functio
 
 ## 2. Milestones
 
-The basic app, review, and agents are done. The next ones, in this order for now, each defined when its turn comes:
+The basic app, review, agents, and sync through a folder are done. The next ones, in this order for now, each defined when its turn comes:
 
-4. **Sync through a folder.** It comes before the release because the current Nesso has it, and whoever moves to this app would lose it.
 5. **Release:** finding and installing external plugins, publishing, Windows and Linux.
 6. **Reading:** PDF, sources, excerpts. It comes after the release because the current Nesso doesn't have it, so nobody loses anything by moving.
 7. **Backend:** sign-in and encrypted sync.
