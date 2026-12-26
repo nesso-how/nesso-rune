@@ -454,10 +454,12 @@ fn plan(folder: &str) -> Candidate {
         "id": "study-plan",
         "label": "Study plan",
         "description": "What to study each day, up to an exam",
+        "icon": "book-open",
     } });
     let these = |names: &[&str]| Types::These(names.iter().map(|&name| name.into()).collect());
     Candidate {
         id: "study-plan".into(),
+        icon: Some("book-open"),
         wants: Agreed {
             folder: folder.into(),
             read: these(&["concept", "project", "relation"]),

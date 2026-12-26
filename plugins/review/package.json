@@ -5,6 +5,7 @@
   "nesso": {
     "api": "0.1",
     "id": "review",
+    "icon": "repeat",
     "label": { "en": "Review", "it": "Ripasso" },
     "description": {
       "en": "Questions about your concepts, when you are about to forget them",

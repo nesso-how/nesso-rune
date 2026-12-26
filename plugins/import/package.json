@@ -5,6 +5,7 @@
   "nesso": {
     "api": "0.1",
     "id": "import",
+    "icon": "upload",
     "label": { "en": "Import", "it": "Importa" },
     "description": {
       "en": "Adds what is in an exported JSON file",

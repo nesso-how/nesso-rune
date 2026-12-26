@@ -5,6 +5,7 @@
   "nesso": {
     "api": "0.1",
     "id": "maps",
+    "icon": "map",
     "label": { "en": "Maps", "it": "Mappe" },
     "description": {
       "en": "A map for each project, with its concepts and relations",

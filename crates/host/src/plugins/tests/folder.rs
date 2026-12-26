@@ -49,11 +49,18 @@ fn a_new_version_takes_the_place_of_the_one_before_unless_it_is_wrong() {
     assert_eq!(nesso.answer(), Ok(json!(1)));
     let mut second = manifest();
     second["label"] = json!("Second");
+    second["icon"] = json!("map");
     nesso.load(&agreed, answering("2", &second)).unwrap();
     assert_eq!(nesso.answer(), Ok(json!(2)));
 
     let missing = Error::new(ErrorCode::NoPluginFolder, "gone");
-    for wrong in [answering("null.x)", &manifest()), Err(missing)] {
+    let mut icon = manifest();
+    icon["icon"] = json!("rocket");
+    for wrong in [
+        answering("null.x)", &manifest()),
+        answering("3", &icon),
+        Err(missing),
+    ] {
         let error = nesso.load(&agreed, wrong).unwrap_err();
         assert!(error.message.contains("The version from before"), "{error}");
         assert_eq!(nesso.answer(), Ok(json!(2)));
@@ -61,7 +68,11 @@ fn a_new_version_takes_the_place_of_the_one_before_unless_it_is_wrong() {
     }
     let about = &nesso.plugins.about;
     assert_eq!((about.len(), &*about[0].label), (1, "Second"));
+    assert_eq!(about[0].icon, Some("map"));
     assert!(about[0].in_folder);
+
+    nesso.load(&agreed, answering("3", &manifest())).unwrap();
+    assert_eq!(nesso.plugins.about[0].icon, None);
 }
 
 #[test]
@@ -236,8 +247,12 @@ fn a_folder_that_leads_elsewhere_is_another() {
     let parent = Folder::new();
     let parent = fs::canonicalize(&parent.0).unwrap();
     let folder = parent.join("tally");
-    write(&folder, "package.json", &package(&manifest()));
-    let agreed = Candidate::read(&folder, []).unwrap().wants;
+    let mut nesso = manifest();
+    nesso["icon"] = json!("map");
+    write(&folder, "package.json", &package(&nesso));
+    let plugin = Candidate::read(&folder, []).unwrap();
+    assert_eq!(plugin.icon, Some("map"));
+    let agreed = plugin.wants;
     assert_eq!(agreed.folder, folder);
     agreed.read().unwrap();
     let link = parent.join("link");
