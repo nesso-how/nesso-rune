@@ -263,6 +263,7 @@ Computers exchange operations through a folder that a service such as iCloud Dri
 - **Going back to a backup takes every linked computer back,** because it is a change like any other. The dialog says so when sync is on. What another computer had changed and not sent yet still arrives.
 - **What is deleted stays in the document's file and in the shared folder,** unseen, until there is a real cleanup, which has to know that every computer has read it. The sync page says so.
 - **The settings have a "Sync" page, after "Backup":** how things are now, the shared folder, the computers with the date of their last change, and "Stop syncing", which leaves the document and the folder as they are. The folder is looked at every few seconds, so there is no "Retry".
+- **When sync stops, a message says so outside the settings too,** as for a missing backup: why, and that the changes are saved here. Once for each problem, and not if it is over in a moment, such as a folder that comes right back.
 - **"Remove", next to each other computer,** is for one no longer in use: it takes in what is left from it, sends a full file, and deletes its folder. If it is still in use it appears again by itself.
 - **"Send again", always on the page,** writes the whole document again, for when another computer can't read the files of this one.
 
