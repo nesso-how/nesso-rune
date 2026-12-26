@@ -14,7 +14,7 @@ A modern, fast, customizable, and extensible learning app that covers the whole 
 - External agents connect to the local Nesso, use it as a person would, and write, test, and publish plugins with ease.
 - Desktop first, mobile later.
 
-Out of the plan for now: mobile, web, real-time collaboration, automatic layout, functions shared between plugins.
+Out of the plan for now: web, real-time collaboration, automatic layout, functions shared between plugins.
 
 ## 2. Milestones
 
@@ -24,6 +24,7 @@ The basic app, review, and agents are done. The next ones, in this order for now
 5. **Release:** finding and installing external plugins, publishing, Windows and Linux.
 6. **Reading:** PDF, sources, excerpts. It comes after the release because the current Nesso doesn't have it, so nobody loses anything by moving.
 7. **Backend:** sign-in and encrypted sync.
+8. **Mobile:** a small app for iPhone and Android, to review, read, and add concepts on the go, with maps only to look at. It comes after the backend because on iPhone an app reaches a shared folder with more limits, so it probably needs that sync.
 
 ### To try by hand
 
@@ -48,6 +49,7 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 - **PDF** (6). Try `reader-rune-view` from `anomalyco/darkline` (MIT or Apache 2.0): a viewer that embeds in Rune, with text selection. It uses a different Rune revision from ours. Succeeds if a saved passage is found again after reopening.
 - **Windows and Linux** (5). On Windows, a program with a window doesn't normally write to the terminal: check whether `nesso` needs a small second executable there. The host doesn't compile there yet: how `nesso` reaches the open window, and how a document is told from its copy, use what only Unix has. The storage also locks the data folder, and waits until it is on disk, by opening it as a file: Windows normally refuses, so the document probably won't open there until that is changed. New ids also rest on weaker random sources there: check whether they are enough. On Linux, check that commands run on a machine without a display. There other users may also be able to read the data folder, which on macOS they can't: create it readable only by its owner. On Linux Rune has no native menus, so right-clicking in a note opens nothing until we show its menu with ours, through `Menu::from_popup_menu`.
 - **`nesso` in the terminal** (5). On Windows and Linux the settings don't install it yet: how depends on how the app gets there, and an AppImage, for example, runs from a folder that changes each time. On macOS, an app just downloaded and never moved also runs from such a folder, under `/AppTranslocation/`, and a link to it would soon lead nowhere: refuse to install it from there.
+- **Mobile** (8). Rune and the engine of the plugins support iOS and Android. Compile the core and the host for both: succeeds if they need only small changes, so that what is left is the interface, with one screen at a time and touch instead of hover, right click, and shortcuts. Check also what Apple allows for plugins by others, which are code that the app downloads.
 
 ## 3. Design
 
