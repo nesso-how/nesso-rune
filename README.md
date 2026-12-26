@@ -18,7 +18,7 @@ Nesso today is built around concepts and maps. The redesign covers the whole pat
 
 ## Roadmap
 
-[![Roadmap: basic app (done), review (done), agents (done), folder sync (now), release, reading, server](.github/roadmap.svg)](PLAN.md#2-milestones)
+[![Roadmap: basic app (done), review (done), agents (done), folder sync (now), release, reading, server, mobile](.github/roadmap.svg)](PLAN.md#2-milestones)
 
 1. **Basic app** (done): projects in groups, concepts with notes in Markdown, maps, a graph across projects, search, undo, and daily backups. It can import a backup of the current Nesso, which stays as it is.
 2. **Review** (done): questions about each concept, when you are about to forget it.
@@ -27,6 +27,7 @@ Nesso today is built around concepts and maps. The redesign covers the whole pat
 5. **Release:** plugins made by others, and Windows and Linux. From here on it can replace the current Nesso.
 6. **Reading:** PDFs and other sources, with excerpts to keep.
 7. **Server:** sync through a server that can't read your data.
+8. **Mobile:** a small app for iPhone and Android, to review, read, and add concepts on the go.
 
 ## Try it
 

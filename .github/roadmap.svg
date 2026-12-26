@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="840" height="296" viewBox="0 0 840 296" role="img" aria-labelledby="title">
-  <title id="title">Roadmap: basic app (done), review (done), agents (done), folder sync (now), release, reading, server</title>
+  <title id="title">Roadmap: basic app (done), review (done), agents (done), folder sync (now), release, reading, server, mobile</title>
   <!-- When a milestone ends, make it and the link after it "done", the next one "now", and update the title and the last line. -->
   <style>
     svg { --bg: #fff; --text: #2f3237; --muted: #62666d; --border: #dcdfe3; --line: #8d929a; --now: #1a202b; --on-now: #fff; --done: #dceee8; --done-line: #6fae98; --accent: #2f8f6f }
@@ -30,9 +30,10 @@
     <path id="link1" d="M182 86C216 86 214 66 248 66"/>
     <path id="link2" d="M388 66C422 66 420 96 454 96"/>
     <path id="link3" d="M594 96C626 96 622 74 654 74"/>
-    <path id="link4" d="M724 99C724 140 662 132 662 171"/>
-    <path id="link5" d="M592 196C546 196 546 214 500 214"/>
-    <path id="link6" d="M360 214C310 214 310 192 260 192"/>
+    <path id="link4" d="M724 99C724 136 712 134 712 171"/>
+    <path id="link5" d="M642 196C610 196 614 214 582 214"/>
+    <path id="link6" d="M442 214C408 214 412 192 378 192"/>
+    <path id="link7" d="M238 192C208 192 212 210 182 210"/>
   </defs>
 
   <rect x=".5" y=".5" width="839" height="295" rx="14" fill="var(--bg)"/>
@@ -45,6 +46,7 @@
     <use href="#link4"/>
     <use href="#link5"/>
     <use href="#link6"/>
+    <use href="#link7"/>
   </g>
   <g class="signal">
     <use href="#link1"/>
@@ -53,16 +55,18 @@
     <use href="#link4" style="animation-delay: 2.7s"/>
     <use href="#link5" style="animation-delay: 3.6s"/>
     <use href="#link6" style="animation-delay: 4.5s"/>
+    <use href="#link7" style="animation-delay: 5.4s"/>
   </g>
 
   <g class="done" transform="translate(112 86)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Basic app</text></g>
   <g class="done" transform="translate(318 66)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Review</text></g>
   <g class="done" transform="translate(524 96)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Agents</text></g>
   <g class="now" transform="translate(724 74)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Folder sync</text></g>
-  <g transform="translate(662 196)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Release</text></g>
-  <g transform="translate(430 214)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Reading</text></g>
-  <g transform="translate(190 192)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Server</text></g>
+  <g transform="translate(712 196)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Release</text></g>
+  <g transform="translate(512 214)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Reading</text></g>
+  <g transform="translate(308 192)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Server</text></g>
+  <g transform="translate(112 210)"><use href="#box" class="ring"/><use href="#box" class="box"/><text y="6">Mobile</text></g>
 
   <circle cx="37" cy="267" r="4" fill="var(--accent)"/>
-  <text x="50" y="272" style="font-size: 14px; text-anchor: start">Now: Folder sync, 4 of 7</text>
+  <text x="50" y="272" style="font-size: 14px; text-anchor: start">Now: Folder sync, 4 of 8</text>
 </svg>
