@@ -39,6 +39,8 @@ What needs gestures or a real window is merged after its tests and listed here. 
 - In the "…" menu at the top of the window, with a project open, "Export as JSON": the system's dialog proposes the project's name, and the file is where you saved it. Save it there a second time, over the first.
 - In the same menu, "Import JSON": the system's dialog lets you choose only JSON files, and that file comes back as a second project, which "Undo" takes away.
 - With an empty document, "Import JSON" from the same menu does the same.
+- In the settings, go back to an older backup: the document changes without closing, and "Undo" in the message brings back what was there.
+- After opening and closing Nesso a few times, the document still has one computer: `sqlite3 -readonly nesso.db "SELECT count(*) FROM computers"`, with Nesso closed, gives 1. On a Mac we haven't seen yet that the file's identity stays the same.
 - In the same menu, "Export as image", with a map open and then on the graph, in light and in dark: the system's dialog proposes "Memory - Map.png" for the project Memory, and the image, in another program, has everything, sharp, also what was off screen. With a large map, the window goes on answering while the file is written.
 - Cancel both dialogs of the system: nothing changes, no message appears, and the menu works again.
 - In the settings, choose for the backups a folder on an external disk, then open Nesso without the disk: it says so, the document is saved all the same, and connecting the disk and pressing "Retry" makes the backup. The same with a folder on a network share: some may refuse the full flush that `sync` asks for on macOS, and then every backup there would fail.

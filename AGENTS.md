@@ -41,7 +41,7 @@ Dependencies point one way: app → host → core, and app → ui. Plugins reach
 - **Host** is a library: storage, commands, plugin runtime, sync. It works without a window.
 - **App** is the one program, `nesso`: window, CLI, and MCP. It stays thin. Behavior that both the window and the CLI could use belongs in the host.
 - Before drawing a control, look for it in `crates/ui`. If it is missing, add it there with its gallery scene, not in the screen that needs it.
-- Every document change is a `create`, `update`, or `delete` operation applied by the core, with an author set by the host. No other write path, including for sync, import, and agents.
+- Every document change is a `create`, `update`, `delete`, or `accept` operation applied by the core, with an author set by the host. No other write path, including for sync, import, and agents.
 - Records are flat: simple fields and references, no lists or nested objects. The core never names a plugin's record type.
 - Everything a person can do in the app is a command, so the CLI and MCP can do it too. MCP only adapts commands.
 - The open project, selection, and layout are app state: never in the document, undo history, or sync.
@@ -50,7 +50,7 @@ Dependencies point one way: app → host → core, and app → ui. Plugins reach
 
 ## Compatibility
 
-- Until this app replaces the current Nesso, after the release milestone, change the stored format in place, with no new version or migration.
+- Until this app replaces the current Nesso, after the release milestone, change the stored format without migrations. Raise its version when documents saved before don't open any more, so they aren't taken for damaged.
 - App, plugin API, record type, and file format versions are independent, except that the file format version also goes up when a Nesso record type changes. Migrate by format version, never by app version.
 - Each owner keeps its migrations in one `migrations.rs`, apart from the current-format parser. Create it with the first migration.
 - Never overwrite data that can't be read; report it. Save a backup before upgrading stored data.
