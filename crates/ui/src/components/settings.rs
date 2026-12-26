@@ -109,6 +109,13 @@ pub fn setting_with(theme: &Theme, name: &str, more: &str, control: El) -> El {
     line().gap(16.0).child(both).child(control)
 }
 
+/// One of these rows, after the icon of what it is about.
+pub fn with_icon(theme: &Theme, glyph: &'static Icon, setting: El) -> El {
+    let glyph = icon(glyph, 16.0).color(theme.c.icon_muted);
+    let line = row().w_full().gap(12.0).center_y().child(glyph);
+    line.child(setting.grow(1.0).shrink().min_w(0.0))
+}
+
 /// Opens something outside Nesso, which `place` tells.
 pub fn outside_link<S: 'static>(
     theme: &Theme,

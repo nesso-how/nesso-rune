@@ -59,11 +59,11 @@ Compared with the current app, 1.0.0-beta.51, on an M4 Pro with an empty documen
 | --- | --- | --- |
 | Time to open the window | 0.39 s | 0.13 s |
 | Memory once open | about 305 MB | about 50 MB |
-| Size once installed, for Apple silicon | 381 MB | 69 MB |
-| Code of the app | 41,000 lines | 13,000 lines |
+| Size once installed, for Apple silicon | 381 MB | 81 MB |
+| Code of the app | 41,000 lines | 22,000 lines |
 | Code of the review plugin | 1,700 lines | 370 lines |
 
-Lines leave out tests and blank ones. The new app does less so far, so its numbers will grow: it has no sync yet. The time is the median of five openings after the first, and the memory adds up all the processes of the app. We haven't compared them with a large document.
+Lines leave out tests, the scenes used to check the interface, and blank ones. The new app does less so far, so its numbers will grow: it has no sync yet. Time and memory are from an earlier build than size and code: the time is the median of five openings after the first, and the memory adds up all the processes of the app. We haven't compared them with a large document.
 
 Rune is young and its API still changes.
 

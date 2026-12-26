@@ -15,6 +15,7 @@ use crate::{
 pub use folder::{Agreed, Candidate};
 pub(crate) use folder::{has_id, read as read_folder};
 use functions::{Lent, Look, Reads, register};
+pub use manifest::ICONS;
 use manifest::owner;
 pub(crate) use manifest::{Manifest, is_plain};
 use nesso_core::{Author, Name, RecordType};
@@ -94,6 +95,8 @@ pub struct About {
     pub label: String,
     /// What it does.
     pub description: Option<String>,
+    /// One of [`ICONS`].
+    pub icon: Option<&'static str>,
     /// Whether it is in a folder that the person agreed to, and didn't come with the program.
     pub in_folder: bool,
 }
@@ -217,6 +220,7 @@ impl Plugins {
             id: id.to_string(),
             label: manifest.label.clone(),
             description: manifest.description.clone(),
+            icon: manifest.icon,
             in_folder: false,
         });
         if self.off.contains(&*id) {
@@ -251,11 +255,13 @@ impl Plugins {
             id: id.into(),
             label: id.into(),
             description: None,
+            icon: None,
             in_folder: true,
         };
         if let Ok((manifest, _)) = &found {
             about.label.clone_from(&manifest.label);
             about.description.clone_from(&manifest.description);
+            about.icon = manifest.icon;
         }
         let impersonal = self.impersonal.borrow().clone();
         let before = self.enabled.remove(id);
