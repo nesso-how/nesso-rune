@@ -111,7 +111,7 @@ impl Marked {
 
     /// Takes the later of each value, so the order, the grouping, and the repetition of what
     /// arrives don't matter.
-    pub(super) fn join(&mut self, other: Self) {
+    pub fn join(&mut self, other: Self) {
         for (name, field) in other.fields {
             if self.fields.get(&name).is_none_or(|known| known.1 < field.1) {
                 self.fields.insert(name, field);
@@ -148,22 +148,58 @@ impl Marked {
         (new != Self::new(self.type_name.clone())).then_some(new)
     }
 
-    /// The latest time in it.
-    pub(super) fn latest(&self) -> i64 {
+    /// Every time in it, with the computer it is of.
+    pub fn times(&self) -> impl Iterator<Item = (&Computer, i64)> {
         let note = &self.note;
-        let fields = self.fields.values().map(|(_, mark)| mark.time);
-        let accepted = note.accepted.values();
-        let seen = [&self.changed, &self.deleted, &self.restored, &note.replaced];
-        let seen = seen
-            .into_iter()
-            .chain(accepted.clone().map(|(_, seen)| seen));
+        let accepted = note.accepted.iter();
+        let versions = note.versions.iter();
         let originals = note.versions.values().flat_map(|it| it.originals.keys());
-        let times = fields
-            .chain(seen.flat_map(BTreeMap::values).copied())
-            .chain(accepted.map(|(time, _)| *time))
-            .chain(note.versions.values().map(|it| it.time))
-            .chain(originals.map(|mark| mark.time));
-        times.max().unwrap_or_default()
+        let marks = self.fields.values().map(|(_, mark)| mark);
+        let marks = marks.chain(originals);
+        let seen = [&self.changed, &self.deleted, &self.restored, &note.replaced];
+        let seen = seen.into_iter().chain(accepted.clone().map(|it| &it.1.1));
+        marks
+            .map(|mark| (&mark.computer, mark.time))
+            .chain(seen.flatten().map(|(computer, time)| (computer, *time)))
+            .chain(accepted.map(|(computer, it)| (computer, it.0)))
+            .chain(versions.map(|(computer, it)| (computer, it.time)))
+    }
+
+    /// The same with other marks, given for each one and for what was seen.
+    pub(super) fn with(&self, mark: impl Fn(&Mark) -> Mark, seen: impl Fn(&Seen) -> Seen) -> Self {
+        let at = |computer: &Computer, time| {
+            let computer = computer.clone();
+            mark(&Mark { time, computer })
+        };
+        let fields = self.fields.iter();
+        let fields = fields.map(|(name, (value, it))| (name.clone(), (value.clone(), mark(it))));
+        let versions = self.note.versions.iter().map(|(computer, version)| {
+            let Mark { time, computer } = at(computer, version.time);
+            let originals = version.originals.iter();
+            let originals = originals.map(|(it, text)| (mark(it), text.clone()));
+            let version = Version {
+                time,
+                text: version.text.clone(),
+                originals: originals.collect(),
+            };
+            (computer, version)
+        });
+        let accepted = self.note.accepted.iter().map(|(computer, (time, had))| {
+            let Mark { time, computer } = at(computer, *time);
+            (computer, (time, seen(had)))
+        });
+        Self {
+            type_name: self.type_name.clone(),
+            fields: fields.collect(),
+            note: Note {
+                versions: versions.collect(),
+                replaced: seen(&self.note.replaced),
+                accepted: accepted.collect(),
+            },
+            changed: seen(&self.changed),
+            deleted: seen(&self.deleted),
+            restored: seen(&self.restored),
+        }
     }
 }
 

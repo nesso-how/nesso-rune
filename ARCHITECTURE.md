@@ -85,7 +85,8 @@ Beside the records, a document keeps what was written in them, each value with i
 - **A note keeps every version that no later one has seen,** and shows them merged by line. The text from before the two isn't kept, so a line changed or deleted on one side only can come back. Text fields of plugins follow the later mark, like any other.
 - **`Record::originals` has what each computer wrote,** until an `accept`, from any of them, that had seen it all. Only the latest 10 are kept, and none once one accept covers those: the note itself has every line. Writing the note again doesn't clear it, or fixing the first place would hide the others. Two accepts aren't added together: nobody may have seen two of the texts next to each other. Equal texts need none.
 - **A new declaration deletes for good the records of its type that were hidden,** and keeps only their deletion: the new fields may not allow their values, and without the deletion another computer would bring them back. What only they kept in the document is marked as changed, so it stays.
-- **What is dated over a year ahead is refused,** because every later mark would have to be later still. A computer's own saved marks aren't checked, or a clock once wrong would keep its document from opening.
+- **What is dated over a year ahead is refused,** because every later mark would have to be later still, and also what the computer that wrote it adds once its clock is right, until it [writes it again](#shared-folder). A computer's own saved marks aren't checked, or a clock once wrong would keep its document from opening.
+- **`Document::hand_over` gives what a computer wrote after a time to a new id,** as if it had always been of that one. It is the way out when two copies wrote as one computer. After a clock far ahead it also gives those marks the first dates after all the rest, in the same order: nothing else changes date, so a change that another computer hasn't sent yet still wins as it should. If two computers were ahead, a deletion that one of them hadn't sent can come back, or an old value win over a newer one.
 - **What one computer sends must arrive in order,** unless it is all that it has: `seen` says that nothing before is missing. `Marked::since` gives what is new, with the whole note, or it would say that what the other versions replaced is gone.
 - **A merge passes in full or not at all,** and makes no undo step. It drops the steps up to the last one that touches a record it changed. An undo that it made invalid in another way, such as one of a concept that now has a relation from elsewhere, changes nothing, says why, and goes with those before it.
 - **The cost is in proportion to the change,** also with 68,000 records: about a hundredth of a millisecond for a common change, and about 15 milliseconds for a merge of 1,000. Two versions of a note are compared line by line, each with each, only up to a million pairs, about 4 milliseconds. Above that, all from the first difference to the last goes in from both, the newer first, so the lines in between that nobody changed are there twice too.
@@ -239,12 +240,15 @@ The format version is SQLite's `user_version`, now 2. It goes up when one of Nes
 |---|---|
 | `document`, one row | `id`, `computer`, `file` |
 | `computers` | `id`, `seen` |
-| `records` | `id`, `type`, `fields`, `changed`, `marks`, `deleted`, `restored`, `note` |
+| `records` | `id`, `type`, `fields`, `changed`, `marks`, `deleted`, `restored`, `note`, `own` |
 | `record_types`, only those of plugins | `name`, `version`, `fields`, `key` |
+| `link`, one row | `folder`, `number`, `mark`, `next`, `sent`, `before` |
+| `read` | `computer`, `number`, `name` |
+| `waiting` | `type`, `version`, `fields`, `key`, `id`, `record` |
 
-All records share a table, so a new plugin doesn't change the format. The deleted and the hidden ones are there too. A declaration stays when its plugin is uninstalled: without it the core can't tell what to do with the records left behind.
+The last three are about the [shared folder](#shared-folder). All records share a table, so a new plugin doesn't change the format. The deleted and the hidden ones are there too. A declaration stays when its plugin is uninstalled: without it the core can't tell what to do with the records left behind.
 
-**The columns of a record** after `type` are those of the core's `Marked`, as JSON, and `NULL` when there is nothing to say, as in most records. A time by computer is an object, such as `{"5c1e0a9b7d24":1797930900000}`.
+**The columns of a record** after `type` are those of the core's `Marked`, as JSON, and `NULL` when there is nothing to say, as in most records. `own`, a number, is when this computer last wrote the record: its index finds what to send. A time by computer is an object, such as `{"5c1e0a9b7d24":1797930900000}`.
 
 | Column | JSON |
 |---|---|
@@ -252,7 +256,7 @@ All records share a table, so a new plugin doesn't change the format. The delete
 | `marks` | `[[computer, time, [names of fields]], …]`: a field that isn't there has the latest mark of `changed`, so a record never edited has none |
 | `note` | `[versions, replaced, accepted]`: the text by computer, `[time, text, [[computer, time, text], …]]` with its originals; a time by computer; and by computer `[time, a time by computer]` |
 
-**Which computer** a document is open on is a random id, in `computer`. Two with one id could write different things with the same mark, and nobody could tell them apart. So `file` has the number of the file on the disk and when it was made, which no copy shares: if they aren't those of the file being opened, the document was copied, or a backup was put in its place, and it takes a new id before anything else is written. Saving, SQLite's `VACUUM`, a crash, and moving the folder on the same disk leave them as they were. A copy made by Nesso has `file` empty, so it always gets a new id. So does, at every opening, a document on a disk that doesn't say when a file was made, because two disks can have the same number: it only costs a row in `computers`. What this can't see is a file whose content is written over by an older copy of itself, as `cp` does, or a whole disk put back as it was.
+**Which computer** a document is open on is a random id, in `computer`. Two with one id could write different things with the same mark, and nobody could tell them apart. So `file` has the number of the file on the disk and when it was made, which no copy shares: if they aren't those of the file being opened, the document was copied, or a backup was put in its place, and it takes a new id before anything else is written. Saving, SQLite's `VACUUM`, a crash, and moving the folder on the same disk leave them as they were. A copy made by Nesso has `file` empty, so it always gets a new id. So does, at every opening, a document on a disk that doesn't say when a file was made, because two disks can have the same number. Alone that only costs a row in `computers`; with a shared folder it costs [more](#shared-folder). What this can't see is a file whose content is written over by an older copy of itself, as `cp` does, or a whole disk put back as it was: that only [the shared folder](#shared-folder) can show.
 
 `fields` of a record is a JSON object:
 
@@ -291,7 +295,7 @@ A declaration is written as in a plugin's manifest, always in the shortest form:
 ### Backups
 
 - One a day, keeping those of the latest seven days that have one: after opening, or after the first change of a new day if the app stays open. The day is the UTC one, which needs no time zones.
-- If the document is the same as in the latest backup, no other is made, so days without changes don't push out older versions. The documents are compared, not the files, which differ also after an undo. A latest backup that can't be read doesn't count.
+- If the document is the same as in the latest backup, no other is made, so days without changes don't push out older versions. The documents are compared, with what waits for a plugin, not the files, which differ also after an undo. A latest backup that can't be read doesn't count.
 - The copy is made with `VACUUM INTO`, under the name `nesso.part`. It must open as a document and be on disk, file and folder, before older backups are deleted.
 - If a backup fails, saving goes on and the caller is told. It is tried again with `retry`, at the next opening, or the next day, not at every change: with a full disk that would slow everything down.
 - **Restoring,** for a document that doesn't open, checks a copy of the backup, sets the document aside, and then puts the copy in its place. The files SQLite keeps next to the document move with it: a log left there would be applied to the restored one. If the computer stops halfway, the document is `missing`, and restoring again works. Nothing set aside is ever deleted.
@@ -301,6 +305,82 @@ A declaration is written as in a plugin's manifest, always in the shortest form:
 - **Before going back** the document is added to the backups, without deleting the oldest, which can be the one to go back to. A day can so have several, and they go only with their day: trying one copy after another doesn't push out the older ones, or the person would lose some before looking at them. The added one is dated after the latest, also if the clock was once ahead, or it would be the first to go.
 - **In a folder the person chose,** each document has a folder of its own, such as `nesso-1f0c…`: two computers can use one disk, and deleting the old ones never touches the backups of the other. The settings have its path, not the one of the folder it is in, because it is made only when the person chooses: if it is gone, the disk isn't there, and making it again would write on the disk under it. Going back to the default folder forgets it, so the same disk then gets a new one. So does starting from empty, and the new document gets another in the same folder, or the default one if the disk isn't there. The backups made before a choice stay where they were, and `recovery` looks in both places.
 - **A copy saved anywhere** is written next to where it goes and replaces what is there only once whole. It can't go among Nesso's own files.
+
+### Shared folder
+
+`Storage::link` shares the document through a folder that a service such as iCloud Drive or Dropbox keeps equal on several computers, and `Storage::watch` starts the thread that exchanges files there. Nothing is encrypted by us.
+
+```
+5c1e0a9b7d24/                a computer
+5c1e0a9b7d24/7.full.json     all that it had
+5c1e0a9b7d24/8.json          what it wrote after that
+5c1e0a9b7d24/~9.tmp          being written
+```
+
+- **Each computer writes only its own files,** each once, so the service never has to choose between two versions of one. The names it gives to its own copies aren't exact, and don't count.
+- **Nobody waits for the others.** One reads the files of another in order or, if the next isn't there or can't be read, goes on from the latest full one, so months away are no special case. Only a full file has what others wrote.
+- **A full file comes** the first time, when asked, and when those after the last weigh more than it and than 64 KB, or are 1,000. The files before it go only when there is one after it, so whoever is reading them has time.
+- **Only what is on disk is sent,** after five seconds without changes, or a minute in a long series: after a crash the others would otherwise have what this computer lost. While something can't be saved nothing is sent, and it is tried again. Closing sends the rest, for at most two seconds.
+- **What arrives waits for `Storage::receive`,** which takes in up to 500 records at a time, fewer if long notes were written on both sides, because the window waits for them. A file counts as read in the same transaction as the last of them, so if the app stops halfway it is read again. Closing, or leaving the folder, takes in the rest first.
+- **A change made halfway takes in the rest first,** or a deletion wouldn't count for what hangs from the record and hasn't arrived yet, and the record would come back. A new declaration does the same, or it would delete what is hidden only because what it needs hasn't arrived yet. Writing in a field, which deletes nothing, doesn't wait.
+- **A type of a plugin with another declaration** can't be merged, so its records go in `waiting`: they are counted for the person, passed on in the full files as they arrived, and taken in once the declaration here is the same. A type that isn't known here is declared.
+- **The folder shows two copies that write as one computer:** each file has a random mark, and before sending a computer looks for the last it wrote. If it is another, or is gone, this becomes a new computer, gives it what it wrote after the last file that is surely there, and sends a full file. The mark is saved before writing the file, so a crash in between doesn't look like that. Deleting the folder of a computer in use so loses nothing: it sends everything again.
+- **The folder is of the document that most computers have there,** or, if equal, of the one with the lowest id: two can both start in a folder that looks empty to them, and this way only one of them has to ask. Linking a folder with another document asks only if both have records, also if they only wait for a plugin. "Use the one in the folder" makes a backup first, and what was here isn't deleted for the others.
+- **A folder that isn't there is never made:** its disk isn't connected, and making it would write on the disk under it.
+- **After a clock far ahead** the others refuse what was written then. `Storage::write_again`, once the clock is right, gives it dates of now, also to what waits for a plugin: whoever wrote it may not have it any more.
+- **What is in a file was written by someone else,** so it is checked like the document's, and refused in full, with the reason, until the file changes. The one exception is a mistake that only the merge finds: the parts before it are valid and stay.
+
+`8.json` of the example above, spread over more lines than Nesso uses:
+
+```json
+{
+  "format": 1,
+  "document": "79045923-e4b9-49fe-8641-82f7c5bb1230",
+  "computer": "5c1e0a9b7d24",
+  "name": "Studio",
+  "number": 8,
+  "mark": "9732f21a-441f-4119-8eb7-cd902ed728b1",
+  "full": false,
+  "seen": { "5c1e0a9b7d24": 1797931285000 },
+  "types": [
+    {
+      "type": "concept",
+      "version": 1,
+      "fields": { "name": "text", "note": { "type": "text", "optional": true } },
+      "key": [],
+      "records": {
+        "7b2e4c18-05af-4d3c-9e71-c4a8f6d2b019": {
+          "fields": { "name": "Memory" },
+          "changed": { "5c1e0a9b7d24": 1797931285000 },
+          "note": [{ "5c1e0a9b7d24": [1797931285000, "What stays.", []] }, {}, {}]
+        }
+      }
+    }
+  ]
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `format` | goes up when an older Nesso couldn't read it, so also when one of Nesso's record types changes |
+| `document`, `computer`, `number`, `full` | they must be those of the folder and of the name of the file |
+| `name` | of the computer, for people |
+| `mark` | random, to know one's own file |
+| `seen` | what whoever has read it has seen, together with the files before unless it is full |
+| `types` | the records by declaration, each with the columns that aren't empty, [as in the document's file](#files); first the types that others refer to, or taking in a part of a file could make thousands of records appear at once |
+
+With 68,000 records a full file is about 20 MB. Writing or reading it takes the thread about 0.3 seconds; the window waits for at most 10 ms at a time, also when that is all new or after months away. Only a change made halfway in such a file waits for the rest, up to about 0.7 seconds, once. A look at the folder that finds nothing takes less than a millisecond on a local disk.
+
+What it can't do:
+
+- A deletion made here counts as having seen what is only waiting for its plugin.
+- What waits for a declaration that nobody uses any more, because its author made the records again under another, goes on waiting, being counted, and being passed on. So do deleted records that arrive under a declaration of before. Having seen it isn't a reason to drop it: whoever passes it on has seen it too, and may have the only copy.
+- On a disk that doesn't say when a file was made, each opening is another computer: one more in everybody's list, with a folder and a full file of its own.
+- After a crash halfway in a file, something deleted before that file is read again can come back.
+- After an older copy was written over the document, what this computer had created and deleted later can come back: only what is newer than its last file or, if another took its place or it is gone, than the one before it. If both had then written a file with the same number, this one finds out only at its next change, and what was in its own arrives with that.
+- After leaving a folder that didn't answer and linking it again, a file that was still being written can replace a new one. That too is found at the next change.
+- Of the types that wait and whose declaration has come, one that is refused holds up the others. The status says why.
+- A computer that isn't used any more, or an id that was left, stays in the list until someone deletes its folder. Whoever hadn't read all of it by then doesn't get the rest until another computer sends everything.
 
 ## Components
 

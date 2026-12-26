@@ -22,7 +22,7 @@ const DAY: i64 = 86_400_000;
 /// 2026-12-22 at 09:15 UTC.
 pub(super) const NOW: i64 = 1_797_930_900_000;
 /// Long enough for anything expected, so that a mistake fails instead of hanging.
-const SOON: Duration = Duration::from_secs(20);
+pub(super) const SOON: Duration = Duration::from_secs(20);
 
 /// A new folder, deleted at the end.
 pub(crate) struct Folder(pub(crate) PathBuf);
@@ -76,7 +76,7 @@ impl Folder {
     }
 
     /// Every file with its content, except an empty `-wal`, which SQLite can leave and ignores.
-    fn files(&self) -> BTreeMap<PathBuf, Vec<u8>> {
+    pub(super) fn files(&self) -> BTreeMap<PathBuf, Vec<u8>> {
         let mut files = BTreeMap::new();
         let mut folders = vec![self.0.clone()];
         while let Some(folder) = folders.pop() {
@@ -121,7 +121,7 @@ impl Storage {
     }
 
     /// Runs on the thread that writes, after what it is doing.
-    fn run_on_writer<T: Send + 'static>(
+    pub(super) fn run_on_writer<T: Send + 'static>(
         &self,
         run: impl FnOnce(&Connection) -> T + Send + 'static,
     ) -> T {

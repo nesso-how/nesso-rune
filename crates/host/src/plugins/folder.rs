@@ -201,7 +201,7 @@ pub(super) const JOINERS: &[char] = &['\u{200c}', '\u{200d}', '\u{fe0f}'];
 
 /// Whether a person reads this text as it is written: on one line, with none of the characters known
 /// to be unseen or to turn the text around, except for `allowed`.
-pub(super) fn is_line(text: &str, most: usize, allowed: &[char]) -> bool {
+pub(crate) fn is_line(text: &str, most: usize, allowed: &[char]) -> bool {
     let is_hidden = |c: char| {
         c.is_control()
             || matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}'

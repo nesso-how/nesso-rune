@@ -13,7 +13,7 @@ mod marks;
 mod merge;
 
 pub use marks::{Computer, Mark, Marked, Note, Originals, Seen, Version};
-pub use merge::Merged;
+pub use merge::{MOST_AHEAD, Merged, check_date};
 
 #[derive(Clone, Debug)]
 pub enum Operation {
@@ -109,6 +109,10 @@ impl Document {
             document.declare(0, name, declared)?;
         }
         Ok(document)
+    }
+
+    pub fn computer(&self) -> &Computer {
+        &self.computer
     }
 
     /// From now on it is open on this computer: the one that saved it may still be writing.

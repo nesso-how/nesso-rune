@@ -3,8 +3,8 @@
 use nesso_core::{
     Field, FieldKind, Fields, Mark, Marked, Name, Note, RecordType, Seen, Value, Version,
 };
-use serde_json::{Map, Value as Json, json};
-use std::{collections::BTreeMap, sync::Arc};
+use serde_json::{Map, Value as Json, json, value::RawValue};
+use std::{collections::BTreeMap, iter, sync::Arc};
 
 /// The columns of a record after its id and its type. A missing one is empty.
 pub struct Columns<S> {
@@ -18,7 +18,7 @@ pub struct Columns<S> {
     pub note: Option<S>,
 }
 
-type Times<S> = BTreeMap<S, i64>;
+pub type Times<S> = BTreeMap<S, i64>;
 type Marks<S> = Vec<(S, i64, Vec<S>)>;
 /// The versions, what they replaced, and who accepted what.
 type Texts<S> = (
@@ -108,6 +108,54 @@ pub fn read_marked(
     })
 }
 
+/// A record in one text, with the columns it has.
+pub fn write_record<S: AsRef<str>>(it: &Columns<S>) -> String {
+    let mut json = format!(
+        r#"{{"fields":{},"changed":{}"#,
+        it.fields.as_ref(),
+        it.changed.as_ref()
+    );
+    let others = [&it.marks, &it.deleted, &it.restored, &it.note];
+    for (name, column) in iter::zip(["marks", "deleted", "restored", "note"], others) {
+        if let Some(column) = column {
+            json.extend([",\"", name, "\":", column.as_ref()]);
+        }
+    }
+    json + "}"
+}
+
+pub fn read_record(type_name: Name, json: &str, declared: &RecordType) -> Result<Marked, String> {
+    let mut it = parts(json).map_err(invalid)?;
+    let columns = Columns {
+        fields: take(&mut it, "fields")?,
+        changed: take(&mut it, "changed")?,
+        marks: it.remove("marks").map(RawValue::get),
+        deleted: it.remove("deleted").map(RawValue::get),
+        restored: it.remove("restored").map(RawValue::get),
+        note: it.remove("note").map(RawValue::get),
+    };
+    all_known(&it)?;
+    read_marked(type_name, columns, declared)
+}
+
+/// What is in an object, each part still as it is written.
+pub type Parts<'a> = BTreeMap<String, &'a RawValue>;
+
+pub fn parts(json: &str) -> serde_json::Result<Parts<'_>> {
+    serde_json::from_str(json)
+}
+
+pub fn take<'a>(parts: &mut Parts<'a>, name: &str) -> Result<&'a str, String> {
+    let part = parts.remove(name).map(RawValue::get);
+    part.ok_or_else(|| format!("{name} is missing"))
+}
+
+/// What is left is a mistake, or a meaning this version doesn't know.
+pub fn all_known(parts: &Parts) -> Result<(), String> {
+    let unknown = parts.keys().next();
+    unknown.map_or(Ok(()), |name| Err(format!("{name} isn't known")))
+}
+
 fn read_note(json: &str) -> Result<Note, String> {
     let (versions, replaced, accepted): Texts<String> =
         serde_json::from_str(json).map_err(invalid)?;
@@ -142,12 +190,12 @@ fn last_change(changed: &Seen) -> Option<Mark> {
     marks.max()
 }
 
-fn times(seen: &Seen) -> Times<&str> {
+pub fn times(seen: &Seen) -> Times<&str> {
     let times = seen.iter().map(|(computer, time)| (&**computer, *time));
     times.collect()
 }
 
-fn read_times(json: &str) -> Result<Seen, String> {
+pub fn read_times(json: &str) -> Result<Seen, String> {
     Ok(shared(serde_json::from_str(json).map_err(invalid)?))
 }
 
@@ -266,6 +314,6 @@ fn object(json: &str) -> Result<Map<String, Json>, String> {
     serde_json::from_str(json).map_err(invalid)
 }
 
-fn invalid(error: serde_json::Error) -> String {
+pub fn invalid(error: serde_json::Error) -> String {
     error.to_string()
 }

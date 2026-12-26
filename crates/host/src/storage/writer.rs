@@ -26,8 +26,10 @@ pub enum Message {
     Copy(PathBuf, Sender<Result<(), Error>>),
     /// Before going back to a backup.
     Keep(Sender<Result<(), Error>>),
-    #[cfg(test)]
+    /// Runs this once all that is waiting has been written, if it could be.
     Do(Box<dyn FnOnce(&Connection) + Send>),
+    /// Ends, whoever else could still send something.
+    Close,
 }
 
 /// What isn't going well with saving. Everything else goes on.
@@ -53,24 +55,17 @@ pub struct Writer {
 }
 
 impl Writer {
-    /// Runs until the sender is dropped.
+    /// Runs until it is told to close, or nobody can send anything more.
     pub fn run(mut self, inbox: Receiver<Message>) {
         let mut waiting = BTreeMap::new();
         // A backup is tried once a day: with a full disk, trying at every change would slow down
         // everything.
         let mut backup_day = self.back_up();
-        while let Ok(message) = inbox.recv() {
-            #[cfg(test)]
-            let message = match message {
-                Message::Do(run) => {
-                    run(&self.db);
-                    continue;
-                }
-                message => message,
-            };
+        let mut closes = false;
+        while !closes && let Ok(message) = inbox.recv() {
             let mut retry = false;
             let (mut askers, mut folders, mut copies) = (Vec::new(), Vec::new(), Vec::new());
-            let mut keepers = Vec::new();
+            let (mut keepers, mut runs) = (Vec::new(), Vec::new());
             for message in std::iter::once(message).chain(inbox.try_iter()) {
                 match message {
                     // Only the last of each is needed: a note is written again at every letter,
@@ -83,8 +78,8 @@ impl Writer {
                     Message::ChooseFolder(to, answer) => folders.push((to, answer)),
                     Message::Copy(to, answer) => copies.push((to, answer)),
                     Message::Keep(answer) => keepers.push(answer),
-                    #[cfg(test)]
-                    Message::Do(run) => run(&self.db),
+                    Message::Do(run) => runs.push(run),
+                    Message::Close => closes = true,
                 }
             }
             let mut saved = Ok(());
@@ -96,6 +91,9 @@ impl Writer {
                 }
                 let error = saved.clone().err();
                 self.report(|problems| problems.save = error);
+            }
+            for run in runs {
+                run(&self.db);
             }
             for answer in askers {
                 // Nobody is left to tell if the caller has stopped waiting.

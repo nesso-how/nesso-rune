@@ -12,10 +12,11 @@ use alloc::{
     sync::Arc,
     vec::Vec,
 };
+use core::mem;
 
 /// How far ahead, in milliseconds, what arrives can be dated. Everything written after it is later
 /// still, so one clock far ahead would take all the others with it.
-const YEAR: i64 = 366 * 24 * 60 * 60 * 1000;
+pub const MOST_AHEAD: i64 = 366 * 24 * 60 * 60 * 1000;
 
 /// What a merge did.
 #[derive(Debug, Default)]
@@ -26,6 +27,18 @@ pub struct Merged {
     /// without knowing. What hangs from them came back too. Not those that someone who knew made
     /// again, such as by undoing.
     pub returned: Vec<(Id, Computer)>,
+}
+
+/// Refuses what is dated too far ahead of the clock. Without one, only what is no date at all.
+pub fn check_date(latest: i64, now: Option<i64>) -> Result<(), Error> {
+    if latest > now.map_or(MAX_DATE as i64, |now| now.saturating_add(MOST_AHEAD)) {
+        let message = "What arrived is dated more than a year ahead. If the clock of this \
+                       computer is wrong, correct it and try again. If it was that of the \
+                       computer that wrote it, correct it there and have it write all of it \
+                       again";
+        return Err(Error::new(ErrorCode::InvalidValue, message.into()));
+    }
+    Ok(())
 }
 
 impl Document {
@@ -43,16 +56,10 @@ impl Document {
         seen: &Seen,
         sent: BTreeMap<Id, Marked>,
     ) -> Result<Merged, Error> {
-        let latest = sent.values().map(Marked::latest);
+        let latest = sent.values().flat_map(Marked::times).map(|it| it.1);
         let latest = latest.chain(seen.values().copied()).max();
         let latest = latest.unwrap_or_default();
-        if latest > now.map_or(MAX_DATE as i64, |now| now.saturating_add(YEAR)) {
-            let message = "What arrived is dated more than a year ahead. If the clock of this \
-                           computer is wrong, correct it and try again. If it was that of the \
-                           computer that wrote it, correcting it isn't enough: what it wrote keeps \
-                           its date, and is still refused";
-            return Err(Error::new(ErrorCode::InvalidValue, message.into()));
-        }
+        check_date(latest, now)?;
         let mut values = BTreeMap::new();
         for (id, sent) in sent {
             let refuse =
@@ -110,6 +117,115 @@ impl Document {
         })
     }
 
+    /// Gives what these computers wrote after a time to another, new to everyone, as if it had
+    /// always been of that one: who has seen the first part of a computer's work, and who all of it,
+    /// can so be told apart. The document looks the same. Returns the ids of the records to save.
+    ///
+    /// With `now`, what [`merge`](Self::merge) would refuse as dated too far ahead gets the first
+    /// dates after all the rest, in the same order. Only for what nobody else has: elsewhere it
+    /// would seem written again, also what was deleted there.
+    ///
+    /// `waiting` is what can't be merged yet, which changes in the same way.
+    pub fn hand_over(
+        &mut self,
+        to: &BTreeMap<Computer, (i64, Computer)>,
+        now: Option<i64>,
+        waiting: &mut [&mut Marked],
+    ) -> Vec<Id> {
+        let limit = now.map_or(i64::MAX, |now| now.saturating_add(MOST_AHEAD));
+        let (mut last, mut far) = (now.unwrap_or_default(), BTreeMap::new());
+        let mut changes = |(computer, time): (&Computer, i64)| {
+            if time > limit {
+                let computer = computer.clone();
+                far.insert(Mark { time, computer }, 0);
+            } else {
+                last = last.max(time);
+            }
+            time > limit || to.get(computer).is_some_and(|it| time > it.0)
+        };
+        let mut ids = Vec::new();
+        for (id, marked) in &self.marked {
+            // Each of them, not only until the first.
+            if marked.times().filter(|it| changes(*it)).count() > 0 {
+                ids.push(id.clone());
+            }
+        }
+        let seen = self.seen.iter().map(|(computer, time)| (computer, *time));
+        for it in seen.chain(waiting.iter().flat_map(|it| it.times())) {
+            changes(it);
+        }
+        let known = last;
+        for time in far.values_mut() {
+            last += 1;
+            *time = last;
+        }
+        let mark = |mark: &Mark| {
+            let to = to.get(&mark.computer).filter(|it| mark.time > it.0);
+            Mark {
+                time: far.get(mark).copied().unwrap_or(mark.time),
+                computer: to.map_or(&mark.computer, |it| &it.1).clone(),
+            }
+        };
+        let seen = |seen: &Seen| {
+            let mut all = Seen::new();
+            for (computer, time) in seen {
+                let old = Mark {
+                    time: *time,
+                    computer: computer.clone(),
+                };
+                let new = mark(&old);
+                if new.computer != *computer {
+                    // Whoever has seen this has seen all that came before, also what was written
+                    // over since and left no mark. Not later than all there is, or what is written
+                    // next would be too.
+                    let after = to[computer].0.min(known);
+                    all.insert(computer.clone(), after);
+                }
+                all.insert(new.computer, new.time);
+            }
+            all
+        };
+        for id in &ids {
+            if let Some(marked) = self.marked.get_mut(id) {
+                *marked = marked.with(mark, seen);
+            }
+        }
+        for marked in waiting {
+            **marked = marked.with(mark, seen);
+        }
+        self.seen = seen(&self.seen);
+        if let Some((_, computer)) = to.get(&self.computer) {
+            self.computer = computer.clone();
+        }
+        self.latest = last.max(self.seen.values().copied().max().unwrap_or_default());
+
+        // The marks show only in who wrote what of a note.
+        let doubled = |record: &Record| !record.originals.is_empty();
+        self.drop_steps(|step| step.changes.values().flatten().any(|it| doubled(it)));
+        let shown = ids
+            .iter()
+            .filter(|id| self.records.get(*id).is_some_and(|it| doubled(it)));
+        let mut changes = self.calculate(shown.cloned().collect(), &Changes::new());
+        self.swap(&mut changes);
+        self.count(&changes);
+        ids
+    }
+
+    /// Forgets all but the declarations, to take the document of others in place of this. Nothing
+    /// is deleted for them.
+    pub fn start_over(&mut self, computer: Computer) {
+        let gone = self.records.keys().map(|id| (id.clone(), None));
+        let mut gone = gone.collect();
+        self.swap(&mut gone);
+        self.count(&gone);
+        *self = Self {
+            computer,
+            types: mem::take(&mut self.types),
+            revisions: mem::take(&mut self.revisions),
+            ..Self::empty()
+        };
+    }
+
     /// Every record with its marks, also those that aren't in the document.
     pub fn marked(&self) -> &BTreeMap<Id, Marked> {
         &self.marked
@@ -138,10 +254,17 @@ impl Document {
             return ids;
         }
         let mark = self.next_mark(now);
-        let mut empty = Marked::new(type_name.clone());
-        empty.deleted = self.seen.clone();
-        let values = ids.iter().map(|id| (id.clone(), empty.clone()));
-        let mut wrong = self.put(values.collect(), &Changes::new());
+        let values = ids.iter().map(|id| {
+            let known = &self.marked[id];
+            let mut empty = Marked::new(type_name.clone());
+            // Not all that was seen: some of it can be waiting for this very declaration.
+            empty.deleted = known.deleted.clone();
+            join_seen(&mut empty.deleted, known.changed.clone());
+            join_seen(&mut empty.deleted, [(mark.computer.clone(), mark.time)]);
+            (id.clone(), empty)
+        });
+        let values = values.collect();
+        let mut wrong = self.put(values, &Changes::new());
         wrong.retain(|id, given| self.records.get(id) != given.as_ref());
         let mut touched = self.mark(&wrong, &mark);
         touched.extend(ids);
@@ -267,6 +390,8 @@ impl Document {
                 return None;
             }
             join_seen(&mut marked.deleted, self.seen.clone());
+            // Also what came before the rest of what its computer wrote.
+            join_seen(&mut marked.deleted, marked.changed.clone());
             return Some(marked);
         };
         let type_name = &record.type_name;
