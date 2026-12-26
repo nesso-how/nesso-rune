@@ -305,7 +305,7 @@ impl Waiting {
     pub fn refused(self) {
         let message = format!(
             "The person decided that {} can't use the document; don't try again unless they tell \
-             you to, after they reopen Nesso",
+             you to, after they allow it on the Agents page of Nesso",
             self.agent()
         );
         self.deny(message);

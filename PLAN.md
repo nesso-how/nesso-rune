@@ -31,20 +31,13 @@ The maintainer goes on using the app on real projects while the rest is built. I
 
 What needs gestures or a real window is merged after its tests and listed here. Remove each once tried.
 
-- On a system in Italian, the installed app opens in Italian, with the menu bar and the dialog to choose a file.
 - Writing a name on the map with an input method such as Japanese, by someone who uses one: where the system's window of suggestions opens. Accents went well.
 - With a name that isn't a theme in `settings.json`, the installed app opens in Kernel and says so, and the file stays as it was.
-- While you write in the window, an agent in a terminal asks to use the document: the request appears without taking the keyboard, and the command goes on after the answer.
-- Ask an agent to write a small plugin and to load it with `nesso plugin dev`: the question is clear, the plugin appears and changes without closing Nesso, and is there again the next time.
-- In the "…" menu at the top of the window, with a project open, "Export as JSON": the system's dialog proposes the project's name, and the file is where you saved it. Save it there a second time, over the first.
-- In the same menu, "Import JSON": the system's dialog lets you choose only JSON files, and that file comes back as a second project, which "Undo" takes away.
-- With an empty document, "Import JSON" from the same menu does the same.
+- With an empty document, "Import JSON" from the "…" menu at the top of the window brings a project back.
 - In the settings, go back to an older backup: the document changes without closing, and "Undo" in the message brings back what was there.
 - After opening and closing Nesso a few times, the document still has one computer: `sqlite3 -readonly nesso.db "SELECT count(*) FROM computers"`, with Nesso closed, gives 1. On a Mac we haven't seen yet that the file's identity stays the same.
-- In the same menu, "Export as image", with a map open and then on the graph, in light and in dark: the system's dialog proposes "Memory - Map.png" for the project Memory, and the image, in another program, has everything, sharp, also what was off screen. With a large map, the window goes on answering while the file is written.
-- Cancel both dialogs of the system: nothing changes, no message appears, and the menu works again.
 - In the settings, choose for the backups a folder on an external disk, then open Nesso without the disk: it says so, the document is saved all the same, and connecting the disk and pressing "Retry" makes the backup. The same with a folder on a network share: some may refuse the full flush that `sync` asks for on macOS, and then every backup there would fail.
-- In the settings of the installed app, "Remove" takes the `nesso` command away. Then "Install" again: giving up at the password changes nothing and shows no message. After moving the app to another folder, the row says that the link leads elsewhere, and "Install" corrects it. Installing with the password went well.
+- After moving the installed app to another folder, the row of the `nesso` command in the settings says that the link leads elsewhere, and "Install" corrects it.
 - With an older release opened from its dmg, without installing it: the settings offer "Download", which opens the dmg of the new version in the browser.
 
 ### Technical trials

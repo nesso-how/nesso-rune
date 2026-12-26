@@ -56,7 +56,7 @@ pub fn no_permission(name: &str) -> Error {
 pub fn read_only(name: &str) -> Error {
     let message = format!(
         "The person lets {name} only read, so nothing has changed; don't try again unless they tell \
-         you that it can edit"
+         you to, after they let it edit on the Agents page of Nesso"
     );
     Error::new(ErrorCode::Core(Core::PermissionDenied), message)
 }

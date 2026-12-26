@@ -99,7 +99,8 @@ pub fn setting(theme: &Theme, name: &str, control: El) -> El {
 pub fn setting_with(theme: &Theme, name: &str, more: &str, control: El) -> El {
     let line_of = |words: &str, font| text(words.to_owned()).font(font).wrap();
     let name = line_of(name, theme.ty.ui).color(theme.c.text_base);
-    let more = line_of(more, theme.ty.small).color(theme.c.text_muted);
+    let more = line_of(more, theme.ty.small).wrap_anywhere();
+    let more = more.color(theme.c.text_muted);
     let both = col()
         .grow(1.0)
         .shrink()

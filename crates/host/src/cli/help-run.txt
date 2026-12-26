@@ -16,14 +16,16 @@ has at most 250 ms, can't be async, and is one undo step: if one of its changes 
   nesso.run(command, params)         runs one of Nesso's commands, such as "concept.create", and gives
                                      its answer; those of plugins, undo, and redo run only on their own
 
+A concept created in a project is on its map too, which finds a place for it.
+
 In filters and fields a reference is { "@id": id }; in the parameters of a command, a plain id.
 
 What follows is true for commands too.
 
-Permissions: add --as NAME to say who you are, such as --as claude; without a name you are "Terminal".
-Your changes carry the name. The first time, Nesso asks the person whether you can read, or read and
-edit, and waits up to a minute for the answer. With Nesso closed you can only read, because changes
-couldn't be undone.
+Permissions: add --as NAME to say who you are: the program you run in, not the model, in lowercase
+and with hyphens for spaces. Without a name you are "Terminal". Your changes carry the name. The
+first time, Nesso asks the person whether you can read, or read and edit, and waits up to a minute
+for the answer. With Nesso closed you can only read, because changes couldn't be undone.
 
 Answers are JSON. An error is { "error": { "code", "message" } } on the standard error, with exit code
 1, and nothing has changed unless the message says so.

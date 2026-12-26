@@ -46,7 +46,12 @@ pub fn toast(
         None => toast,
     };
     match text {
-        Some(text) => toast.description(text),
+        // Rune's toast goes to a new line only between words, and a long path is one: it can also
+        // after each of its folders, thanks to a space without width.
+        Some(text) => {
+            let parts: Vec<_> = text.split_inclusive(['/', '\\']).collect();
+            toast.description(parts.join("\u{200b}"))
+        }
         None => toast,
     }
 }
