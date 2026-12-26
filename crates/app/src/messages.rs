@@ -25,7 +25,10 @@ use nesso_ui::{
 };
 use rune::{El, Tx, row};
 use serde_json::json;
-use std::{collections::BTreeSet, path::Path};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+};
 
 /// The key of the button that replaces the document with an empty one.
 const START: &str = "start-from-empty";
@@ -197,6 +200,8 @@ pub struct Done {
     said: String,
     /// Whether it is the last change, that its button can take back.
     pub can_undo: bool,
+    /// The file that its button opens, with the program the system has for it.
+    pub opens: Option<PathBuf>,
     timer: ToastTimer,
 }
 
@@ -210,28 +215,39 @@ impl Done {
         Self {
             said,
             can_undo,
+            opens: None,
             timer,
         }
     }
 
     fn toast(&self, theme: &'static Theme) -> Toast {
-        let undo = Button::new(t!("undo"))
-            .variant(ButtonVariant::Outline)
-            .on_press(undo);
+        let button = |label| Button::new(label).variant(ButtonVariant::Outline);
+        let undo = self.can_undo.then(|| button(t!("undo")).on_press(undo));
+        let open = self.opens.clone().map(|file| {
+            button(t!("open")).on_press(move |_: &mut Nesso, tx: &mut Tx| {
+                tx.open_path(&file).expect("the file was just written");
+            })
+        });
         let start = match self.timer {
             ToastTimer::Running { due } => due - Self::TIME,
             _ => 0.0,
         };
-        let undo = self.can_undo.then_some(undo);
         // The first line is the title.
         let (title, text) = match self.said.split_once('\n') {
             Some((title, text)) => (title, Some(text)),
             None => (&*self.said, None),
         };
-        toast(theme, "done", Tone::Info, title, text, undo)
-            .on_close(|nesso: &mut Nesso| nesso.done = None)
-            .on_hover_change(hold)
-            .countdown(self.timer, Self::TIME, start)
+        toast(
+            theme,
+            "done",
+            Tone::Info,
+            title,
+            text,
+            undo.into_iter().chain(open),
+        )
+        .on_close(|nesso: &mut Nesso| nesso.done = None)
+        .on_hover_change(hold)
+        .countdown(self.timer, Self::TIME, start)
     }
 }
 

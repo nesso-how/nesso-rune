@@ -1,6 +1,11 @@
 //! The commands of plugins in the "…" menu of the header, from what they ask to the file they give.
 
-use crate::{center, explorer, messages, remembered::write_whole, window::Nesso};
+use crate::{
+    center, explorer,
+    messages::{self, Done},
+    remembered::write_whole,
+    window::Nesso,
+};
 use nesso_core::FieldKind;
 use nesso_host::{Command, Returns, file, file_name, read_file};
 use nesso_ui::components::button::{Button, ButtonVariant};
@@ -66,8 +71,8 @@ pub enum Event {
     Read(Result<String, String>),
     /// The command returned this file, with this name.
     Returned(String, Contents),
-    /// The name of the file.
-    Written(Result<String, String>),
+    /// The file, and whether it is a picture.
+    Written(Result<(PathBuf, bool), String>),
 }
 
 pub enum Effect {
@@ -78,7 +83,8 @@ pub enum Effect {
     /// Asks where to save the file with this name.
     Save(String),
     Write(PathBuf, Contents),
-    Say(String),
+    /// Says that this file is there, and offers to open a picture.
+    Saved(PathBuf, bool),
     Refuse(String),
 }
 
@@ -118,9 +124,8 @@ pub fn step(phase: &mut Phase, event: Event) -> Effects<Effect> {
         (Phase::Saving(contents), Event::Chosen(Ok(Some(path)))) => {
             (Phase::Writing, Some(Effect::Write(path, contents)))
         }
-        (Phase::Writing, Event::Written(Ok(name))) => {
-            let said = t!("notice.saved", name = name);
-            (Phase::Idle, Some(Effect::Say(said)))
+        (Phase::Writing, Event::Written(Ok((path, is_picture)))) => {
+            (Phase::Idle, Some(Effect::Saved(path, is_picture)))
         }
         (Phase::Choosing(_) | Phase::Saving(_), Event::Chosen(Err(reason))) => {
             let why = t!("error.no-file-chooser", reason = reason);
@@ -164,19 +169,24 @@ pub fn handle(nesso: &mut Nesso, event: Event, tx: &mut Tx) {
             }
             Effect::Write(path, contents) => {
                 let write = move || {
-                    let name = path.file_name().unwrap_or_default().to_string_lossy();
+                    let is_picture = matches!(contents, Contents::Picture(_));
                     let contents = match contents {
                         Contents::Text(text) => Ok(text.into_bytes()),
                         Contents::Picture(picture) => picture.to_png(),
                     };
                     let write =
                         |contents| write_whole(&path, contents).map_err(|error| error.to_string());
-                    Event::Written(contents.and_then(write).map(|()| name.into_owned()))
+                    Event::Written(contents.and_then(write).map(|()| (path, is_picture)))
                 };
                 nesso.work("write file", write, handle);
             }
             Effect::Run(request) => run(nesso, request, tx),
-            Effect::Say(said) => messages::say(nesso, said, false, tx),
+            Effect::Saved(path, is_picture) => {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                let mut done = Done::held(t!("notice.saved", name = name), false);
+                done.opens = is_picture.then_some(path);
+                messages::show(nesso, done, tx);
+            }
             Effect::Refuse(why) => nesso.refused = Some(why),
         }
     }

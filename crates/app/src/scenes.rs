@@ -245,6 +245,15 @@ pub const SCENES: &[(&str, Scene)] = &[
         details::go(n, None, None);
         n.done = Some(Done::held(import::done(2, 3), true));
     }),
+    ("saved-image", |n| {
+        concept(n);
+        let mut done = Done::held(
+            nesso_ui::t!("notice.saved", name = "Memory - Map.png"),
+            false,
+        );
+        done.opens = Some("Memory - Map.png".into());
+        n.done = Some(done);
+    }),
     ("concept-alone", |n| {
         sample(n);
         let concept = create(n, "concept", json!({ "name": "Attention" }));
@@ -284,7 +293,9 @@ pub const SCENES: &[(&str, Scene)] = &[
     }),
     ("folder", |n| {
         concept(n);
-        let plan = plan("/home/ada/plugins/study-plan");
+        let plan = plan(
+            "/private/var/folders/x4/k2v9c7wq5b1m8r3t6y0d_z40000gn/T/agent/plugins/study-plan",
+        );
         n.folders
             .requests
             .push((plan, agents::Phase::Asked(Vec::new())));
@@ -372,6 +383,8 @@ pub const SCENES: &[(&str, Scene)] = &[
         let agents = json!({ "claude": "edit", "codex": "read", "Terminal": "read", "gpt": "all" });
         let settings = json!({ "agents": agents }).to_string();
         fs::write(n.data_folder().join("settings.json"), settings).expect("the folder is there");
+        let refused = ("gemini".into(), agents::Phase::Refused);
+        n.agents.requests.push(refused);
         agents_page(n);
     }),
     ("settings-agents-none", |n| {

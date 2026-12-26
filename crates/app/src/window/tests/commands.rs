@@ -23,12 +23,14 @@ impl Window {
 
     /// Saves what is on screen under the name that Nesso proposes, which it returns with the file.
     fn save_image(&mut self) -> (String, Vec<u8>) {
-        self.choose_command("Export as image");
+        self.choose_command("Export PNG");
         let (_, options) = self.ui.file_dialog().expect("it asks where");
         let name = options.file_name.clone().unwrap();
         let file = self.ui.state.scene.as_ref().unwrap().join(&name);
         self.choose_file(Some(&file));
         assert!(self.shows(&format!("Saved {name}"), &["status"]));
+        self.click_on("button", "Open");
+        assert_eq!(self.ui.take_path_requests().len(), 1);
         (name, fs::read(file).unwrap())
     }
 
@@ -52,7 +54,7 @@ fn a_project_goes_to_a_file_and_comes_back_with_the_same_concepts() {
         nesso.run("review.rate", rating).unwrap();
     });
     for (personal, ratings) in [(false, 0), (true, 1)] {
-        window.choose_command("Export as JSON");
+        window.choose_command("Export JSON");
         if personal {
             window.click(PERSONAL);
         }
@@ -96,7 +98,7 @@ fn the_menu_is_always_there() {
     let mut from = Window::scene("hidden-details");
     assert!(from.selected().is_some());
     let file = from.ui.state.scene.as_ref().unwrap().join("Memory.json");
-    from.choose_command("Export as JSON");
+    from.choose_command("Export JSON");
     from.click("Continue");
     from.choose_file(Some(&file));
 
@@ -117,10 +119,10 @@ fn the_menu_is_always_there() {
 fn giving_up_changes_nothing_and_a_problem_says_why() {
     let mut window = Window::scene("explorer");
     let before = window.document().next_undo().unwrap().command.clone();
-    window.choose_command("Export as JSON");
+    window.choose_command("Export JSON");
     window.click("Cancel");
     assert!(matches!(window.ui.state.commands.phase, Command::Idle));
-    window.choose_command("Export as JSON");
+    window.choose_command("Export JSON");
     window.click("Continue");
     window.choose_file(None);
     window.choose_command("Import JSON");
@@ -128,7 +130,7 @@ fn giving_up_changes_nothing_and_a_problem_says_why() {
     assert!(!window.is_refused() && window.ui.state.done.is_none());
 
     let folder = window.ui.state.scene.clone().unwrap();
-    window.choose_command("Export as JSON");
+    window.choose_command("Export JSON");
     window.click("Continue");
     window.choose_file(Some(&folder.join("missing/Memory.json")));
     assert!(window.is_refused());
@@ -157,12 +159,12 @@ fn a_command_of_a_plugin_turned_off_stops() {
     };
     let mut window = Window::scene("explorer");
     let file = window.ui.state.scene.as_ref().unwrap().join("Memory.json");
-    window.choose_command("Export as JSON");
+    window.choose_command("Export JSON");
     window.click("Continue");
     window.choose_file(Some(&file));
     window.ui.state.done = None;
 
-    window.choose_command("Export as JSON");
+    window.choose_command("Export JSON");
     turn_off(&mut window, "export");
     assert!(matches!(window.ui.state.commands.phase, Command::Idle));
     let projects = window.names("project");
@@ -186,7 +188,7 @@ fn the_menu_has_what_the_window_can_ask_for() {
     assert_eq!(ids(&window), ["export.image", "export.json", "import.json"]);
     window.click_on("list-item", "Graph, 3 concepts");
     assert_eq!(ids(&window), ["export.image", "export.json", "import.json"]);
-    window.choose_command("Export as JSON");
+    window.choose_command("Export JSON");
     window.click("Continue");
     let file = window.ui.state.scene.as_ref().unwrap().join("all.json");
     window.choose_file(Some(&file));
@@ -295,7 +297,7 @@ fn the_picture_is_made_before_the_command_runs() {
 #[test]
 fn what_can_not_be_an_image_says_why() {
     let refuse = |mut window: Window, says: &str| {
-        window.choose_command("Export as image");
+        window.choose_command("Export PNG");
         assert!(window.ui.file_dialog().is_none());
         let why = window.ui.state.refused.take().unwrap();
         assert!(why.contains(says), "{why}");

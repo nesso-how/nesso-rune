@@ -125,6 +125,17 @@ fn read_only_and_a_refusal_are_not_asked_again() {
         assert!(error.contains("can't use the document"), "{error}");
         assert!(!asks(&window));
     }
+    // The settings can let it in all the same.
+    window.click("Settings");
+    window.click_on("list-item", "Agents");
+    window.wait(|nesso| nesso.agents.shown.is_some());
+    window.frame();
+    window.click_on("combo-box", "Permission of claude");
+    window.click_on("list-box-option", "Read only");
+    window.wait(|nesso| matches!(nesso.agents.requests[0].1, Request::Quiet));
+    assert_eq!(window.answer_to(terminal(&folder, READ)), Ok("0".into()));
+    window.click("Remove claude");
+    window.wait(|nesso| matches!(nesso.agents.requests[0].1, Request::Quiet));
     window.quit();
 
     // Reopened, it asks again. This choice lasts, also for the command that was waiting.

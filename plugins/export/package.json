@@ -13,7 +13,7 @@
     "read": "all",
     "commands": {
       "json": {
-        "label": { "en": "Export as JSON", "it": "Esporta in JSON" },
+        "label": { "en": "Export JSON", "it": "Esporta JSON" },
         "params": {
           "project": { "ref": "project", "optional": true },
           "include-personal": {
@@ -25,7 +25,7 @@
         "returns": "file"
       },
       "image": {
-        "label": { "en": "Export as image", "it": "Esporta come immagine" },
+        "label": { "en": "Export PNG", "it": "Esporta PNG" },
         "params": { "project": { "ref": "project", "optional": true } },
         "returns": "picture"
       }

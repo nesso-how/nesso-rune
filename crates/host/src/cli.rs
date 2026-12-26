@@ -209,7 +209,9 @@ impl Request {
         while let Some(arg) = args.next() {
             if agent.is_none() && arg == "--as" {
                 let name = args.next();
-                agent = Some(name.ok_or_else(|| refuse("--as needs a name, like --as claude"))?);
+                agent = Some(
+                    name.ok_or_else(|| refuse("--as needs the name of the program you run in"))?,
+                );
             } else if agent.is_none() && arg.starts_with("--as=") {
                 agent = Some(arg["--as=".len()..].into());
             } else if code.is_none() && arg == "-e" && words == ["run"] && args.len() > 0 {
