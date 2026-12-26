@@ -3,6 +3,7 @@
 
 mod cases;
 mod hostile;
+mod remove;
 
 use super::{
     super::tests::{text, *},

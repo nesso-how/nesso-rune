@@ -9,11 +9,14 @@ use crate::messages::{self, About, Done, Question, explain};
 use crate::search;
 use crate::window::{Nesso, Phase, Restored, Start, load, now};
 use crate::zoom::Zoom;
-use crate::{agents, clipboard, commands, connections, details, plugins};
+use crate::{agents, clipboard, commands, connections, details, plugins, settings};
 use nesso_core::Types;
 use nesso_host::{
-    Agreed, Error, ErrorCode, Sources, cli::Candidate, import::read, ordered, records,
-    storage::Storage,
+    Agreed, Error, ErrorCode, Sources,
+    cli::Candidate,
+    import::read,
+    ordered, records,
+    storage::{Linked, Status, Storage, Trouble},
 };
 use rune::{PointerPress, TextEdit};
 use rune_update::machine::View;
@@ -367,16 +370,16 @@ pub const SCENES: &[(&str, Scene)] = &[
     }),
     ("settings-about", |n| {
         concept(n);
-        n.settings.page = Some(4);
+        n.settings.page = Some(5);
     }),
     ("settings-update", |n| {
         concept(n);
-        n.settings.page = Some(4);
+        n.settings.page = Some(5);
         n.updates.view = View::Ready("0.2.0".into());
     }),
     ("news", |n| {
         concept(n);
-        n.settings.page = Some(4);
+        n.settings.page = Some(5);
         n.news.is_open = true;
     }),
     ("news-updated", |n| {
@@ -413,6 +416,27 @@ pub const SCENES: &[(&str, Scene)] = &[
     ("settings-backups-full", |n| {
         backups(n);
         n.problems.backup = Some(full_disk());
+    }),
+    ("settings-sync-none", |n| {
+        concept(n);
+        n.settings.page = Some(settings::SYNC);
+    }),
+    ("settings-sync", sync_page),
+    ("settings-sync-missing", |n| {
+        sync_page(n);
+        n.sync.status.trouble = Some(Trouble::FolderMissing);
+    }),
+    ("settings-sync-replace", |n| {
+        concept(n);
+        n.settings.page = Some(settings::SYNC);
+        n.question = Some(Question::SyncReplace {
+            path: "/Shared/Study notes".into(),
+            names: vec!["MacBook Air".into()],
+        });
+    }),
+    ("sync-returned", |n| {
+        concept(n);
+        crate::sync::example_returned(n, find(n, "Forgetting curve"));
     }),
     ("restore", |n| {
         let folder = backups(n);
@@ -893,8 +917,25 @@ fn backups_page(nesso: &mut Nesso) {
 
 /// The same.
 fn agents_page(nesso: &mut Nesso) {
-    nesso.settings.page = Some(3);
+    nesso.settings.page = Some(4);
     nesso.agents.shown = Some(agents::Shown::read(&nesso.data_folder()));
+}
+
+fn sync_page(nesso: &mut Nesso) {
+    concept(nesso);
+    nesso.settings.page = Some(settings::SYNC);
+    nesso.sync.status = Status {
+        folder: "/Shared/Study notes".into(),
+        checked: Some(now()),
+        local_last: Some(now() - 600_000),
+        computers: vec![Linked {
+            id: "abcdef012345".into(),
+            name: "MacBook Air".into(),
+            last: Some(now() - 3_600_000),
+            delay: None,
+        }],
+        ..Status::default()
+    };
 }
 
 fn close(nesso: &mut Nesso) {

@@ -112,6 +112,22 @@ pub fn list(folder: &Path) -> io::Result<BTreeMap<Computer, Files>> {
     Ok(all)
 }
 
+/// An iCloud placeholder for a file we haven't read must survive removal.
+pub(super) fn check_placeholders(folder: &Path, last: i64) -> Result<(), Error> {
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let pending = name
+            .to_str()
+            .and_then(|it| it.strip_prefix('.')?.strip_suffix(".icloud"))
+            .and_then(parse);
+        if pending.is_some_and(|(number, _)| number > last) && entry.file_type()?.is_file() {
+            return Err(super::not_ready(Unreadable::Partial));
+        }
+    }
+    Ok(())
+}
+
 fn is_file(entry: &DirEntry) -> bool {
     entry.file_type().is_ok_and(|it| it.is_file())
 }

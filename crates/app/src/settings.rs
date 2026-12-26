@@ -8,7 +8,7 @@ use crate::{
     messages::{About, explain},
     news,
     plugins::{bundled, themes, use_theme},
-    updates,
+    sync, updates,
     window::{Nesso, Phase},
     zoom,
 };
@@ -27,6 +27,7 @@ use std::{collections::VecDeque, mem, path::Path};
 pub const KEY: &str = "settings";
 /// The key of their dialog.
 pub const DIALOG: &str = "settings-dialog";
+pub const SYNC: usize = 3;
 
 #[derive(Default)]
 pub struct Settings {
@@ -183,17 +184,18 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
     let Some(shown) = nesso.settings.page else {
         return;
     };
-    let pages: [(&'static Icon, &str, Page); 5] = [
+    let pages: [(&'static Icon, &str, Page); 6] = [
         (&icons::SLIDERS, t!("settings.general"), general),
         (&icons::PACKAGE, t!("settings.plugins"), plugins::page),
         (&icons::HISTORY, t!("settings.backups"), backups::view),
+        (&icons::REFRESH, t!("settings.sync"), sync::view),
         (&icons::TERMINAL, t!("settings.agents"), agents::page),
         (&icons::INFO, t!("settings.about"), about),
     ];
     let mut lists = Vec::new();
     let content = pages[shown].2(nesso, theme, &mut lists);
     // These messages stay over it, so what is under them must be able to scroll out.
-    let covered = nesso.problems != Problems::default();
+    let covered = nesso.problems != Problems::default() || sync::has_notice(nesso);
     let content = content.gap(24.0).children(covered.then(|| el().h(136.0)));
     let pages = Pages {
         key: DIALOG,
