@@ -12,7 +12,7 @@ pub use writer::Problems;
 
 use crate::{Error, ErrorCode};
 use database::Change;
-use nesso_core::{Author, Document, Name, RecordType, Step, Transaction, Visit};
+use nesso_core::{Author, Document, Name, RecordType, Transaction, Visit};
 use rusqlite::Connection;
 use std::{
     env, fs, io,
@@ -24,7 +24,7 @@ use std::{
     thread::{self, JoinHandle},
     time::Duration,
 };
-use writer::{Message, Writer};
+use writer::{Clock, Message, Writer};
 
 /// Where the document is, unless `NESSO_DATA` names another folder. A debug build has only that
 /// one, so work on the app never opens a real document by mistake.
@@ -76,6 +76,7 @@ fn real_folder(macos: &str, elsewhere: &str) -> Result<PathBuf, Error> {
 pub struct Storage {
     /// Shared only while a plugin reads it.
     document: Arc<Document>,
+    clock: Clock,
     queue: Sender<Message>,
     thread: JoinHandle<()>,
     changes: u64,
@@ -99,21 +100,22 @@ impl Storage {
     /// Opens the document in this folder, or creates it. If it doesn't open, nothing on disk
     /// changes.
     ///
-    /// `clock` gives the time in milliseconds since 1970 UTC, for the daily backup. `on_problems`
-    /// is called when they change, from the thread that writes.
+    /// `clock` gives the time in milliseconds since 1970 UTC, for the daily backup and for the marks
+    /// of what changes. `on_problems` is called when they change, from the thread that writes.
     pub fn open(
         folder: &Path,
-        clock: impl Fn() -> i64 + Send + 'static,
+        clock: impl Fn() -> i64 + Send + Sync + 'static,
         on_problems: impl Fn(&Problems) + Send + 'static,
     ) -> Result<Self, Error> {
         fs::create_dir_all(folder)?;
         let owned = backup::own(folder)?;
         let (db, document) = open_owned(folder)?;
+        let clock: Clock = Arc::new(clock);
         let writer = Writer {
             db,
             owned,
             folder: folder.into(),
-            clock: Box::new(clock),
+            clock: clock.clone(),
             problems: Problems::default(),
             on_problems: Box::new(on_problems),
         };
@@ -123,6 +125,7 @@ impl Storage {
             .spawn(move || writer.run(inbox))?;
         Ok(Self {
             document: Arc::new(document),
+            clock,
             queue,
             thread,
             changes: 0,
@@ -151,22 +154,26 @@ impl Storage {
         visit: Option<Visit>,
         change: impl FnOnce(Transaction) -> (Transaction, Result<T, E>),
     ) -> Result<T, E> {
-        let (value, changes) = self
-            .document_mut()
-            .transaction(author, command, visit, change)?;
+        let now = (self.clock)();
+        let document = self.document_mut();
+        let (value, changes) = document.transaction(now, author, command, visit, change)?;
         self.write(changes);
         Ok(value)
     }
 
     /// From outside it is a command, which checks the author, like redo.
-    pub(crate) fn undo(&mut self) {
-        let changes = ids(self.document_mut().undo());
+    pub(crate) fn undo(&mut self) -> Result<(), nesso_core::Error> {
+        let now = (self.clock)();
+        let changes = self.document_mut().undo(now)?;
         self.write(changes);
+        Ok(())
     }
 
-    pub(crate) fn redo(&mut self) {
-        let changes = ids(self.document_mut().redo());
+    pub(crate) fn redo(&mut self) -> Result<(), nesso_core::Error> {
+        let now = (self.clock)();
+        let changes = self.document_mut().redo(now)?;
         self.write(changes);
+        Ok(())
     }
 
     pub(crate) fn declare(
@@ -174,9 +181,12 @@ impl Storage {
         name: Name,
         declared: RecordType,
     ) -> Result<(), nesso_core::Error> {
+        let now = (self.clock)();
         let known = self.document.record_type(&name).ok() == Some(&declared);
-        self.document_mut()
-            .declare(name.clone(), declared.clone())?;
+        let document = self.document_mut();
+        let ids = document.declare(now, name.clone(), declared.clone())?;
+        // First, because the new declaration may not allow what they were.
+        self.write(ids);
         if !known {
             self.send(Message::Write([Change::Declare(name, declared)].into()));
         }
@@ -265,10 +275,6 @@ fn open_owned(folder: &Path) -> Result<(Connection, Document), Error> {
 }
 
 const ALIVE: &str = "the thread that writes runs as long as the storage";
-
-fn ids(step: Option<&Step>) -> Vec<nesso_core::Id> {
-    step.into_iter().flat_map(Step::ids).cloned().collect()
-}
 
 #[cfg(test)]
 mod properties;

@@ -12,7 +12,10 @@ mod error;
 mod permissions;
 mod record;
 
-pub use document::{Author, Document, Operation, Part, Step, Transaction, Visit, nesso_types};
+pub use document::{
+    Author, Computer, Document, Mark, Marked, Merged, Note, Operation, Originals, Part, Seen, Step,
+    Transaction, Version, Visit, nesso_types,
+};
 pub use error::{Error, ErrorCode};
 pub use permissions::{Permissions, Types};
 pub use record::{Field, FieldKind, Fields, Id, Name, Record, RecordType, Value};

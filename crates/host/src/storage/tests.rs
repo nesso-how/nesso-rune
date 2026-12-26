@@ -1,7 +1,8 @@
 use super::*;
 use crate::{commands::create, storage::backup::database_path};
 use nesso_core::{
-    Author, Field, FieldKind, Fields, Id, Operation, Permissions, Record, Value, nesso_types,
+    Author, Field, FieldKind, Fields, Id, Operation, Originals, Permissions, Record, Value,
+    nesso_types,
 };
 use rusqlite::{Connection, OpenFlags};
 use std::{
@@ -224,6 +225,7 @@ fn crash_after_saving(folder: &Folder) {
         type_name: "concept".into(),
         version: 1,
         fields: fields([("name", text("in the log"))]),
+        originals: Originals::new(),
     };
     database::write(&mut db, &[Change::Put(record.into())]).unwrap();
     drop(db);
@@ -368,7 +370,7 @@ fn a_failed_write_is_tried_again() {
 
     // The document still works, and the disk has the state before.
     apply(&mut storage, vec![rename(id('b'), &format!("{long}2"))]).unwrap();
-    storage.undo();
+    storage.undo().unwrap();
     assert!(storage.finish().is_err());
     let on_disk = storage.run_on_writer(|db| names(&database::read(db).unwrap()));
     assert_eq!(on_disk, ["first"]);
@@ -619,7 +621,7 @@ fn a_day_without_changes_has_no_backup() {
     // The document is the same again, even if its file isn't.
     let change = |storage: &mut Storage| {
         apply(storage, vec![rename(id('a'), "changed")]).unwrap();
-        storage.undo();
+        storage.undo().unwrap();
     };
     assert_eq!(open(9, change), [0]);
     assert_eq!(open(10, |_| {}), [0]);

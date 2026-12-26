@@ -9,7 +9,10 @@ use rusqlite::Connection;
 use std::{
     collections::BTreeMap,
     path::PathBuf,
-    sync::mpsc::{Receiver, Sender},
+    sync::{
+        Arc,
+        mpsc::{Receiver, Sender},
+    },
 };
 
 pub enum Message {
@@ -35,11 +38,14 @@ pub struct Problems {
     pub backup: Option<Error>,
 }
 
+/// The time in milliseconds since 1970 UTC.
+pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
+
 pub struct Writer {
     pub db: Connection,
     pub owned: Owned,
     pub folder: PathBuf,
-    pub clock: Box<dyn Fn() -> i64 + Send>,
+    pub clock: Clock,
     pub problems: Problems,
     pub on_problems: Box<dyn Fn(&Problems) + Send>,
 }

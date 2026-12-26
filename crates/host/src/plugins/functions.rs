@@ -26,6 +26,10 @@ use std::{
 
 /// What the script's functions reach now.
 #[derive(Default)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "there is one for each script, not many together"
+)]
 pub enum Lent {
     #[default]
     Nothing,

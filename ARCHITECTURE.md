@@ -8,7 +8,7 @@ What exists today that the code doesn't show: rules, contracts, and the reasons 
 
 It never uses Rune, files, the network, the clock, or randomness: callers pass in times and ids. Two checks hold this:
 
-- The crate is `no_std`, so the compiler refuses all of `std` that touches the outside. A list of forbidden functions in `clippy.toml` would always miss some. It also rules out `HashMap`, whose order is random: the core uses `BTreeMap`, which takes about 33 ms instead of 19 to open 30,000 records.
+- The crate is `no_std`, so the compiler refuses all of `std` that touches the outside. A list of forbidden functions in `clippy.toml` would always miss some. It also rules out `HashMap`, whose order is random: the core uses `BTreeMap`, which took about 33 ms instead of 19 to open 30,000 records, before they had marks.
 - `crates/core/deny.toml` allows no dependency at all, Rune included. `proptest` is used by tests only.
 
 ### Data
@@ -57,7 +57,7 @@ A `name` is required but can be empty, so a project can exist before it has one.
 
 ### Operations
 
-Data changes only through `Document::transaction`, which makes one undo step of one or more batches of `create`, `update`, and `delete`:
+Data changes only through `Document::transaction`, which makes one undo step of one or more batches of `create`, `update`, `delete`, and `accept`, apart from what arrives from [other computers](#several-computers):
 
 - A batch passes in full or not at all. References and the rules about relations are checked once it is complete, so its operations can create a record before the one it points to.
 - Each batch sees those before it. If the caller gives up, for example because one was refused, the document goes back to how it was, redo included.
@@ -66,12 +66,29 @@ Data changes only through `Document::transaction`, which makes one undo step of 
 - Each undo step has an author, person, plugin, or agent, and the name of its command. The host sets the author, so nobody can claim to be someone else.
 - What changes nothing leaves no undo step, and any change drops redo.
 - A change can carry a `Visit`, made anew each time a person enters a field that is saved as they write. It joins the last step if that is of the same visit, author, and command, so whatever comes in between, such as an agent's change, stays a step of its own. If the visit ends up changing nothing, its step goes.
-- Changing, undoing, and redoing tell the ids of every record they touched, also through references: the host saves those. After a change that joins, they are those of that change only.
+- Changing, undoing, and redoing tell the ids of every record they touched, also through references, or whose marks alone they changed: the host saves those. After a change that joins, they are those of that change only.
 - For each record type, a count grows when a record is created or deleted, and one per field when that field changes, also through undo and redo. So a view knows when to redraw.
 
 **Permissions** are the record types a caller can read and write, not single changes: whoever can rename a concept can also delete it. Writing includes reading, because the answer to a change already tells something about what is there, such as an identical relation. A batch needs them for the records its operations name; what a deletion takes with it through references is always allowed, whatever its type. An agent instead reads every type, those declared later too, and writes all or none: a plugin declares the little it needs, while an agent is asked for something different each time.
 
 **Errors** have a stable code, in `ErrorCode`, and a message that says how to fix the problem: agents read them too. Invalid input never panics.
+
+### Several computers
+
+Beside the records, a document keeps what was written in them, each value with its mark, `Marked`. `Document::merge` joins that of another computer, and the records follow from the result by rules equal everywhere, so computers that have read the same are equal. Tests compare random histories of up to four with a second calculation, written without the core's functions.
+
+- **A mark is a time and a computer,** one per transaction, and the later wins. The time is that of the clock or, if higher, the highest seen plus one, so what is written after seeing something comes later even with a wrong clock.
+- **Both ends of a relation are marked together,** or a merge could join a concept to itself.
+- **A deletion counts only for what its author had seen.** So it keeps up to when that was for each computer: with one time for the whole record, trials lost work. A record is there if it was changed without having seen its deletion, or if one that needs it was. One gap is left: if both computers move the same relation, and both delete a concept that one of them moved it away from, the later move can put it back on that concept, and it goes with it.
+- **What falls with a deletion isn't recorded.** A record that needs one that isn't there is hidden, an optional reference to it is empty, and of identical relations only the one with the lowest id shows. So everything comes back with what it hung from. After a local change the core marks also what would otherwise reappear by itself, such as an identical relation that was hidden.
+- **An id belongs for ever to the type that had it first,** also once deleted. Two computers that give one id to two types refuse each other's changes, which with random ids doesn't happen.
+- **A note keeps every version that no later one has seen,** and shows them merged by line. The text from before the two isn't kept, so a line changed or deleted on one side only can come back. Text fields of plugins follow the later mark, like any other.
+- **`Record::originals` has what each computer wrote,** until an `accept`, from any of them, that had seen it all. Only the latest 10 are kept, and none once one accept covers those: the note itself has every line. Writing the note again doesn't clear it, or fixing the first place would hide the others. Two accepts aren't added together: nobody may have seen two of the texts next to each other. Equal texts need none.
+- **A new declaration deletes for good the records of its type that were hidden,** and keeps only their deletion: the new fields may not allow their values, and without the deletion another computer would bring them back. What only they kept in the document is marked as changed, so it stays.
+- **What is dated over a year ahead is refused,** because every later mark would have to be later still. A computer's own saved marks aren't checked, or a clock once wrong would keep its document from opening.
+- **What one computer sends must arrive in order,** unless it is all that it has: `seen` says that nothing before is missing. `Marked::since` gives what is new, with the whole note, or it would say that what the other versions replaced is gone.
+- **A merge passes in full or not at all,** and makes no undo step. It drops the steps up to the last one that touches a record it changed. An undo that it made invalid in another way, such as one of a concept that now has a relation from elsewhere, changes nothing, says why, and goes with those before it.
+- **The cost is in proportion to the change,** also with 68,000 records: about a hundredth of a millisecond for a common change, and about 15 milliseconds for a merge of 1,000. Two versions of a note are compared line by line, each with each, only up to a million pairs, about 4 milliseconds. Above that, all from the first difference to the last goes in from both, the newer first, so the lines in between that nobody changed are there twice too.
 
 ## Host
 
@@ -185,6 +202,7 @@ Errors are like the core's, with more codes, all in the host's `ErrorCode`. They
 
 One SQLite database, through `rusqlite` with SQLite bundled, as OpenCode does on Rune. The document is read once into memory. A change goes to the core first; what it touched is then written by one background thread. So the caller never waits for the disk, except when opening and closing.
 
+- The [marks](#several-computers) aren't saved yet: when a document opens, everything counts as written then, on a computer with a fixed name.
 - There is no "Save" button. Each change is written in full or not at all, and those waiting share one transaction, with only the last version of each record: a queue empties quickly, and with a full disk a text that is too long can still be made shorter. A crash can lose the changes still waiting, normally only the last one, so it can leave part of an undo step made of many, such as a visit to a note.
 - `Storage::open` receives the folder, the clock, and a function to call when saving starts or stops failing. It never chooses the folder itself, so tests never touch real data.
 - A document has one owner, through a lock on its folder. SQLite's own lock isn't enough: it belongs to the file, which a restore replaces.

@@ -1,4 +1,4 @@
-use crate::{Error, ErrorCode};
+use crate::{Error, ErrorCode, document::Originals};
 use alloc::{collections::BTreeMap, format, string::String, sync::Arc, vec::Vec};
 use core::fmt;
 
@@ -11,7 +11,7 @@ pub type Name = Arc<str>;
 pub type Fields = BTreeMap<Name, Value>;
 
 /// The furthest a JavaScript date goes from 1970, in either direction.
-const MAX_DATE: u64 = 8_640_000_000_000_000;
+pub(crate) const MAX_DATE: u64 = 8_640_000_000_000_000;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
@@ -68,6 +68,9 @@ pub struct Record {
     /// The version of the record type these fields follow.
     pub version: u32,
     pub fields: Fields,
+    /// If its note was written on two computers that didn't know of each other, what each wrote,
+    /// until someone [accepts](crate::Operation::Accept) the one in `fields`. Only the latest ones.
+    pub originals: Originals,
 }
 
 impl Record {

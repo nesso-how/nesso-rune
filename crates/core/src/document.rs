@@ -9,6 +9,12 @@ use alloc::{
 };
 use core::mem;
 
+mod marks;
+mod merge;
+
+pub use marks::{Computer, Mark, Marked, Note, Originals, Seen, Version};
+pub use merge::Merged;
+
 #[derive(Clone, Debug)]
 pub enum Operation {
     Create {
@@ -23,6 +29,10 @@ pub enum Operation {
         fields: BTreeMap<Name, Option<Value>>,
     },
     Delete {
+        id: Id,
+    },
+    /// Takes a note written on two computers as it is now, so its [`Record::originals`] go.
+    Accept {
         id: Id,
     },
 }
@@ -62,16 +72,18 @@ pub struct Step {
     changes: Changes,
 }
 
-impl Step {
-    /// The records it created, changed, or deleted, also through references.
-    pub fn ids(&self) -> impl Iterator<Item = &Id> {
-        self.changes.keys()
-    }
-}
-
 #[derive(Debug)]
 pub struct Document {
+    /// The one it is open on.
+    computer: Computer,
+    seen: Seen,
+    /// The highest time in what it has.
+    latest: i64,
     types: BTreeMap<Name, RecordType>,
+    /// All that was ever written, from which `records` follow.
+    marked: BTreeMap<Id, Marked>,
+    /// The records whose marked values have a reference to each id.
+    pointers: BTreeMap<Id, BTreeSet<Id>>,
     records: BTreeMap<Id, Arc<Record>>,
     by_type: BTreeMap<Name, BTreeSet<Id>>,
     /// The records with a reference to each id.
@@ -84,16 +96,21 @@ pub struct Document {
 impl Document {
     /// Opens saved records, with the declarations of the plugin record types saved beside them.
     /// Fails on the first problem, so that data the core can't read is never dropped.
+    ///
+    /// They count as written now on this computer. To open what has its marks already, merge it into
+    /// an empty document.
     pub fn open(
+        computer: Computer,
         types: impl IntoIterator<Item = (Name, RecordType)>,
         records: impl IntoIterator<Item = Record>,
     ) -> Result<Self, Error> {
         let mut document = Self {
+            computer,
             types: nesso_types(),
             ..Self::empty()
         };
         for (name, declared) in types {
-            document.declare(name, declared)?;
+            document.declare(0, name, declared)?;
         }
         for record in records {
             let id = record.id.clone();
@@ -103,13 +120,24 @@ impl Document {
             document.set(&id, Some(record.into()));
         }
         document.check_links(document.records.values())?;
+        let created = document.records.keys().map(|id| (id.clone(), None));
+        let created: Changes = created.collect();
+        if !created.is_empty() {
+            let mark = document.next_mark(0);
+            document.mark(&created, &mark);
+        }
         Ok(document)
     }
 
     /// Without even Nesso's record types: only to stand in for a document that is elsewhere.
     fn empty() -> Self {
         Self {
+            computer: "".into(),
+            seen: Seen::new(),
+            latest: 0,
             types: BTreeMap::new(),
+            marked: BTreeMap::new(),
+            pointers: BTreeMap::new(),
             records: BTreeMap::new(),
             by_type: BTreeMap::new(),
             referrers: BTreeMap::new(),
@@ -120,22 +148,27 @@ impl Document {
     }
 
     /// Adds a plugin's record type, under its full name. A declaration can be replaced only while
-    /// it has no records: they would have to be converted first.
-    pub fn declare(&mut self, name: Name, declared: RecordType) -> Result<(), Error> {
+    /// it has no records: they would have to be converted first. Those hidden because of what was
+    /// deleted elsewhere are then deleted for good. Returns the ids of the records to save, as in
+    /// [`transaction`](Self::transaction).
+    pub fn declare(
+        &mut self,
+        now: i64,
+        name: Name,
+        declared: RecordType,
+    ) -> Result<Vec<Id>, Error> {
         self.check_declaration(&name, &declared)?;
         if self.types.get(&name) == Some(&declared) {
-            return Ok(());
+            return Ok(Vec::new());
         }
         // Undo and redo can't bring back records of the old declaration, nor go past them.
-        for history in [&mut self.undo, &mut self.redo] {
-            let last = history.iter().rposition(|step| {
-                let mut records = step.changes.values().flatten();
-                records.any(|record| record.type_name == name)
-            });
-            history.drain(..last.map_or(0, |last| last + 1));
-        }
+        self.drop_steps(|step| {
+            let mut records = step.changes.values().flatten();
+            records.any(|record| record.type_name == name)
+        });
+        let ids = self.forget(&name, now);
         self.types.insert(name, declared);
-        Ok(())
+        Ok(ids.into_iter().collect())
     }
 
     /// Whether [`declare`](Self::declare) would accept it, to know before declaring several.
@@ -196,15 +229,18 @@ impl Document {
     }
 
     /// The only way to change records: as one undo step, or not at all if `change` fails. Returns
-    /// what `change` returned, and the ids of every record it created, changed, or deleted, also
-    /// through references.
+    /// what `change` returned, and the ids of every record to save: those it created, changed, or
+    /// deleted, also through references, or whose marked values it changed.
     ///
     /// With a `visit`, it joins the last step if that is of the same visit, author, and command.
     ///
     /// `change` owns the transaction, with the document in it, and gives it back: a script's
     /// functions can't borrow it.
+    ///
+    /// `now` is the time of the clock, in milliseconds since 1970 UTC.
     pub fn transaction<T, E>(
         &mut self,
+        now: i64,
         author: Author,
         command: Name,
         visit: Option<Visit>,
@@ -219,16 +255,15 @@ impl Document {
         let value = match result {
             Ok(value) => value,
             Err(error) => {
-                self.restore(changes);
+                self.swap(&mut changes);
                 return Err(error);
             }
         };
         self.keep_changed(&mut changes);
-        let ids: Vec<Id> = changes.keys().cloned().collect();
-        if ids.is_empty() {
-            return Ok((value, ids));
+        if changes.is_empty() {
+            return Ok((value, Vec::new()));
         }
-        self.count(&changes);
+        let ids = self.settle(&changes, now);
         self.redo.clear();
         let same = |last: &mut Step| {
             visit.is_some()
@@ -274,20 +309,28 @@ impl Document {
         self.redo.last()
     }
 
-    /// Takes back the last step and returns its step, if there was one.
-    pub fn undo(&mut self) -> Option<&Step> {
-        let step = self.undo.pop()?;
-        let step = self.reverse(step);
+    /// Takes back the last step, if there is one, and returns the ids of the records to save. If a
+    /// merge made it invalid it changes nothing, and forgets that step and the ones before it,
+    /// which it was made on.
+    pub fn undo(&mut self, now: i64) -> Result<Vec<Id>, Error> {
+        let Some(mut step) = self.undo.pop() else {
+            return Ok(Vec::new());
+        };
+        let ids = self.reverse(&mut step, now);
+        let ids = ids.inspect_err(|_| self.undo.clear())?;
         self.redo.push(step);
-        self.redo.last()
+        Ok(ids)
     }
 
-    /// Applies the last undone step again and returns its step, if there was one.
-    pub fn redo(&mut self) -> Option<&Step> {
-        let step = self.redo.pop()?;
-        let step = self.reverse(step);
+    /// Applies the last undone step again, with the rules of [`undo`](Self::undo).
+    pub fn redo(&mut self, now: i64) -> Result<Vec<Id>, Error> {
+        let Some(mut step) = self.redo.pop() else {
+            return Ok(Vec::new());
+        };
+        let ids = self.reverse(&mut step, now);
+        let ids = ids.inspect_err(|_| self.redo.clear())?;
         self.undo.push(step);
-        self.undo.last()
+        Ok(ids)
     }
 
     /// Checks a record to add, saved or new, except for what depends on other records.
@@ -297,6 +340,7 @@ impl Document {
             type_name,
             version,
             fields,
+            originals: _,
         } = record;
         let declared = self.record_type(type_name)?;
         if *version != declared.version {
@@ -317,7 +361,7 @@ impl Document {
                 format!("{type_name} {id} already exists; use it as it is, or update it"),
             ));
         }
-        Ok(())
+        self.check_id_type(id, type_name)
     }
 
     /// Every declaration, Nesso's own included.
@@ -357,6 +401,7 @@ impl Document {
                     version: declared.version,
                     type_name,
                     fields,
+                    originals: Originals::new(),
                 };
                 self.check_new(&record)?;
                 self.change(id, Some(record), changes);
@@ -391,6 +436,12 @@ impl Document {
             Operation::Delete { id } => {
                 permissions.check_write(&self.find(&id)?.type_name)?;
                 self.delete(id, changes);
+            }
+            Operation::Accept { id } => {
+                let mut record = Record::clone(self.find(&id)?);
+                permissions.check_write(&record.type_name)?;
+                record.originals.clear();
+                self.change(id, Some(record), changes);
             }
         }
         Ok(())
@@ -451,19 +502,53 @@ impl Document {
         before
     }
 
-    fn restore(&mut self, changes: Changes) {
-        for (id, before) in changes {
-            self.set(&id, before);
+    /// Puts these in place of what is there, which they become.
+    fn swap(&mut self, changes: &mut Changes) {
+        for (id, record) in changes {
+            *record = self.set(id, record.take());
         }
     }
 
     /// Puts back what a step changed, and turns it into the step that does the opposite.
-    fn reverse(&mut self, mut step: Step) -> Step {
-        for (id, record) in &mut step.changes {
-            *record = self.set(id, record.take());
+    fn reverse(&mut self, step: &mut Step, now: i64) -> Result<Vec<Id>, Error> {
+        self.swap(&mut step.changes);
+        // Also those that point to what goes away: a merge can have added some.
+        let ids = step.changes.keys();
+        let gone = ids.clone().filter(|id| !self.records.contains_key(*id));
+        let left = gone.filter_map(|id| self.referrers.get(id)).flatten();
+        let ids = ids.chain(left).filter_map(|id| self.records.get(id));
+        if let Err(error) = self.check_links(ids) {
+            self.swap(&mut step.changes);
+            return Err(Error::new(
+                ErrorCode::OutdatedStep,
+                format!(
+                    "{} can't be undone or redone after what arrived from another computer; make \
+                     the change by hand. {}",
+                    step.command, error.message
+                ),
+            ));
         }
-        self.count(&step.changes);
-        step
+        Ok(self.settle(&step.changes, now))
+    }
+
+    /// After a change made here: counts it, marks it, and returns the ids of the records to save.
+    fn settle(&mut self, changes: &Changes, now: i64) -> Vec<Id> {
+        self.count(changes);
+        // Whoever makes again what was deleted by itself knew it.
+        for id in changes.iter().filter(|it| it.1.is_none()).map(|it| it.0) {
+            if self.records.contains_key(id)
+                && let Some(marked) = self.marked.get_mut(id)
+                && marks::unseen(&marked.changed, &marked.deleted)
+                    .next()
+                    .is_none()
+            {
+                marks::join_seen(&mut marked.restored, marked.deleted.clone());
+            }
+        }
+        let mark = self.next_mark(now);
+        let mut ids = self.mark(changes, &mark);
+        ids.extend(changes.keys().cloned());
+        ids.into_iter().collect()
     }
 
     fn count(&mut self, changes: &Changes) {
@@ -475,7 +560,8 @@ impl Document {
             match (before, self.records.get(id)) {
                 (Some(before), Some(after)) if before.type_name == after.type_name => {
                     for name in self.types[&after.type_name].fields.keys() {
-                        if before.fields.get(name) != after.fields.get(name) {
+                        let originals = &**name == "note" && before.originals != after.originals;
+                        if originals || before.fields.get(name) != after.fields.get(name) {
                             count(after, Some(name.clone()));
                         }
                     }
@@ -513,10 +599,7 @@ impl Document {
             if **type_name == *"relation" {
                 let source = record.reference("source");
                 if source == record.reference("target") {
-                    return Err(Error::new(
-                        ErrorCode::SelfRelation,
-                        format!("Relation {id} connects a concept to itself; choose another one"),
-                    ));
+                    return Err(self_relation(id));
                 }
                 sources.extend(source);
             }
@@ -581,7 +664,7 @@ impl Transaction {
                 document.check_links(changed)
             });
         if let Err(error) = result {
-            document.restore(changes);
+            document.swap(&mut changes);
             return Err(error);
         }
         for (id, before) in changes {
@@ -589,6 +672,11 @@ impl Transaction {
         }
         Ok(())
     }
+}
+
+fn self_relation(id: &str) -> Error {
+    let message = format!("Relation {id} connects a concept to itself; choose another one");
+    Error::new(ErrorCode::SelfRelation, message)
 }
 
 fn unlink(index: &mut BTreeMap<Arc<str>, BTreeSet<Id>>, key: &str, id: &Id) {
@@ -651,6 +739,8 @@ pub fn nesso_types() -> BTreeMap<Name, RecordType> {
     ])
 }
 
+#[cfg(test)]
+mod computers;
 #[cfg(test)]
 mod properties;
 #[cfg(test)]

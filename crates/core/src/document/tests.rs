@@ -72,7 +72,7 @@ fn apply_as(
         let result = transaction.apply(operations, permissions);
         (transaction, result)
     };
-    let result = document.transaction(Author::Person, "test".into(), None, change);
+    let result = document.transaction(0, Author::Person, "test".into(), None, change);
     result.map(drop)
 }
 
@@ -102,7 +102,8 @@ pub(super) fn pin_type() -> RecordType {
 /// Concepts a, b, and c; relations 1, a → b with type 3, and 2, b → c without one. Project d
 /// holds every concept; project e holds a and b. Each membership has a pin about c.
 fn document() -> Document {
-    let mut document = Document::open([("test.pin".into(), pin_type())], []).unwrap();
+    let mut document =
+        Document::open("here".into(), [("test.pin".into(), pin_type())], []).unwrap();
     let mut batch = vec![
         create("project", Some(id('d')), [("name", text("D"))]),
         create("project", Some(id('e')), [("name", text(""))]),
@@ -233,16 +234,17 @@ fn a_transaction_is_one_step_or_nothing() {
     let before = document.records.clone();
     // Leaves something to redo.
     apply(&mut document, vec![delete(id('e'))]).unwrap();
-    document.undo();
+    document.undo(0).unwrap();
     let part = ("concept".into(), Some("name".into()));
     let revision = document.revision(&part);
     let rename = |name| vec![update(id('a'), [("name", Some(text(name)))])];
     let mut run = |change: &dyn Fn(&mut Transaction) -> Result<(), Error>| {
         let author = Author::Plugin("maps".into());
-        let result = document.transaction(author, "maps.clear".into(), None, |mut transaction| {
-            let result = change(&mut transaction);
-            (transaction, result)
-        });
+        let result =
+            document.transaction(0, author, "maps.clear".into(), None, |mut transaction| {
+                let result = change(&mut transaction);
+                (transaction, result)
+            });
         let ids = result.map(|((), ids)| ids);
         let revision = document.revision(&part);
         (ids, document.records.clone(), revision, document.redo.len())
@@ -281,8 +283,10 @@ fn a_transaction_is_one_step_or_nothing() {
     });
     assert_eq!(result.0, Ok(vec![id('a')]));
     assert_eq!(result.3, 0);
-    for step in [Document::undo, Document::redo, Document::undo] {
-        let step = step(&mut document).unwrap();
+    for travel in [Document::undo, Document::redo, Document::undo] {
+        assert_eq!(travel(&mut document, 0), Ok(vec![id('a')]));
+        let step = document.next_undo().filter(|it| &*it.command != "test");
+        let step = step.or(document.next_redo()).unwrap();
         assert_eq!(step.author, Author::Plugin("maps".into()));
         assert_eq!(&*step.command, "maps.clear");
     }
@@ -300,7 +304,7 @@ fn a_visit_is_one_step_until_something_else_changes() {
             let result = transaction.apply(operations, &Permissions::All);
             (transaction, result)
         };
-        let result = document.transaction(author, command.into(), Some(visit.clone()), change);
+        let result = document.transaction(0, author, command.into(), Some(visit.clone()), change);
         (result.unwrap().1, document.undo.len())
     };
     let person = || Author::Person;
@@ -316,9 +320,9 @@ fn a_visit_is_one_step_until_something_else_changes() {
 
     // Undone and redone whole, and then it goes on.
     let written = document.records.clone();
-    document.undo();
+    document.undo(0).unwrap();
     assert_eq!(document.records, start);
-    document.redo();
+    document.redo(0).unwrap();
     assert_eq!(document.records, written);
     assert_eq!(
         write(&mut document, &visit, person(), "write", "One"),
@@ -355,7 +359,7 @@ fn a_visit_is_one_step_until_something_else_changes() {
         (changed(), 7)
     );
     for _ in 0..6 {
-        document.undo();
+        document.undo(0).unwrap();
     }
     assert_eq!(document.records, start);
 }
@@ -421,8 +425,8 @@ fn list_filters_by_field() {
 fn declarations_are_checked() {
     let mut document = document();
     let mut declare = |name: &str, declared| {
-        let result = document.declare(name.into(), declared);
-        result.map_err(|error| error.code)
+        let result = document.declare(0, name.into(), declared);
+        result.map(drop).map_err(|error| error.code)
     };
     for name in [
         "concept", "pin", ".pin", "test.", "test.a.b", "Test.pin", "test.a:b",
@@ -464,14 +468,15 @@ fn undo_never_brings_back_records_of_a_replaced_declaration() {
     let pins = pins.iter().map(|pin| delete(pin.id.clone())).collect();
     apply(&mut document, pins).unwrap();
     apply(&mut document, rename("Later")).unwrap();
-    document.declare("test.pin".into(), wider.clone()).unwrap();
-    assert!(document.undo().is_some(), "the later step has no pins");
-    assert!(document.undo().is_none());
+    document
+        .declare(0, "test.pin".into(), wider.clone())
+        .unwrap();
+    assert_eq!(document.undo.len(), 1, "the later step has no pins");
 
     let mut document = self::document();
-    document.undo();
-    document.declare("test.pin".into(), wider).unwrap();
-    assert!(document.redo().is_none());
+    document.undo(0).unwrap();
+    document.declare(0, "test.pin".into(), wider).unwrap();
+    assert!(document.next_redo().is_none());
 }
 
 #[test]
@@ -483,7 +488,9 @@ fn a_document_opens_only_with_valid_records() {
             .values()
             .map(|record| Record::clone(record))
     };
-    let open = |records: Vec<Record>| Document::open([("test.pin".into(), pin_type())], records);
+    let open = |records: Vec<Record>| {
+        Document::open("here".into(), [("test.pin".into(), pin_type())], records)
+    };
     let opened = open(records().collect()).unwrap();
     assert_eq!(opened.records, document.records);
     assert!(opened.undo.is_empty());
@@ -507,6 +514,6 @@ fn a_document_opens_only_with_valid_records() {
     assert_eq!(error.code, ErrorCode::MissingField);
     assert!(error.message.contains(&*id('a')), "{error}");
     // The declaration of its plugin is missing.
-    let error = Document::open([], records()).unwrap_err();
+    let error = Document::open("here".into(), [], records()).unwrap_err();
     assert_eq!(error.code, ErrorCode::UnknownRecordType);
 }

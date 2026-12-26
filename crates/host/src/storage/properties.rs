@@ -96,8 +96,8 @@ proptest! {
                     };
                     storage.change(Author::Person, "test".into(), None, change).ok();
                 }
-                Action::Undo => storage.undo(),
-                Action::Redo => storage.redo(),
+                Action::Undo => storage.undo().unwrap(),
+                Action::Redo => storage.redo().unwrap(),
                 Action::Declare(version) => {
                     let declared = RecordType { version, ..node_type() };
                     drop(storage.declare("test.node".into(), declared));

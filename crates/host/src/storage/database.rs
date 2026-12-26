@@ -8,13 +8,16 @@ use crate::{
     Error, ErrorCode,
     error::{damaged, disk},
 };
-use nesso_core::{Document, Id, Name, Record, RecordType};
+use nesso_core::{Document, Id, Name, Originals, Record, RecordType};
 use rusqlite::{Connection, OpenFlags, config::DbConfig, params};
 use std::{path::Path, sync::Arc, time::Duration};
 
 /// Goes up whenever an older Nesso couldn't read the data, so also when one of Nesso's own record
 /// types is added or changes.
 const FORMAT: i64 = 1;
+
+/// The computer in the marks, which are in memory only until they have a place in the file.
+const HERE: &str = "here";
 
 const TABLES: &str = "
 CREATE TABLE records (
@@ -70,7 +73,7 @@ pub fn open(path: &Path) -> Result<(Connection, Document), Error> {
         db.execute_batch(&format!(
             "BEGIN; {TABLES} PRAGMA user_version = {FORMAT}; COMMIT"
         ))?;
-        Document::open([], [])?
+        Document::open(HERE.into(), [], [])?
     } else {
         let document = read(&db)?;
         set_up(&db)?;
@@ -123,7 +126,7 @@ pub fn read(db: &Connection) -> Result<Document, Error> {
     }
 
     // Knows every declaration, Nesso's own included, before there are records.
-    let declarations = Document::open(types.clone(), []).map_err(damaged)?;
+    let declarations = Document::open(HERE.into(), types.clone(), []).map_err(damaged)?;
     let mut records = Vec::new();
     let mut query = db.prepare("SELECT id, type, version, fields FROM records")?;
     let mut rows = query.query([])?;
@@ -138,9 +141,10 @@ pub fn read(db: &Connection) -> Result<Document, Error> {
             type_name,
             version: row.get(2)?,
             fields,
+            originals: Originals::new(),
         });
     }
-    Document::open(types, records).map_err(damaged)
+    Document::open(HERE.into(), types, records).map_err(damaged)
 }
 
 fn text<'a>(row: &'a rusqlite::Row, column: usize) -> Result<&'a str, Error> {
