@@ -7,6 +7,10 @@
   "graph": "Graph",
   "name": "Name",
   "note": "Note",
+  "note.written-on-two": "Written on two computers: text from the other is in green",
+  "note.written-on-several": "Written on different computers: text from elsewhere is in green",
+  "note.next": "Next",
+  "note.done": "Done",
   "paste": "Paste",
   "open": "Open",
   "redo": "Redo",
@@ -144,6 +148,7 @@
   "notice.done": "{{what}}: done",
   "notice.saved": "Saved {{name}}",
   "notice.restored": "Restored the copy: {{date}}",
+  "notice.note-checked": "Note checked",
   "notice.not-restored": "The data of {{plugins}} changed form after that copy: what is there now stays, except what belonged to things the copy doesn't have.",
 
   "agent.title": "{{agent}} wants to use the document",

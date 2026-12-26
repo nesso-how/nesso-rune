@@ -160,3 +160,36 @@ fn a_pause_separates_what_is_undone() {
     window.shortcut('z');
     assert_eq!(notes(&window).len(), 2);
 }
+
+#[test]
+fn checking_a_note_keeps_the_edit_and_undo_brings_back_the_strip() {
+    let mut window = Window::scene("note-strip");
+    let concept = window.ui.state.details.concept().unwrap().id.clone();
+    let record = |window: &Window| {
+        window
+            .ui
+            .state
+            .document()
+            .unwrap()
+            .get(&concept)
+            .unwrap()
+            .clone()
+    };
+    let originals = record(&window).originals.clone();
+    assert_eq!(originals.len(), 2);
+    window.click_on("multiline-text-input", "Note");
+    window.write("A reminder: ");
+    assert!(window.shows("Done", BUTTONS));
+    let written = record(&window);
+    assert_eq!(written.originals, originals);
+
+    window.click("Done");
+    let accepted = record(&window);
+    assert!(accepted.originals.is_empty());
+    assert_eq!(accepted.text("note"), written.text("note"));
+    assert!(!window.shows("Done", BUTTONS));
+
+    window.click("Undo");
+    assert!(window.shows("Done", BUTTONS));
+    assert_eq!(record(&window), written);
+}

@@ -21,12 +21,16 @@ use nesso_host::{
 use rune::{PointerPress, TextEdit};
 use rune_update::machine::View;
 use serde_json::{Value as Json, json};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::{
     env, fs, mem,
     path::{Path, PathBuf},
     process,
     rc::Rc,
+    sync::{
+        atomic::{AtomicU32, Ordering},
+        mpsc,
+    },
+    time::{Duration, Instant},
 };
 
 type Scene = fn(&mut Nesso);
@@ -51,6 +55,12 @@ pub const SCENES: &[(&str, Scene)] = &[
     ("concept", concept),
     ("concept-narrow", |n| {
         concept(n);
+        n.details.pane.set_width(200.0);
+    }),
+    ("note-strip", note_strip),
+    ("note-strip-narrow", |n| {
+        note_strip(n);
+        n.sidebar.set_width(200.0);
         n.details.pane.set_width(200.0);
     }),
     ("concept-menu", |n| {
@@ -522,6 +532,75 @@ fn components(nesso: &mut Nesso) {
 fn concept(nesso: &mut Nesso) {
     sample(nesso);
     select(nesso, "Forgetting curve");
+}
+
+/// Two copies of the same document, written separately and then brought together.
+fn note_strip(nesso: &mut Nesso) {
+    concept(nesso);
+    let folder = nesso.scene.as_ref().expect("the scene has its own folder");
+    let (other, shared) = (folder.join("other"), folder.join("shared"));
+    for path in [&other, &shared] {
+        fs::create_dir(path).expect("a new folder for the scene");
+    }
+    let id = find(nesso, "Forgetting curve");
+    let Phase::Open(storage) = &mut nesso.phase else {
+        panic!("the sample is open");
+    };
+    let copy = folder.with_extension("db");
+    storage
+        .save_copy(copy.clone())
+        .recv()
+        .expect("the writer answers")
+        .expect("the sample is copied");
+    fs::rename(copy, other.join("nesso.db")).expect("the copy becomes the other document");
+    let mut other = Storage::open(&other, || 20, |_| {}).expect("the copy opens");
+    let paragraph = "An easy test is to close the book and try to explain the main idea without looking. \
+                     Come back to it after two days, then try it again without rereading the chapter.";
+    let local = format!("Without review, memories fade.\n\n{paragraph}");
+    let remote = format!(
+        "Without review, memories fade.\n\n{}\n\nTry it with a friend.",
+        paragraph
+            .replace("two days", "three days")
+            .replace("chapter.", "notes.")
+    );
+    let change = |storage: &mut Storage, note| {
+        storage
+            .run(
+                "concept.update",
+                json!({ "id": id, "note": note }),
+                &nesso_host::person(),
+            )
+            .expect("the sample note can be edited");
+    };
+    change(storage, local);
+    change(&mut other, remote);
+    other.link(&shared, None).expect("the other copy links");
+    other.watch(|_| {});
+    other
+        .close()
+        .map_err(|(_, error)| error)
+        .expect("the other copy sends its note");
+    storage.link(&shared, None).expect("the local copy links");
+    let (ready, arrived) = mpsc::channel();
+    storage.watch(move |status| {
+        if status.arrived {
+            ready.send(()).ok();
+        }
+    });
+    let until = Instant::now() + Duration::from_secs(5);
+    while storage
+        .document()
+        .get(&id)
+        .expect("the sample concept")
+        .originals
+        .is_empty()
+    {
+        arrived
+            .recv_timeout(until.saturating_duration_since(Instant::now()))
+            .expect("the sample notes arrive");
+        while storage.receive().is_some() {}
+    }
+    nesso.show();
 }
 
 /// Selects a concept whose name can't have many more characters.

@@ -45,6 +45,7 @@ pub(crate) enum Action {
     Create(&'static str),
     Update,
     Delete,
+    AcceptNote,
     Move(&'static str),
     AddConcept,
     RemoveConcept,
@@ -131,6 +132,14 @@ pub fn commands() -> Vec<Command> {
     }
     let project = param("project", reference("project"), true);
     let concept = param("concept", reference("concept"), true);
+    for name in ["concept", "project"] {
+        commands.push(command(
+            &format!("{name}.accept-note"),
+            &format!("Accept {name} note"),
+            &[param("id", reference(name), true)],
+            Action::AcceptNote,
+        ));
+    }
     commands.extend([
         command(
             "group.move",
@@ -422,6 +431,9 @@ impl Transaction {
             Action::Update => operations.push(Operation::Update {
                 id: id.unwrap_or_default(),
                 fields: params,
+            }),
+            Action::AcceptNote => operations.push(Operation::Accept {
+                id: id.unwrap_or_default(),
             }),
             Action::Delete => {
                 let id = id.unwrap_or_default();

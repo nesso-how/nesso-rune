@@ -124,6 +124,8 @@ concept.delete (Delete concept) id:@concept
 relation.create (Create relation) id?:text source:@concept target:@concept type?:text
 relation.update (Update relation) id:@relation source?:@concept target?:@concept type?:text
 relation.delete (Delete relation) id:@relation
+concept.accept-note (Accept concept note) id:@concept
+project.accept-note (Accept project note) id:@project
 group.move (Move group) before?:@group id:@group
 project.move (Move project) before?:@project group?:@group id:@project
 project.add-concept (Add concept to project) concept:@concept project:@project

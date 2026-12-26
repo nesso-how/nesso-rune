@@ -107,6 +107,13 @@ pub fn text_on(color: Color) -> Color {
     legible(theme_on(color).c.text_base, color, 4.5)
 }
 
+/// The strip, lines and words of a note written on different computers. The word tint is
+/// relative to the field's background, so it doesn't add another 38% on top of the line.
+pub(crate) fn note_review_colors(theme: &Kit) -> [Color; 3] {
+    let bg = theme.c.bg_base;
+    [0xeab3082e, 0x22c55e2e, 0x22c55e61].map(|tint| over(for_blend(Color::srgba(tint), bg), bg))
+}
+
 /// The light or the dark theme, whichever is easier to read on this color.
 pub fn theme_on(color: Color) -> &'static Kit {
     // Under this luminance white has more contrast than black.

@@ -178,6 +178,73 @@ pub(crate) fn apply(
     })
 }
 
+#[test]
+fn accepting_a_note_needs_write_permission_and_undo_restores_the_originals() {
+    use crate::{commands::tests::agent, person};
+    use serde_json::json;
+
+    for kind in ["concept", "project"] {
+        let folder = Folder::new();
+        let mut storage = folder.open().unwrap();
+        let id = id('a');
+        let command = format!("{kind}.accept-note");
+        let params = json!({ "id": *id });
+        apply(
+            &mut storage,
+            vec![create(kind, id.clone(), fields([("name", text("Study"))]))],
+        )
+        .unwrap();
+        let mut other = Document::open("other".into(), []).unwrap();
+        let local = storage.document();
+        other
+            .merge(None, local.seen(), local.marked().clone())
+            .unwrap();
+
+        let write = |note| Operation::Update {
+            id: id.clone(),
+            fields: [("note".into(), Some(text(note)))].into(),
+        };
+        apply(&mut storage, vec![write("local")]).unwrap();
+        other
+            .transaction(NOW, Author::Person, "write".into(), None, |mut change| {
+                let done = change.apply(vec![write("remote")], &Permissions::All);
+                (change, done)
+            })
+            .unwrap();
+        let merged = storage
+            .document_mut()
+            .merge(None, other.seen(), other.marked().clone())
+            .unwrap();
+        storage.write(merged.ids);
+
+        let merged = storage.document().get(&id).unwrap().clone();
+        assert_eq!(merged.originals.len(), 2);
+        let error = storage
+            .run(&command, params.clone(), &agent("reader", &[kind], &[]))
+            .unwrap_err();
+        assert_eq!(
+            error.code,
+            ErrorCode::Core(nesso_core::ErrorCode::PermissionDenied)
+        );
+        storage
+            .run(&command, params, &agent("writer", &[], &[kind]))
+            .unwrap();
+        let local = storage.document();
+        let accepted = local.get(&id).unwrap();
+        assert_eq!(accepted.fields, merged.fields);
+        assert!(accepted.originals.is_empty());
+        other
+            .merge(None, local.seen(), local.marked().clone())
+            .unwrap();
+        assert_eq!(other.get(&id), Some(accepted));
+        assert_eq!(
+            storage.run("history.undo", json!({}), &person()).unwrap()["command"],
+            command
+        );
+        assert_eq!(storage.document().get(&id), Some(&merged));
+    }
+}
+
 pub(super) fn node_type() -> RecordType {
     let field = |name: &str, kind, required| (name.into(), Field { kind, required });
     RecordType {
