@@ -70,7 +70,8 @@ impl Manifest {
         let id = nesso.get("id").and_then(Json::as_str).unwrap_or_default();
         check_name("nesso.id", id)?;
         // The first are commands of the terminal, with those that `PLAN.md` adds.
-        let own = ["help", "mcp", "plugin", "run"].contains(&id) || nesso_types().contains_key(id);
+        let own = ["help", "mcp", "plugin", "run", "window"].contains(&id)
+            || nesso_types().contains_key(id);
         if own || commands().iter().any(|command| owner(&command.id) == id) {
             return Err(format!("nesso.id can't be {id:?}, which is Nesso's"));
         }

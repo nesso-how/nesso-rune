@@ -147,6 +147,9 @@
 
   "agent.title": "{{agent}} vuole usare il documento",
   "agent.text": "Lo vedrebbe tutto, e ciò che legge può arrivare al servizio su cui funziona. Le modifiche si possono annullare finché non chiudi Nesso.",
+  "agent.title-edit": "{{agent}} vuole anche modificare",
+  "agent.text-edit": "Ora può solo leggere. Le modifiche si possono annullare finché non chiudi Nesso.",
+  "agent.allow": "Consenti",
   "agent.refuse": "Rifiuta",
   "agent.read": "Solo lettura",
   "agent.edit": "Lettura e modifica",

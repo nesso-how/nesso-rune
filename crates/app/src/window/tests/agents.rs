@@ -84,7 +84,13 @@ impl Window {
 }
 
 fn asks(window: &Window) -> bool {
-    says(window).contains("claude wants to use the document")
+    let said = says(window);
+    [
+        "claude wants to use the document",
+        "claude wants to edit too",
+    ]
+    .iter()
+    .any(|it| said.contains(it))
 }
 
 /// Runs a command that makes the window ask, and gives this answer.
@@ -138,15 +144,59 @@ fn read_only_and_a_refusal_are_not_asked_again() {
     window.wait(|nesso| matches!(nesso.agents.requests[0].1, Request::Quiet));
     window.quit();
 
-    // Reopened, it asks again. This choice lasts, also for the command that was waiting.
+    // Reopened, it asks again. This choice lasts, also for the command that was waiting. Only
+    // another one asks to edit too.
     let mut window = Window::in_folder(&folder);
     let first = say(&mut window, &folder, CREATE, "Read only");
-    for answer in [first, window.answer_to(terminal(&folder, CREATE))] {
+    let second = say(&mut window, &folder, CREATE, "Refuse");
+    for answer in [first, second, window.answer_to(terminal(&folder, CREATE))] {
         let error = answer.unwrap_err();
         assert!(error.contains("only read"), "{error}");
         assert!(!asks(&window));
     }
     assert_eq!(window.answer_to(terminal(&folder, READ)), Ok("0".into()));
+    window.quit();
+
+    let mut window = Window::in_folder(&folder);
+    say(&mut window, &folder, CREATE, "Allow").unwrap();
+    window.answer_to(terminal(&folder, CREATE)).unwrap();
+    assert_eq!(window.count("concept"), 2);
+    window.quit();
+}
+
+#[test]
+fn an_agent_knows_what_the_person_has_open_and_selected() {
+    let folder = Folder::new("agent-window");
+    let agents = json!({ "agents": { "claude": "edit", "reader": "read" } });
+    fs::create_dir_all(&folder.0).unwrap();
+    fs::write(folder.0.join("settings.json"), agents.to_string()).unwrap();
+    let mut window = Window::in_folder(&folder);
+    let ask = &["window", "--as", "reader"];
+    let nothing = window.answer_to(terminal(&folder, ask)).unwrap();
+    assert_eq!(nothing, r#"{"project":null,"selected":[]}"#);
+    let mut make = |args: &[&str]| {
+        let args = [args, &["--as", "claude"]].concat();
+        let made = window.answer_to(terminal(&folder, &args)).unwrap();
+        let made: Json = serde_json::from_str(&made).unwrap();
+        made["id"].as_str().unwrap().to_owned()
+    };
+    let project = make(&["project", "create", "--name", "Rest"]);
+    let concept = make(&[
+        "concept",
+        "create",
+        "--name",
+        "Sleep",
+        "--project",
+        &project,
+    ]);
+    let (open, selected) = (project.clone(), concept.clone());
+    window.update(|nesso| details::go(nesso, Some(open), [selected]));
+    let answer = window.answer_to(terminal(&folder, ask)).unwrap();
+    let expected = json!({
+        "project": { "id": project, "name": "Rest" },
+        "selected": [{ "id": concept, "type": "concept", "name": "Sleep" }],
+    });
+    assert_eq!(serde_json::from_str::<Json>(&answer).unwrap(), expected);
     window.quit();
 }
 
@@ -277,7 +327,7 @@ fn a_permission_changed_in_the_settings_counts_from_the_next_command() {
         &mut window,
         &[("claude", Some(Access::Read)), ("gpt", None)],
     );
-    let error = window.answer_to(terminal(&folder, CREATE)).unwrap_err();
+    let error = say(&mut window, &folder, CREATE, "Refuse").unwrap_err();
     assert!(error.contains("only read"), "{error}");
 
     window.click("Remove gpt");
