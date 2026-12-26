@@ -97,6 +97,15 @@ fn with_the_window_closed_an_agent_only_reads() {
 }
 
 #[test]
+fn asking_what_a_closed_window_shows_leaves_no_trace() {
+    let terminal = Terminal::new();
+    let files = || fs::read_dir(&terminal.0.0).unwrap().count();
+    let before = files();
+    let error = terminal.run(&["window", "--as", "reader"]).unwrap_err();
+    assert_eq!((error.code, files()), (ErrorCode::WindowClosed, before));
+}
+
+#[test]
 fn a_reader_finds_the_projects_and_what_is_in_them() {
     let terminal = Terminal::new();
     let mut storage = terminal.0.open().unwrap();

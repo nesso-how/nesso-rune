@@ -1,5 +1,5 @@
-//! What the person lets each agent do: the window asks when one has no permission yet, and the
-//! settings change it.
+//! What the person lets each agent do: the window asks when one has no permission yet, or can only
+//! read and wants to edit, and the settings change it.
 
 use crate::{
     details, folders,
@@ -9,7 +9,7 @@ use crate::{
 pub use nesso_host::cli::link::Link;
 use nesso_host::{
     Error,
-    cli::{AboutFolder, Access, Waiting, agents, allow, link},
+    cli::{AboutFolder, Access, Screen, Waiting, agents, allow, link},
 };
 use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::select::SelectState;
@@ -18,7 +18,7 @@ use nesso_ui::{Theme, t};
 use rune::Tx;
 use rune::machine::{Attempt, Effects, Seq};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     mem,
     path::{Path, PathBuf},
     time::Duration,
@@ -121,8 +121,7 @@ pub fn step<C, A: Clone + PartialEq>(
         (Phase::Saving(None, waiting), Event::Saved(_, true)) if !waiting.is_empty() => {
             (Phase::Asked(Vec::new()), all(waiting, &Effect::Late))
         }
-        // The next try asks again only if what is on disk gives no permission: with one there, a
-        // refusal would change nothing.
+        // The next try asks again only if what is on disk isn't enough for it.
         (Phase::Saving(_, waiting), Event::Saved(..)) => {
             (Phase::Quiet, all(waiting, &Effect::Unsaved))
         }
@@ -144,6 +143,8 @@ impl<C, A> Phase<C, A> {
 pub struct Agents {
     /// By agent, in the order they came. The person sees one at a time.
     pub requests: Vec<(String, Phase<Waiting>)>,
+    /// Those that can already read: their request is to edit too.
+    pub reads: BTreeSet<String>,
     attempts: Seq,
     /// [`PATIENCE`], except in tests.
     pub patience: Option<Duration>,
@@ -212,39 +213,67 @@ pub fn change_link(nesso: &mut Nesso, install: bool) {
     });
 }
 
-/// Does what an agent asks with this permission, or first asks the person for one.
+/// Does what an agent asks with this permission, or first asks the person for more.
 pub fn run(nesso: &mut Nesso, command: Waiting, access: Option<Access>, tx: &mut Tx) {
-    // While the document closes, the command is dropped, so its terminal knows that nothing was done.
-    let window::Phase::Open(storage) = &mut nesso.phase else {
+    let Some(command) = run_with(nesso, command, access, tx) else {
         return;
     };
     let agent = command.agent().to_owned();
+    if access == Some(Access::Read) {
+        nesso.agents.reads.insert(agent.clone());
+    } else {
+        nesso.agents.reads.remove(&agent);
+    }
+    let late = agent.clone();
+    let attempt = attempt(nesso, move |nesso, attempt, tx| {
+        on_event(nesso, &late, Event::GiveUp(attempt), tx);
+    });
+    on_event(nesso, &agent, Event::Ask(attempt, command), tx);
+}
+
+/// Gives the command back if this permission isn't enough.
+fn run_with(
+    nesso: &mut Nesso,
+    command: Waiting,
+    access: Option<Access>,
+    tx: &mut Tx,
+) -> Option<Waiting> {
+    // While the document closes, the command is dropped, so its terminal knows that nothing was done.
+    let window::Phase::Open(storage) = &mut nesso.phase else {
+        return None;
+    };
+    let agent = command.agent();
     // What it read on disk can be the permission the person has just taken away.
     let mut requests = nesso.agents.requests.iter();
-    let saving = requests.any(|(it, phase)| *it == agent && matches!(phase, Phase::Saving(..)));
+    let saving = requests.any(|(it, phase)| it == agent && matches!(phase, Phase::Saving(..)));
     let access = access.filter(|_| !saving);
     match command.about_folder(access, &nesso.plugins) {
-        Some(AboutFolder::Load(plugin)) => return folders::load(nesso, command, plugin, tx),
-        Some(AboutFolder::Stop(id)) => return folders::stop(nesso, command, &id),
+        Some(AboutFolder::Load(plugin)) => {
+            folders::load(nesso, command, plugin, tx);
+            return None;
+        }
+        Some(AboutFolder::Stop(id)) => {
+            folders::stop(nesso, command, &id);
+            return None;
+        }
         None => {}
     }
     // Shared, because a command of theirs changes the rest of the window.
     let plugins = nesso.plugins.clone();
-    match command.run(access, &plugins, storage) {
-        Ok(false) => {}
-        Ok(true) => {
-            // Its "Undo" would now undo this change.
-            nesso.done = None;
-            details::show_changes(nesso);
-        }
-        Err(command) => {
-            let late = agent.clone();
-            let attempt = attempt(nesso, move |nesso, attempt, tx| {
-                on_event(nesso, &late, Event::GiveUp(attempt), tx);
-            });
-            on_event(nesso, &agent, Event::Ask(attempt, command), tx);
-        }
+    let screen = Screen {
+        project: nesso.explorer.open.as_deref(),
+        selected: &nesso.details.selected,
+    };
+    let changed = match command.run(access, &screen, &plugins, storage) {
+        Ok(changed) => changed,
+        Err(command) => return Some(command),
+    };
+    if changed {
+        // Its "Undo" would now undo this change.
+        nesso.done = None;
+        details::show_changes(nesso);
     }
+    None
 }
 
 /// The one of a command that starts to wait for the person, with what to do once it has waited enough.
@@ -272,6 +301,10 @@ pub fn drop_waiting(nesso: &mut Nesso) {
 }
 
 pub fn on_event(nesso: &mut Nesso, agent: &str, event: Event<Waiting>, tx: &mut Tx) {
+    if matches!(event, Event::Saved(None, true)) {
+        nesso.agents.reads.remove(agent);
+    }
+    let reads = nesso.agents.reads.contains(agent);
     let requests = &mut nesso.agents.requests;
     let known = requests.iter().position(|(it, _)| it == agent);
     let at = known.unwrap_or_else(|| {
@@ -281,9 +314,14 @@ pub fn on_event(nesso: &mut Nesso, agent: &str, event: Event<Waiting>, tx: &mut 
     for effect in step(&mut requests[at].1, event) {
         match effect {
             Effect::Save(access) => save(nesso, agent.into(), access),
-            Effect::Run(command, access) => run(nesso, command, Some(access), tx),
-            Effect::Refuse(command) => command.refused(),
-            Effect::Late(command) => command.late(),
+            Effect::Run(command, access) => {
+                // The person has just chosen that it only reads, so this doesn't ask for more.
+                if let Some(command) = run_with(nesso, command, Some(access), tx) {
+                    command.read_only();
+                }
+            }
+            Effect::Refuse(command) => command.refused(reads),
+            Effect::Late(command) => command.late(reads),
             Effect::Unsaved(command) => command.unsaved(),
         }
     }
@@ -309,22 +347,32 @@ fn save(nesso: &Nesso, agent: String, access: Option<Access>) {
 pub fn request(nesso: &Nesso, theme: &'static Theme) -> Option<Toast> {
     let mut requests = nesso.agents.requests.iter();
     let (agent, _) = requests.find(|(_, phase)| matches!(phase, Phase::Asked(_)))?;
-    let answers = [
-        (t!("agent.refuse"), None),
-        (t!("agent.read"), Some(Access::Read)),
-        (t!("agent.edit"), Some(Access::Edit)),
-    ];
-    let answers = answers.map(|(label, access)| {
+    let (key, title, text, answers) = if nesso.agents.reads.contains(agent) {
+        let answers = vec![
+            (t!("agent.refuse"), None),
+            (t!("agent.allow"), Some(Access::Edit)),
+        ];
+        let title = t!("agent.title-edit", agent = agent);
+        ("agent-edit", title, t!("agent.text-edit"), answers)
+    } else {
+        let answers = vec![
+            (t!("agent.refuse"), None),
+            (t!("agent.read"), Some(Access::Read)),
+            (t!("agent.edit"), Some(Access::Edit)),
+        ];
+        let title = t!("agent.title", agent = agent);
+        ("agent", title, t!("agent.text"), answers)
+    };
+    let answers = answers.into_iter().map(|(label, access)| {
         let agent = agent.clone();
         answer(label, move |nesso, tx| {
             on_event(nesso, &agent, Event::Answer(access), tx);
         })
     });
     // By agent, so that a press meant for one never answers the next.
-    let key = format!("agent-{agent}");
-    let title = t!("agent.title", agent = agent);
-    let text = Some(t!("agent.text"));
-    Some(toast(theme, &key, Tone::Question, &title, text, answers))
+    let key = format!("{key}-{agent}");
+    let tone = Tone::Question;
+    Some(toast(theme, &key, tone, &title, Some(text), answers))
 }
 
 /// The button for an answer to a request.

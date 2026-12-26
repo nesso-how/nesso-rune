@@ -147,6 +147,9 @@
 
   "agent.title": "{{agent}} wants to use the document",
   "agent.text": "It would see all of it, and what it reads can reach the service it runs on. Changes can be undone until you close Nesso.",
+  "agent.title-edit": "{{agent}} wants to edit too",
+  "agent.text-edit": "Now it can only read. Changes can be undone until you close Nesso.",
+  "agent.allow": "Allow",
   "agent.refuse": "Refuse",
   "agent.read": "Read only",
   "agent.edit": "Read and edit",

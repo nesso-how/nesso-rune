@@ -52,11 +52,11 @@ pub fn no_permission(name: &str) -> Error {
     Error::new(ErrorCode::Core(Core::PermissionDenied), message)
 }
 
-/// For a change, once the person has chosen that it only reads.
+/// For a change by who can only read, until the open window asks the person about it.
 pub fn read_only(name: &str) -> Error {
     let message = format!(
         "The person lets {name} only read, so nothing has changed; don't try again unless they tell \
-         you to, after they let it edit on the Agents page of Nesso"
+         you to: Nesso, if it is open, then asks them whether {name} can edit too"
     );
     Error::new(ErrorCode::Core(Core::PermissionDenied), message)
 }

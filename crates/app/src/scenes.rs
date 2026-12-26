@@ -291,6 +291,11 @@ pub const SCENES: &[(&str, Scene)] = &[
         concept(n);
         ask(n);
     }),
+    ("agent-edit", |n| {
+        concept(n);
+        ask(n);
+        n.agents.reads.insert("claude".into());
+    }),
     ("folder", |n| {
         concept(n);
         let plan = plan(

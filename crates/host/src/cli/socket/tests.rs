@@ -39,7 +39,11 @@ impl Window {
     }
 
     fn run(&mut self, waiting: Waiting, access: Option<Access>) -> Result<bool, Waiting> {
-        waiting.run(access, &self.plugins, &mut self.storage)
+        let screen = Screen {
+            project: None,
+            selected: &[],
+        };
+        waiting.run(access, &screen, &self.plugins, &mut self.storage)
     }
 
     fn concepts(&self) -> usize {
@@ -154,35 +158,32 @@ fn a_command_waits_for_the_first_permission_only() {
         let denied = error.contains("permission-denied") && error.contains(says);
         assert!(denied && !error.contains("settings"), "{error}");
     };
-    // It comes back whole, and runs with what the person gives.
-    let mut ask = |given| {
-        meanwhile(&terminal, &args, || {
-            let (waiting, access) = window.next();
-            assert_eq!(access, None);
-            let waiting = window.run(waiting, access).unwrap_err();
+    // It comes back whole, until the person gives enough.
+    let answer = meanwhile(&terminal, &args, || {
+        let (mut waiting, access) = window.next();
+        assert_eq!(access, None);
+        for access in [None, Some(Access::Read)] {
+            waiting = window.run(waiting, access).unwrap_err();
             assert_eq!(window.concepts(), 0);
-            let changed = window.run(waiting, Some(given)).unwrap();
-            assert_eq!(changed, given == Access::Edit);
-        })
-    };
-    refused(ask(Access::Read), "only read");
-    assert!(ask(Access::Edit).unwrap().is_ok());
+        }
+        assert!(window.run(waiting, Some(Access::Edit)).unwrap());
+    });
+    assert!(answer.unwrap().is_ok());
     assert_eq!(window.concepts(), 1);
     for (reply, says) in [
-        (Waiting::late as fn(_), "ask them to answer in Nesso"),
-        (Waiting::refused, "can't use the document"),
+        (
+            (|it| it.late(false)) as fn(Waiting),
+            "whether gpt can use the document",
+        ),
+        (|it| it.late(true), "whether gpt can edit the document"),
+        (|it| it.refused(false), "can't use the document"),
+        (|it| it.refused(true), "Agents page"),
+        (Waiting::read_only, "then asks them whether gpt can edit"),
         (Waiting::unsaved, "couldn't save"),
     ] {
         let answer = meanwhile(&terminal, &args, || reply(window.next().0));
         refused(answer, says);
     }
-    // Who can only read isn't asked about again.
-    let args = [CREATE, &["reader"]].concat();
-    let answer = meanwhile(&terminal, &args, || {
-        let (waiting, access) = window.next();
-        assert!(!window.run(waiting, access).unwrap());
-    });
-    refused(answer, "only read");
     // Nobody is asked about a name that can't be an agent's.
     let answer = meanwhile(&terminal, &["run", "-e", "1", "--as", "tally"], || {
         let (waiting, access) = window.next();
@@ -268,7 +269,7 @@ fn a_plugin_is_loaded_from_its_folder_once_the_person_agrees() {
             // One that gets there is answered, or this would wait forever.
             while !command.is_finished() {
                 let arrived = window.arrivals.recv_timeout(Duration::from_millis(5));
-                arrived.map(|(waiting, _)| waiting.refused()).ok();
+                arrived.map(|(waiting, _)| waiting.refused(false)).ok();
             }
             command.join().unwrap()
         });
@@ -322,7 +323,7 @@ fn a_plugin_needs_the_window_and_the_permission_to_edit() {
         let answer = meanwhile(&terminal, &args, || {
             let (waiting, access) = window.next();
             assert!(waiting.about_folder(access, &window.plugins).is_none());
-            assert!(!window.run(waiting, access).unwrap());
+            window.run(waiting, access).unwrap_err().refused(true);
         });
         assert!(answer.unwrap().unwrap_err().contains("only read"));
     }
