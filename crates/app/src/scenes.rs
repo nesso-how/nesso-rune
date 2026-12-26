@@ -29,6 +29,7 @@ use std::{
 type Scene = fn(&mut Nesso);
 
 pub const SCENES: &[(&str, Scene)] = &[
+    ("opening", |n| n.logo = Some(f64::INFINITY)),
     ("first-launch", |n| {
         empty(n);
     }),

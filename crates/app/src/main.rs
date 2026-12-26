@@ -19,6 +19,7 @@ mod import;
 mod layout;
 mod messages;
 mod news;
+mod opening;
 mod plugins;
 mod remembered;
 mod scenes;
@@ -123,7 +124,8 @@ fn main() -> ExitCode {
         let handle = app.handle();
         app = app.on_ready(move |_| {
             let (folder, window, refused) = (folder.clone(), window.clone(), refused.clone());
-            handle.update(move |nesso, _| {
+            handle.update(move |nesso, tx| {
+                opening::start(nesso, tx);
                 nesso.import.previous = previous_folder().ok();
                 nesso.open(folder, &window);
                 nesso.refused = refused;
