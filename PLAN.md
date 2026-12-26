@@ -40,11 +40,13 @@ What needs gestures or a real window is merged after its tests and listed here. 
 - In the settings, choose for the backups a folder on an external disk, then open Nesso without the disk: it says so, the document is saved all the same, and connecting the disk and pressing "Retry" makes the backup. The same with a folder on a network share: some may refuse the full flush that `sync` asks for on macOS, and then every backup there would fail.
 - After moving the installed app to another folder, the row of the `nesso` command in the settings says that the link leads elsewhere, and "Install" corrects it.
 - With an older release opened from its dmg, without installing it: the settings offer "Download", which opens the dmg of the new version in the browser.
+- In a synced note with two changed passages, use Next repeatedly with the pointer and keyboard. It should scroll to each passage and then return to the first. On a narrow panel the words wrap and both buttons stay visible; check their tooltips and screen-reader names.
 
 With two Macs:
 
 - In iCloud Drive, and then in Dropbox: a change on one appears on the other within a minute, also after a night asleep. With "Optimize Mac Storage" on and the files removed from the disk, Nesso downloads them again by itself, and the window never waits.
 - One Mac offline for some days while both write, also in the same note: both end up equal.
+- Edit the same concept note and project note on both Macs before they sync. Each Mac marks the other's lines. Edit again with the strip showing, then press Done: the text stays as edited, and both strips disappear when they sync. Use Undo on the Mac that pressed Done, before any other change; check that the strip returns on both.
 - The folder on an external disk: without the disk Nesso says so and doesn't make the folder, and with it again it goes on.
 - Link the second Mac just after making the folder, before anything has arrived: it says that the files aren't there yet, or ends up with the same document.
 - Restore the data folder from Time Machine on one of them: nothing is lost, and the page shows a new computer.
@@ -271,9 +273,8 @@ The CLI, scripts, and the two permissions, read or read and edit, are in `ARCHIT
 
 ### Sync through a folder
 
-Nesso already [exchanges the document](ARCHITECTURE.md#shared-folder) through a folder that a service such as iCloud Drive or Dropbox shares. The note strip and cleanup remain.
+Nesso already [exchanges the document](ARCHITECTURE.md#shared-folder) through a folder that a service such as iCloud Drive or Dropbox shares. Cleanup remains.
 
-- **A note written on two computers before they synced keeps both texts,** merged line by line: a line changed on both is there twice, one under the other, in the same order on every computer. Until someone presses "Done", which counts for every computer, a yellow strip on top of the note's field, like its heading, says so. The lines that came from the other computer are green, and the words that differ a darker green, because a line can be a long paragraph. The strip has two buttons with only an icon: an arrow, "Next", goes from one place to the next, and a tick, "Done", takes the strip and the colors away at once and leaves the text as it is. It doesn't ask first: a message, "Note checked", has "Undo". Editing the note doesn't remove them, or fixing the first place would hide the others. We don't keep the text from before the two changes, so a line deleted or changed on one side only can also come back.
 - **What is deleted stays in the document's file and in the shared folder,** unseen, until there is a real cleanup, which has to know that every computer has read it.
 
 ### Backend

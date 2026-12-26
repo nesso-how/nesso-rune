@@ -5,15 +5,15 @@ use crate::{
     connections::{self, Connections},
     explorer::{self, name},
     filter_panel,
-    messages::Question,
+    messages::{self, Question},
     plugins, search,
     window::{Nesso, panel_button, shortcut},
 };
-use nesso_core::{Document, Id, Record, Visit};
+use nesso_core::{Computer, Document, Id, Record, Visit};
 use nesso_host::{Caller, name_limit, ordered, records};
 use nesso_ui::components::context_menu::{MenuItem, context_menu, menu_button};
 use nesso_ui::components::list_row::ListRow;
-use nesso_ui::components::note_editor::{Note, TextArea, note_editor};
+use nesso_ui::components::note_editor::{Note, OriginalTexts, TextArea, note_editor};
 use nesso_ui::components::panel_header::{back, title, window_header};
 use nesso_ui::components::split_view::{PaneState, pane};
 use nesso_ui::components::text_field::{TextInput, characters_left_beside, field, text_field};
@@ -120,6 +120,13 @@ impl Details {
         self.connections
             .show(document, &self.subjects, &here, !same);
         let subject = self.subject().cloned();
+        if !same {
+            self.note = Note::default();
+        }
+        let originals = subject
+            .as_ref()
+            .and_then(|it| original_texts(it, document.computer()));
+        self.note.set_originals(originals);
         for (field, edit) in [("name", &mut self.name), ("note", &mut self.note.edit)] {
             let text = subject.as_ref().and_then(|record| record.text(field));
             let text = text.unwrap_or_default();
@@ -176,6 +183,28 @@ impl Details {
         }
         language::list(&counts)
     }
+}
+
+fn original_texts(record: &Record, computer: &Computer) -> Option<OriginalTexts> {
+    if record.originals.is_empty() {
+        return None;
+    }
+    let mut here = None;
+    let mut elsewhere = Vec::new();
+    let mut others = BTreeSet::new();
+    for (mark, text) in record.originals.iter().rev() {
+        if &mark.computer == computer {
+            here.get_or_insert_with(|| text.clone().unwrap_or_default());
+        } else {
+            others.insert(&mark.computer);
+            elsewhere.push(text.clone().unwrap_or_default());
+        }
+    }
+    Some(OriginalTexts {
+        here,
+        elsewhere,
+        several: others.len() > 1,
+    })
 }
 
 fn is_concept(record: &Record) -> bool {
@@ -266,6 +295,32 @@ fn save(nesso: &mut Nesso) -> bool {
         storage.run(&command, params.into(), &person)
     });
     saved.is_some()
+}
+
+fn accept_note(nesso: &mut Nesso, tx: &mut Tx) {
+    let Some(subject) = nesso.details.subject().cloned() else {
+        return;
+    };
+    let command = format!("{}.accept-note", subject.type_name);
+    let done = nesso.change(|storage, person| {
+        storage.transaction(&command, person, |change| {
+            // Storage can finish receiving a file before running the command. Don't clear new
+            // originals that weren't there when the person pressed Done.
+            if subject.originals.is_empty()
+                || !change
+                    .document()
+                    .get(&subject.id)
+                    .is_some_and(|now| now.originals == subject.originals)
+            {
+                return Ok(Json::Bool(false));
+            }
+            change.run(&command, json!({ "id": *subject.id }))?;
+            Ok(Json::Bool(true))
+        })
+    });
+    if done == Some(Json::Bool(true)) {
+        messages::say(nesso, t!("notice.note-checked").into(), true, tx);
+    }
 }
 
 /// Opens a project and selects some of its concepts and relations, or none.
@@ -584,10 +639,11 @@ fn texts(details: &Details, theme: &'static Theme) -> Vec<El> {
         note_editor(
             theme,
             t!("note"),
-            &details.note.edit,
+            &details.note,
             note,
             |nesso: &mut Nesso| &mut nesso.details.note,
             changed,
+            accept_note,
         ),
     ]
 }

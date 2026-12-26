@@ -1,20 +1,23 @@
 //! A Markdown text shown formatted. The field edits the source itself, so what is left alone can't
 //! change: its syntax is only hidden on screen, and comes back where the cursor is.
 
-use std::ops::Range;
+use std::{cell::RefCell, ops::Range};
 
 use rune::{
     ClipboardContent, Color, El, FieldMenuContext, InputPress, Key, KeyEvent, LineFill, LineLayout,
-    Mods, PopupItem, PopupMenu, Shortcut, Span, TextEdit, Tx,
+    Mods, PopupItem, PopupMenu, Shortcut, Span, TextEdit, TextHighlight, Tx, col, row, text,
 };
 use rune_markdown::{Event, Tag, TagEnd};
 
 pub use rune_kit::TextArea;
 
+mod review;
 mod writing;
 
-use super::text_field::field;
-use crate::Theme;
+use super::{icon_button::icon_button, text_field::field};
+use crate::{Theme, icons, t, theme::note_review_colors};
+pub use review::OriginalTexts;
+use review::Review;
 use writing::{Format, Marker, events, inner, line_at, lines_of};
 
 /// A text longer than this, about fifty pages, stays plain: formatting it again at every letter
@@ -30,6 +33,18 @@ pub struct Note {
     pub edit: TextEdit,
     /// When the last key was pressed.
     key_at: f64,
+    review: RefCell<Option<Review>>,
+    next: usize,
+}
+
+impl Note {
+    pub fn set_originals(&mut self, originals: Option<OriginalTexts>) {
+        let review = self.review.get_mut();
+        if review.as_ref().map(|it| &it.originals) != originals.as_ref() {
+            *review = originals.map(Review::new);
+            self.next = 0;
+        }
+    }
 }
 
 /// A Markdown text of several lines under its label. It grows with the text, up to a height, then
@@ -38,12 +53,35 @@ pub struct Note {
 pub fn note_editor<S: 'static>(
     theme: &Theme,
     label: &str,
-    edit: &TextEdit,
+    model: &Note,
     input: TextArea,
     note: fn(&mut S) -> &mut Note,
     changed: fn(&mut S),
+    checked: fn(&mut S, &mut Tx),
 ) -> El {
-    let look = Look::of(edit, theme);
+    let edit = &model.edit;
+    let mut look = Look::of(edit, theme);
+    let [yellow, green, word] = note_review_colors(theme);
+    let mut review = model.review.borrow_mut();
+    let mut jumps = Vec::new();
+    if let Some(review) = review.as_mut() {
+        review.show(&edit.text);
+        look.bars.extend(
+            review
+                .lines
+                .iter()
+                .map(|it| LineFill::new(it.start, it.end).bg(green).radius(0.0)),
+        );
+        look.spans.extend(
+            review
+                .words
+                .iter()
+                .map(|it| Span::new(it.start, it.end).bg(word, 2.0)),
+        );
+        jumps.extend(review.places.iter().enumerate().map(|(i, &at)| {
+            TextHighlight::caret(at, Color::TRANSPARENT).key(format!("note-change-{i}"))
+        }));
+    }
     let (links, tasks) = (look.links, look.tasks);
     let write = move |state: &mut S, act: &dyn Fn(&mut Note) -> bool| {
         let done = act(note(state));
@@ -65,7 +103,7 @@ pub fn note_editor<S: 'static>(
         task.is_some_and(|&task| write(state, &|note| writing::toggle_task(&mut note.edit, task)))
     };
     let key = move |state: &mut S, key: &KeyEvent, tx: &mut Tx| {
-        write(state, &|Note { edit, key_at }| {
+        write(state, &|Note { edit, key_at, .. }| {
             if tx.clock() - *key_at > PAUSE {
                 edit.break_history_group();
             }
@@ -109,7 +147,77 @@ pub fn note_editor<S: 'static>(
         .on_key(key)
         .on_input_paste(paste)
         .field_menu(menu, pick);
-    field(theme, label, strike(input.build(theme), &look.strikes))
+    let input = match review.as_ref() {
+        None => strike(input.build(theme), &look.strikes, &[]),
+        Some(review) => {
+            let count = jumps.len();
+            let next = icon_button(&icons::ARROW_DOWN, t!("note.next"))
+                .aria_disabled(count == 0)
+                .press_on_return(true)
+                .on_press(move |state: &mut S, tx: &mut Tx| {
+                    let next = &mut note(state).next;
+                    let place = *next % count;
+                    *next = place + 1;
+                    tx.scroll_center_highlight_in(
+                        "note-review",
+                        "scroll/input",
+                        format!("note-change-{place}"),
+                    );
+                })
+                .build(theme)
+                .key("note-next");
+            let done = icon_button(&icons::CHECK, t!("note.done"))
+                .press_on_return(true)
+                .on_press(checked)
+                .build(theme)
+                .key("note-done");
+            let words = if review.originals.several {
+                t!("note.written-on-several")
+            } else {
+                t!("note.written-on-two")
+            };
+            let words = text(words)
+                .font(theme.ty.ui)
+                .color(theme.c.text_base)
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .wrap_anywhere();
+            let strip = row()
+                .w_full()
+                .center_y()
+                .gap(4.0)
+                .px(8.0)
+                .py(4.0)
+                .fill(yellow)
+                .children([words, next, done]);
+            let metrics = theme
+                .metrics
+                .field
+                .unwrap_or_else(|| rune_kit::FieldMetrics::kit(theme));
+            let radius = metrics.radius;
+            let box_ = col()
+                .key("note-review")
+                .w_full()
+                .radius(radius)
+                .clip_rounded(radius)
+                .fill(theme.c.bg_base)
+                .children([
+                    strip,
+                    strike(input.plain().build(theme), &look.strikes, &jumps),
+                ]);
+            if edit.focused {
+                box_.outline(
+                    metrics.focus_width,
+                    metrics.focus_offset,
+                    theme.c.border_focus,
+                )
+            } else {
+                box_.border(1.0, theme.c.border_base)
+            }
+        }
+    };
+    field(theme, label, input)
 }
 
 /// What a key does here and not in any other field. False if nothing.
@@ -143,11 +251,12 @@ fn shortcut(key: char) -> Shortcut {
     shortcut.expect("a letter or a digit makes a shortcut")
 }
 
-/// `TextArea` can't strike a text through, but the field inside it can.
-fn strike(mut el: El, ranges: &[Strike]) -> El {
+/// Decorations that `TextArea` doesn't pass to the field inside it.
+fn strike(mut el: El, ranges: &[Strike], jumps: &[TextHighlight]) -> El {
     let children = std::mem::take(&mut el.children).into_iter();
-    el.children = children.map(|child| strike(child, ranges)).collect();
+    el.children = children.map(|child| strike(child, ranges, jumps)).collect();
     el.strikes(ranges.iter().copied())
+        .text_highlights(jumps.iter().cloned())
 }
 
 type Strike = (usize, usize, Option<Color>);

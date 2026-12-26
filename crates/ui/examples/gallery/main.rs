@@ -20,7 +20,7 @@ use nesso_ui::components::icon_button::{icon_button, toggle_button};
 use nesso_ui::components::link::link;
 use nesso_ui::components::list_row::ListRow;
 use nesso_ui::components::logo::logo;
-use nesso_ui::components::note_editor::{Note, TextArea, note_editor};
+use nesso_ui::components::note_editor::{Note, OriginalTexts, TextArea, note_editor};
 use nesso_ui::components::note_view::note_view;
 use nesso_ui::components::panel_header::{back, panel_header, title};
 use nesso_ui::components::progress::progress;
@@ -113,6 +113,26 @@ const SCENES: &[(&str, Open)] = &[
     ("note-editor-narrow", |g| {
         g.show(note_editors);
         g.right.pane.set_width(200.0);
+    }),
+    ("note-editor-review", |g| {
+        g.show(|g, theme, _| {
+            col().w(g.right.pane.width()).child(note_in_gallery(
+                theme,
+                "Note",
+                &g.note,
+                State::Rest,
+            ))
+        });
+        g.note.edit = TextEdit::new(
+            "Trees open their leaves in April.\nTrees open their leaves in May.\n\nThe first shoots are small.",
+        );
+        g.note.set_originals(Some(OriginalTexts {
+            here: Some("Trees open their leaves in April.".into()),
+            elsewhere: vec![
+                "Trees open their leaves in May.\n\nThe first shoots are small.".into(),
+            ],
+            several: false,
+        }));
     }),
     ("note-view", |g| g.show(note_views)),
     ("progress", |g| g.show(progress_bars)),
@@ -319,23 +339,30 @@ fn note_editors(g: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {
     let tall = TextEdit::new([words, lists].join("\n\n"));
     let [empty, words, lists] = ["", words, lists].map(TextEdit::new);
     let editor = |label, edit, state| {
-        let input = TextArea::new(edit).placeholder("Write it in your own words");
-        note_editor(
-            theme,
-            label,
-            edit,
-            input.state(state),
-            |g: &mut Gallery| &mut g.note,
-            |_| {},
-        )
+        let mut note = Note::default();
+        note.edit = edit;
+        note_in_gallery(theme, label, &note, state)
     };
     col().w(g.right.pane.width()).gap(16.0).children([
-        editor("Empty", &empty, State::Rest),
-        editor("Focus", &focus, State::Focus),
-        editor("Words", &words, State::Rest),
-        editor("Lists", &lists, State::Rest),
-        editor("Tallest", &tall, State::Rest),
+        editor("Empty", empty, State::Rest),
+        editor("Focus", focus, State::Focus),
+        editor("Words", words, State::Rest),
+        editor("Lists", lists, State::Rest),
+        editor("Tallest", tall, State::Rest),
     ])
+}
+
+fn note_in_gallery(theme: &Theme, label: &str, note: &Note, state: State) -> El {
+    let input = TextArea::new(&note.edit).placeholder("Write it in your own words");
+    note_editor(
+        theme,
+        label,
+        note,
+        input.state(state),
+        |g: &mut Gallery| &mut g.note,
+        |_| {},
+        |g, _| g.note.set_originals(None),
+    )
 }
 
 fn list_rows(_: &Gallery, theme: &'static Theme, _: &mut Vec<El>) -> El {

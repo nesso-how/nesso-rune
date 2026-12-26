@@ -7,6 +7,10 @@
   "graph": "Grafo",
   "name": "Nome",
   "note": "Nota",
+  "note.written-on-two": "Scritta su due computer: in verde il testo dell'altro",
+  "note.written-on-several": "Scritta su computer diversi: in verde il testo degli altri",
+  "note.next": "Avanti",
+  "note.done": "Fatto",
   "paste": "Incolla",
   "open": "Apri",
   "redo": "Ripeti",
@@ -144,6 +148,7 @@
   "notice.done": "{{what}}: fatto",
   "notice.saved": "{{name}} salvato",
   "notice.restored": "Copia ripristinata: {{date}}",
+  "notice.note-checked": "Nota controllata",
   "notice.not-restored": "I dati di {{plugins}} hanno cambiato formato dopo quella copia: restano quelli di adesso, tranne ciò che apparteneva a elementi che la copia non ha.",
 
   "agent.title": "{{agent}} vuole usare il documento",
