@@ -33,6 +33,7 @@ mod search;
 mod sections;
 mod selection;
 mod settings;
+mod sync;
 mod updates;
 
 /// A project of the sample.

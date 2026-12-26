@@ -55,6 +55,10 @@ pub struct Details {
 }
 
 impl Details {
+    pub fn editors(&self) -> [&TextEdit; 2] {
+        [&self.name, &self.note.edit]
+    }
+
     pub fn new() -> Self {
         Self {
             pane: pane(320.0),

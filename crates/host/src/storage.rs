@@ -85,6 +85,8 @@ pub struct Storage {
     /// Who follows the shared folder, and what does it now if there is one.
     watcher: Option<Tell>,
     exchange: Option<Running>,
+    /// What came back while a change or an action took in the rest of an arrival.
+    returned: Vec<(nesso_core::Id, nesso_core::Computer)>,
 }
 
 /// Tries again for ten seconds while the document is in use: whoever has it may be opening it,
@@ -139,6 +141,7 @@ impl Storage {
             changes: 0,
             watcher: None,
             exchange: None,
+            returned: Vec::new(),
         };
         if let Some(moved) = moved {
             storage.send(Message::Write([moved].into()));

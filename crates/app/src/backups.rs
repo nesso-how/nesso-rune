@@ -179,7 +179,7 @@ fn work(nesso: &mut Nesso, what: Option<(Wanted, PathBuf)>) {
 
 pub fn view(nesso: &Nesso, theme: &'static Theme, _: &mut Vec<El>) -> El {
     let Backups { phase, shown } = &nesso.backups;
-    let busy = !matches!(phase, Phase::Idle);
+    let busy = !matches!(phase, Phase::Idle) || !matches!(nesso.phase, Document::Open(_));
     let button = |label, wanted| {
         Button::new(label)
             .variant(ButtonVariant::Outline)

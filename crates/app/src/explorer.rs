@@ -21,7 +21,9 @@ use nesso_ui::components::tree::{
     self, Drag, DropMark, RowExtras, Tree, TreeItem, TreeModel, TreeRow,
 };
 use nesso_ui::{Theme, icons, plural, t};
-use rune::{El, Icon, InputBudget, Key, KeyEvent, PointerPress, Tx, col, el, icon, row, text};
+use rune::{
+    El, Icon, InputBudget, Key, KeyEvent, PointerPress, TextEdit, Tx, col, el, icon, row, text,
+};
 use serde_json::json;
 use std::{mem, sync::Arc};
 
@@ -161,14 +163,8 @@ impl Explorer {
         if let Some(cursor) = cursor {
             self.rows.select(&cursor);
         }
-        if let Some((row, name)) = written
-            && self.rows.begin_edit(&row, "")
-        {
-            // Its field is still there, and has the focus already.
-            self.rows.take_edit_focus_request();
-            if let Some(editor) = self.rows.editor_mut() {
-                *editor = name;
-            }
+        if let Some((row, name)) = written {
+            self.keep_rename(&row, name);
         }
         self.open.take_if(|id| document.get(id).is_none());
         self.concepts = records(document, "concept", None).len();
@@ -188,6 +184,20 @@ impl Explorer {
                 .begin_edit(row, record.text("name").unwrap_or_default());
             if let Some(name) = self.rows.editor_mut() {
                 name.set_input_budget(Some(InputBudget::chars(name_limit(&record.type_name))));
+            }
+        }
+    }
+
+    pub fn editor(&self) -> Option<&TextEdit> {
+        self.rows.editor()
+    }
+
+    fn keep_rename(&mut self, row: &str, name: TextEdit) {
+        if self.rows.begin_edit(row, "") {
+            // Its field is still there, and has the focus already.
+            self.rows.take_edit_focus_request();
+            if let Some(editor) = self.rows.editor_mut() {
+                *editor = name;
             }
         }
     }
@@ -333,7 +343,7 @@ fn on_drag(nesso: &mut Nesso, event: Drag, _: &mut Tx) {
     }
 }
 
-fn set_name(nesso: &mut Nesso, row: &str, name: &str) {
+fn set_name(nesso: &mut Nesso, row: &str, name: &str) -> bool {
     let name = name.trim();
     let record = nesso.explorer.record(row).cloned();
     // As in the panel, spaces around an imported name aren't a change.
@@ -341,19 +351,29 @@ fn set_name(nesso: &mut Nesso, row: &str, name: &str) {
     if let Some(record) = record.filter(|it| !name.is_empty() && is_new(it)) {
         let command = format!("{}.update", record.type_name);
         let params = json!({ "id": &*record.id, "name": name });
-        nesso.commit(|storage, person| storage.run(&command, params, person));
+        return nesso
+            .commit(|storage, person| storage.run(&command, params, person))
+            .is_some();
     }
+    true
 }
 
-/// Keeps the name being written, as leaving its field does.
-pub fn finish_rename(nesso: &mut Nesso) {
-    if let Some(name) = nesso.explorer.rows.editor_mut() {
-        // An accent or a word still being composed isn't in the text yet.
-        name.finish_composition();
+/// Keeps the name being written, or leaves the editor in place if it can't be saved.
+pub fn finish_rename(nesso: &mut Nesso) -> bool {
+    let rows = &mut nesso.explorer.rows;
+    let Some(editor) = rows.editor_mut() else {
+        return true;
+    };
+    editor.finish_composition();
+    let editor = editor.clone();
+    let Some(row) = rows.cancel_edit() else {
+        return true;
+    };
+    if set_name(nesso, &row, &editor.text) {
+        return true;
     }
-    if let Some((row, name)) = nesso.explorer.rows.take_edit() {
-        set_name(nesso, &row, &name);
-    }
+    nesso.explorer.keep_rename(&row, editor);
+    false
 }
 
 fn delete(nesso: &mut Nesso, row: &str) {
@@ -467,7 +487,9 @@ fn rows(nesso: &Nesso, theme: &'static Theme) -> El {
         let project = row.strip_prefix(PINNED_ROW).unwrap_or(row);
         details::go(nesso, Some(project.into()), None);
     })
-    .on_rename(|nesso: &mut Nesso, row, name, _| set_name(nesso, row, name))
+    .on_rename(|nesso: &mut Nesso, row, name, _| {
+        set_name(nesso, row, name);
+    })
     .on_menu(|nesso: &mut Nesso, row, at, _| open_menu(nesso, row, at))
     .on_drag_payload(|nesso: &Nesso, row| {
         let movable = nesso.explorer.is_movable(row);

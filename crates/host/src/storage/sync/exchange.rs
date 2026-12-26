@@ -4,8 +4,10 @@
 
 use super::{
     super::{Clock, Message, database},
+    Storage,
     file::{self, Group, Head, Unreadable},
-    folder::{Entry, Files, Stamp, elected, list, open, stamp, write},
+    folder::{Entry, Files, Stamp, check_placeholders, elected, list, open, stamp, write},
+    no_folder, not_ready,
 };
 use crate::{Error, commands::new_id, error::disk};
 use nesso_core::{Computer, MOST_AHEAD, Name, Seen};
@@ -36,6 +38,8 @@ const MOST_FILES: usize = 1_000;
 pub struct Status {
     /// Empty if there is none.
     pub folder: PathBuf,
+    /// The last completed check, on this computer's clock.
+    pub checked: Option<i64>,
     /// Why nothing is exchanged. Everything else goes on.
     pub trouble: Option<Trouble>,
     /// There are changes to send.
@@ -44,6 +48,8 @@ pub struct Status {
     pub arrived: bool,
     /// The others.
     pub computers: Vec<Linked>,
+    /// The last change on this computer.
+    pub local_last: Option<i64>,
     /// How many records of each type wait for the plugin with their declaration.
     pub waiting: Vec<(Name, usize)>,
     /// Why what waited for a declaration that is now the one here can't be taken in. It goes on
@@ -198,6 +204,33 @@ pub struct Exchange {
     /// All of it, not only what is new.
     all: bool,
     poll: i64,
+    checked: Option<i64>,
+}
+
+pub(super) struct Removal {
+    folder: PathBuf,
+    computer: Computer,
+    before: BTreeMap<PathBuf, Stamp>,
+    last: i64,
+}
+
+impl Removal {
+    pub(super) fn delete(self) -> Result<(), Error> {
+        let files = list(&self.folder)?
+            .remove(&self.computer)
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+        let path = self.folder.join(&*self.computer);
+        check_placeholders(&path, self.last)?;
+        if files.values().any(|entry| {
+            let now = stamp(&entry.path);
+            now.is_none() || self.before.get(&entry.path) != Some(&now)
+        }) {
+            return Err(io::Error::other("the computer's files changed during removal").into());
+        }
+        // A computer that still writes after this check will send everything again.
+        fs::remove_dir_all(path)?;
+        Ok(())
+    }
 }
 
 /// What the document knows of the folder.
@@ -269,7 +302,75 @@ impl Exchange {
             sending: Sending::now(0),
             all: false,
             poll: 0,
+            checked: None,
         }
+    }
+
+    pub(super) fn save_for_removal(
+        &mut self,
+        storage: &mut Storage,
+        computer: &Computer,
+    ) -> Result<Removal, Error> {
+        self.load()?;
+        let folder = self
+            .link
+            .folder
+            .clone()
+            .ok_or_else(|| no_folder(Path::new("")))?;
+        let files = list(&folder)?
+            .remove(computer)
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+        let before = files
+            .values()
+            .map(|it| (it.path.clone(), stamp(&it.path)))
+            .collect();
+        let target = BTreeMap::from([(computer.clone(), files)]);
+        while let Some((_, mut arrival)) = self.look(&target) {
+            while let Arrival::Records { groups, seen, done } = arrival {
+                let mut returned = Vec::new();
+                let part = storage.take_in(groups, seen, done, &mut returned);
+                storage.returned.extend(returned);
+                let Some(rest) = part? else { break };
+                arrival = rest;
+            }
+            self.load()?;
+        }
+        // `look` can also mark files as read without handing anything over.
+        self.load()?;
+        let last = self.read.get(computer).map_or(0, |it| it.0);
+        check_placeholders(&folder.join(&**computer), last)?;
+        if let Some(delay) = self.delay(computer, &target[computer]) {
+            return Err(not_ready(match delay {
+                Delay::Waiting => Unreadable::Partial,
+                Delay::NewerNesso => Unreadable::Newer,
+                Delay::Damaged { reason, .. } => Unreadable::Damaged(reason),
+                Delay::Clock(_) => Unreadable::Damaged("its clock is too far ahead".into()),
+                Delay::OtherDocument { .. } => {
+                    Unreadable::Damaged("it belongs to another document".into())
+                }
+            }));
+        }
+        if self.seen.values().any(|time| *time > self.latest_allowed()) {
+            return Err(not_ready(Unreadable::Damaged(
+                "check the date on this computer first".into(),
+            )));
+        }
+        self.all = true;
+        let own = list(&folder)?
+            .remove(&self.link.computer)
+            .unwrap_or_default();
+        self.send(&folder, &own)?;
+        if self.all {
+            return Err(not_ready(Unreadable::Partial));
+        }
+        // The full file's directory may itself have just been created.
+        super::super::backup::sync(&folder)?;
+        Ok(Removal {
+            folder,
+            computer: computer.clone(),
+            before,
+            last,
+        })
     }
 
     fn on_disk<T: Send + 'static>(
@@ -329,6 +430,7 @@ impl Exchange {
                 Ok(trouble) => trouble,
                 Err(error) => Some(Trouble::Failed(error)),
             };
+            self.checked = self.link.folder.as_ref().map(|_| (self.clock)());
             self.poll = self.poll.max(now + POLL);
             if self.sending.due() <= now {
                 // It couldn't: later.
@@ -433,6 +535,7 @@ impl Exchange {
             self.sending = Sending::now(now);
         }
         if self.sending.due() <= now {
+            self.report();
             self.send(&folder, &own)?;
         }
         Ok(None)
@@ -597,10 +700,12 @@ impl Exchange {
     fn report(&mut self) {
         let now = Status {
             folder: self.link.folder.clone().unwrap_or_default(),
+            checked: self.checked,
             trouble: self.trouble.clone(),
             sending: !matches!(self.sending, Sending::Nothing),
             arrived: !matches!(self.handed, Handed::Nothing),
             computers: self.computers.clone(),
+            local_last: self.seen.get(&self.link.computer).copied(),
             waiting: self.waiting.clone(),
             rejected: self.rejected.clone(),
         };

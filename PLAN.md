@@ -41,13 +41,16 @@ What needs gestures or a real window is merged after its tests and listed here. 
 - After moving the installed app to another folder, the row of the `nesso` command in the settings says that the link leads elsewhere, and "Install" corrects it.
 - With an older release opened from its dmg, without installing it: the settings offer "Download", which opens the dmg of the new version in the browser.
 
-Once the settings page can link a folder, with two Macs:
+With two Macs:
 
 - In iCloud Drive, and then in Dropbox: a change on one appears on the other within a minute, also after a night asleep. With "Optimize Mac Storage" on and the files removed from the disk, Nesso downloads them again by itself, and the window never waits.
 - One Mac offline for some days while both write, also in the same note: both end up equal.
 - The folder on an external disk: without the disk Nesso says so and doesn't make the folder, and with it again it goes on.
 - Link the second Mac just after making the folder, before anything has arrived: it says that the files aren't there yet, or ends up with the same document.
 - Restore the data folder from Time Machine on one of them: nothing is lost, and the page shows a new computer.
+- Keep writing in a note while a change arrives: sync waits while you type. Leave the field or stop typing for 30 seconds with the cursor still there: the edit is saved and sync continues. While one Mac is offline, delete a concept on the other and change it on the offline Mac. Reconnect and check that the concept and its relations return with one persistent message.
+- With both Macs already holding notes, try each choice in the shared-folder question. Check that using the folder leaves a backup, and that adding both keeps both sets of concepts.
+- Go back to a backup while linked and see the other Mac go back too. Remove the other Mac from Sync, then use it again and see it reappear. Try Send again when the other Mac has an unreadable sync file.
 
 ### Technical trials
 
@@ -268,18 +271,10 @@ The CLI, scripts, and the two permissions, read or read and edit, are in `ARCHIT
 
 ### Sync through a folder
 
-The host already [exchanges the document](ARCHITECTURE.md#shared-folder) through a folder that a service such as iCloud Drive or Dropbox shares, as in the current Nesso. What is left is what the person sees: the settings page, the strip on notes, and some messages.
+Nesso already [exchanges the document](ARCHITECTURE.md#shared-folder) through a folder that a service such as iCloud Drive or Dropbox shares. The note strip and cleanup remain.
 
-- **Not encrypted by us:** protecting the folder is left to the service, and Nesso says so when it is set up.
 - **A note written on two computers before they synced keeps both texts,** merged line by line: a line changed on both is there twice, one under the other, in the same order on every computer. Until someone presses "Done", which counts for every computer, a yellow strip on top of the note's field, like its heading, says so. The lines that came from the other computer are green, and the words that differ a darker green, because a line can be a long paragraph. The strip has two buttons with only an icon: an arrow, "Next", goes from one place to the next, and a tick, "Done", takes the strip and the colors away at once and leaves the text as it is. It doesn't ask first: a message, "Note checked", has "Undo". Editing the note doesn't remove them, or fixing the first place would hide the others. We don't keep the text from before the two changes, so a line deleted or changed on one side only can also come back.
-- **Deleted on one computer and changed on another before they synced, it comes back,** with what hung from it, such as its relations and its place on the map, and a short message says why, one for all that came back together. It stays until it is closed, because it can arrive while nobody is looking.
-- **Linking a computer when both it and the folder have a document, Nesso asks:** "Use the one in the folder", after a backup of this one, or "Add mine to it", which can give two concepts with the same name, because Nesso can't know whether they are the same.
-- **Going back to a backup takes every linked computer back,** and the dialog says so when sync is on.
-- **What is deleted stays in the document's file and in the shared folder,** unseen, until there is a real cleanup, which has to know that every computer has read it. The sync page says so.
-- **The settings have a "Sync" page, after "Backup":** how things are now, the shared folder, the computers with the date of their last change, and "Stop syncing", which leaves the document and the folder as they are. The folder is looked at every few seconds, so there is no "Retry".
-- **When sync stops, a message says so outside the settings too,** as for a missing backup: why, and that the changes are saved here. Once for each problem, and not if it is over in a moment, such as a folder that comes right back.
-- **"Remove", next to each other computer,** is for one no longer in use: it takes in what is left from it, sends a full file, and deletes its folder. If it is still in use it appears again by itself.
-- **"Send again", always on the page,** writes the whole document again, for when another computer can't read the files of this one.
+- **What is deleted stays in the document's file and in the shared folder,** unseen, until there is a real cleanup, which has to know that every computer has read it.
 
 ### Backend
 

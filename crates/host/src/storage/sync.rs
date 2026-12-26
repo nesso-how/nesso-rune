@@ -51,8 +51,6 @@ pub(super) struct Running {
     arrivals: Receiver<Arrival>,
     /// What is being taken in, a part at a time.
     arriving: Option<Arrival>,
-    /// What came back in the parts that nobody asked for.
-    returned: Vec<(Id, Computer)>,
     /// Fewer than [`PART`] in some tests.
     part: usize,
     writes: Writes,
@@ -100,7 +98,6 @@ impl Storage {
             events,
             arrivals,
             arriving: None,
-            returned: Vec::new(),
             part: PART,
             writes: writes.clone(),
             thread: None,
@@ -133,10 +130,14 @@ impl Storage {
     /// once there is nothing more. The document is valid after each. Not while someone is writing:
     /// it drops the undo steps of what it changes.
     pub fn receive(&mut self) -> Option<Vec<(Id, Computer)>> {
-        let running = self.exchange.as_mut()?;
-        let mut returned = mem::take(&mut running.returned);
-        let next = || running.arrivals.try_recv().ok();
-        let Some(arrival) = running.arriving.take().or_else(next) else {
+        let mut returned = mem::take(&mut self.returned);
+        let arrival = self.exchange.as_mut().and_then(|running| {
+            running
+                .arriving
+                .take()
+                .or_else(|| running.arrivals.try_recv().ok())
+        });
+        let Some(arrival) = arrival else {
             return (!returned.is_empty()).then_some(returned);
         };
         let taken = match arrival {
@@ -168,10 +169,7 @@ impl Storage {
             .as_ref()
             .is_some_and(|it| it.arriving.is_some())
         {
-            let returned = self.receive().unwrap_or_default();
-            if let Some(running) = &mut self.exchange {
-                running.returned = returned;
-            }
+            self.returned = self.receive().unwrap_or_default();
         }
     }
 
@@ -358,6 +356,7 @@ impl Storage {
         if empty {
             document.start_over(computer.clone());
             self.changes += 1;
+            self.returned.clear();
         } else {
             document.move_to(computer.clone());
         }
@@ -395,6 +394,26 @@ impl Storage {
     /// Sends the whole document, for a computer that can't read some file of this one.
     pub fn send_everything(&self) {
         self.tell(Event::SendAll);
+    }
+
+    /// Takes in what is left from a computer and puts it in a full file before removing its folder.
+    pub fn remove_computer(&mut self, computer: &Computer) -> Result<(), Error> {
+        if computer == self.document.computer() {
+            return Err(Error::new(
+                ErrorCode::InvalidParameter,
+                "Choose another synced computer",
+            ));
+        }
+        self.paused(|storage| {
+            let mut exchange = Exchange::new(
+                Writes::new(storage.queue.clone()),
+                channel().0,
+                storage.clock.clone(),
+                Arc::new(|_| {}),
+            );
+            exchange.name = computer_name();
+            exchange.save_for_removal(storage, computer)?.delete()
+        })
     }
 
     /// After the clock was far ahead: writes again, with the date of now, all that is dated later
@@ -465,22 +484,22 @@ fn no_folder(folder: &Path) -> Error {
 }
 
 fn not_ready(error: Unreadable) -> Error {
-    let (code, message) = match error {
-        Unreadable::Newer => (
+    match error {
+        Unreadable::Newer => Error::new(
             ErrorCode::NewerFormat,
-            "This folder was written by a newer Nesso; update this one to use it".into(),
+            "This folder was written by a newer Nesso; update this one to use it",
         ),
-        Unreadable::Partial => (
+        Unreadable::Partial => Error::new(
             ErrorCode::FolderNotReady,
-            "The files of the other computers haven't arrived yet; try again in a moment".into(),
+            "The files of the other computers haven't arrived yet; try again in a moment",
         ),
-        Unreadable::Damaged(reason) => (
-            ErrorCode::FolderNotReady,
-            format!(
-                "The files in this folder can't be read ({reason}); have the other computer send \
+        Unreadable::Damaged(reason) => {
+            Error::because(ErrorCode::FolderNotReady, reason, |reason| {
+                format!(
+                    "The files in this folder can't be read ({reason}); have the other computer send \
                  everything again"
-            ),
-        ),
-    };
-    Error::new(code, message)
+                )
+            })
+        }
+    }
 }

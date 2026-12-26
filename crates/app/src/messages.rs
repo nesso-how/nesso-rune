@@ -5,13 +5,13 @@ use crate::{
     backups::{in_home, restore_key},
     details,
     explorer::{self, name},
-    folders, news, settings, updates,
+    folders, news, settings, sync, updates,
     window::{Event, Nesso, NotOpen, Phase, Restored, Start, now},
 };
 use nesso_core::Id;
 use nesso_host::{
     Error, ErrorCode,
-    storage::{Backup, Recovery},
+    storage::{Backup, Choice, Linked, Recovery},
 };
 use nesso_ui::components::button::{Button, ButtonVariant};
 use nesso_ui::components::checkbox::Checkbox;
@@ -59,6 +59,12 @@ pub enum Question {
     /// There is a backup to restore, made at this time.
     StartFromEmpty(String),
     Restore(Backup),
+    SyncReplace {
+        path: PathBuf,
+        names: Vec<String>,
+    },
+    SyncRemove(Linked),
+    SyncClock,
 }
 
 pub fn question(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
@@ -139,6 +145,28 @@ pub fn question(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
                 t!("question.restore.text", date = date),
             )
         }
+        Question::SyncReplace { names, .. } => {
+            yes = t!("sync.use-folder");
+            let names: Vec<_> = names.iter().filter(|it| !it.is_empty()).cloned().collect();
+            let text = if names.is_empty() {
+                t!("sync.replace-unknown").into()
+            } else {
+                t!("sync.replace-text", computers = language::list(&names))
+            };
+            (t!("sync.replace-title").into(), text)
+        }
+        Question::SyncRemove(computer) => {
+            yes = t!("sync.remove");
+            let name = sync::computer_name(computer);
+            (
+                t!("sync.remove-title", computer = name),
+                t!("sync.remove-help").into(),
+            )
+        }
+        Question::SyncClock => {
+            yes = t!("sync.send");
+            (t!("sync.clock").into(), t!("sync.clock-help").into())
+        }
     };
     let toggle = |nesso: &mut Nesso| {
         if let Some(
@@ -152,22 +180,52 @@ pub fn question(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
         let checkbox = Checkbox::new(on).label(label).wrap();
         checkbox.on_toggle(toggle).build(theme)
     });
-    let buttons = [
-        Button::new(no)
+    let extra = choice.or_else(|| {
+        (matches!(question, Question::Restore(_)) && sync::folder(nesso).is_some()).then(|| {
+            rune::text(t!("question.restore.sync"))
+                .font(theme.ty.ui)
+                .wrap()
+                .color(theme.c.text_base)
+        })
+    });
+    let no = Button::new(no)
+        .variant(ButtonVariant::Outline)
+        .on_press(close)
+        .build(theme);
+    let yes = Button::new(yes)
+        .variant(ButtonVariant::Submit)
+        .on_press(confirm)
+        .build(theme);
+    let add = matches!(question, Question::SyncReplace { .. }).then(|| {
+        Button::new(t!("sync.add-mine"))
             .variant(ButtonVariant::Outline)
-            .on_press(close)
-            .build(theme),
-        Button::new(yes)
-            .variant(ButtonVariant::Submit)
-            .on_press(confirm)
-            .build(theme),
-    ];
-    confirmation("question", &title, &text, choice, buttons)
+            .on_press(|nesso: &mut Nesso, tx: &mut Tx| choose_document(nesso, Choice::AddMine, tx))
+            .build(theme)
+    });
+    let dialog = confirmation(
+        "question",
+        &title,
+        &text,
+        extra,
+        [no].into_iter().chain(add).chain([yes]),
+    );
+    let dialog = if matches!(question, Question::SyncReplace { .. }) {
+        dialog.width(540.0)
+    } else {
+        dialog
+    };
+    dialog
         .open(true)
         .focus_return(match question {
             Question::DeleteSelected { .. } => details::MENU.to_owned(),
             Question::StartFromEmpty(_) => START.into(),
             Question::Restore(backup) => restore_key(backup),
+            Question::SyncReplace { path, .. } if sync::folder(nesso) == Some(path) => {
+                sync::RESOLVE.into()
+            }
+            Question::SyncReplace { .. } => sync::FOLDER.into(),
+            Question::SyncRemove(computer) => sync::remove_key(&computer.id),
+            Question::SyncClock => sync::CLOCK.into(),
             _ => explorer::KEY.into(),
         })
         .on_close(close)
@@ -191,7 +249,20 @@ fn confirm(nesso: &mut Nesso, tx: &mut Tx) {
         Some(Question::Unsaved(_)) => tx.quit(),
         Some(Question::StartFromEmpty(_)) => nesso.handle(Event::Replace(Start::Empty), tx),
         Some(Question::Restore(backup)) => nesso.restore(backup, tx),
+        Some(Question::SyncRemove(computer)) => {
+            sync::work(nesso, sync::Work::Remove(computer.id), tx)
+        }
+        Some(Question::SyncClock) => sync::work(nesso, sync::Work::WriteAgain, tx),
+        Some(Question::SyncReplace { path, .. }) => {
+            sync::work(nesso, sync::Work::Link(path, Some(Choice::UseFolder)), tx)
+        }
         None => {}
+    }
+}
+
+fn choose_document(nesso: &mut Nesso, choice: Choice, tx: &mut Tx) {
+    if let Some(Question::SyncReplace { path, .. }) = nesso.question.take() {
+        sync::work(nesso, sync::Work::Link(path, Some(choice)), tx);
     }
 }
 
@@ -326,6 +397,7 @@ pub fn toasts(nesso: &Nesso, theme: &'static Theme, window: (f32, f32)) -> El {
         let toast = toast(theme, "refused", Tone::Warning, title, Some(why), []);
         toast.on_close(|nesso: &mut Nesso| nesso.refused = None)
     });
+    let [sync_stopped, sync_returned] = sync::notices(nesso, theme);
     let shown = [
         problem("save", t!("notice.save"), &nesso.problems.save),
         problem("backup", t!("notice.backup"), &nesso.problems.backup),
@@ -333,6 +405,8 @@ pub fn toasts(nesso: &Nesso, theme: &'static Theme, window: (f32, f32)) -> El {
         nesso.done.as_ref().map(|done| done.toast(theme)),
         news::notice(nesso, theme),
         updates::notice(nesso, theme),
+        sync_stopped,
+        sync_returned,
         // Last, at the bottom: when another goes away this doesn't move under the pointer.
         agents::request(nesso, theme).or_else(|| folders::request(nesso, theme)),
     ];
@@ -391,12 +465,13 @@ pub enum About {
     Document,
     /// One of the previous Nesso, to import.
     Backup,
+    Sync,
 }
 
 /// The errors a person can meet, in their language. The others stay as the host says them, in
 /// English: they are for who writes plugins, or shouldn't happen.
 pub fn explain(error: &Error, about: About) -> String {
-    use About::{Backup, Document};
+    use About::{Backup, Document, Sync};
     let message = &error.message;
     let text = match (error.code, about, &error.reason) {
         (ErrorCode::Core(nesso_core::ErrorCode::IdenticalRelations), ..) => {
@@ -410,6 +485,14 @@ pub fn explain(error: &Error, about: About) -> String {
         }
         (ErrorCode::NewerFormat, Document, _) => t!("error.newer"),
         (ErrorCode::NewerFormat, Backup, _) => t!("error.backup-newer"),
+        (ErrorCode::NewerFormat, Sync, _) => t!("sync.newer"),
+        (ErrorCode::NoSharedFolder, _, Some(folder)) => {
+            return t!("error.no-shared-folder", folder = folder);
+        }
+        (ErrorCode::FolderNotReady, _, Some(reason)) => {
+            return t!("error.sync-file", reason = reason);
+        }
+        (ErrorCode::FolderNotReady, ..) => t!("sync.waiting-files"),
         (ErrorCode::NoBackupFolder, _, Some(folder)) => {
             return t!("error.no-backup-folder", folder = folder);
         }

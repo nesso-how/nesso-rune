@@ -22,7 +22,7 @@ fn restore_and_close(window: &mut Window, backup: Backup) {
 }
 
 fn restored(window: &mut Window) {
-    window.wait(|nesso| !matches!(nesso.phase, Phase::Restoring { .. }));
+    window.wait(|nesso| !matches!(nesso.phase, Phase::Working { .. }));
     window.frame();
 }
 

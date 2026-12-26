@@ -19,6 +19,7 @@ use crate::{
     remembered,
     search::{self, Search},
     settings::{self, Settings},
+    sync::{self, Sync},
     updates::Updates,
     zoom::{self, Zoom},
 };
@@ -69,6 +70,7 @@ pub struct Nesso {
     pub clipboard: Clipboard,
     pub settings: Settings,
     pub backups: Backups,
+    pub sync: Sync,
     pub problems: Problems,
     /// Those of the open document. Shared, because a command of theirs changes the rest of this.
     pub plugins: Rc<Plugins>,
@@ -99,9 +101,9 @@ pub enum Phase {
     Closing,
     /// Nothing is left to save: the app quits, or an update takes its place first.
     Closed,
-    /// The same for the one that goes back to a backup. Then it closes, if the person has asked
+    /// The same while working on a backup or on sync. Then it closes, if the person has asked
     /// meanwhile and it worked. `plugins` is whether to enable them again after it.
-    Restoring {
+    Working {
         close: bool,
         plugins: bool,
     },
@@ -132,6 +134,8 @@ pub enum Event {
     Restore(Backup),
     /// Or what went wrong, if nothing changed.
     Restored(Box<Storage>, Result<Restored, Error>),
+    Sync(sync::Work),
+    Synced(Box<Storage>, sync::Result),
     Close,
     Closed(Result<(), (Box<Storage>, Error)>),
     /// The update that the app closed for didn't start.
@@ -143,6 +147,8 @@ enum Effect {
     Show,
     Restore(Box<Storage>, Backup),
     ShowRestored(Result<Restored, Error>, bool),
+    Sync(Box<Storage>, sync::Work),
+    ShowSynced(sync::Result, bool, bool),
     Save(Box<Storage>),
     WarnUnsaved(Error),
     Quit,
@@ -159,25 +165,36 @@ fn step(phase: &mut Phase, event: Event) -> Effects<Effect> {
             (Phase::Opening, Effects::one(open))
         }
         (Phase::Open(storage), Event::Restore(backup)) => (
-            Phase::Restoring {
+            Phase::Working {
                 close: false,
                 plugins: false,
             },
             Effects::one(Effect::Restore(storage, backup)),
         ),
-        (Phase::Restoring { plugins, .. }, Event::Close) => {
+        (Phase::Open(storage), Event::Sync(work)) => (
+            Phase::Working {
+                close: false,
+                plugins: false,
+            },
+            Effects::one(Effect::Sync(storage, work)),
+        ),
+        (Phase::Working { plugins, .. }, Event::Close) => {
             let close = true;
-            (Phase::Restoring { close, plugins }, Effects::none())
+            (Phase::Working { close, plugins }, Effects::none())
         }
-        (Phase::Restoring { close: true, .. }, Event::Restored(storage, Ok(_)))
+        (Phase::Working { close: true, .. }, Event::Restored(storage, Ok(_)))
         | (Phase::Open(storage), Event::Close) => {
             (Phase::Closing, Effects::one(Effect::Save(storage)))
         }
         // If it failed, also when closing: the person would believe it worked.
-        (Phase::Restoring { plugins, .. }, Event::Restored(storage, done)) => (
+        (Phase::Working { plugins, .. }, Event::Restored(storage, done)) => (
             Phase::Open(storage),
             Effects::one(Effect::ShowRestored(done, plugins)),
         ),
+        (Phase::Working { close, plugins }, Event::Synced(storage, done)) => {
+            let close = close && matches!(done, Ok(None));
+            (Phase::Open(storage), Effects::one(Effect::ShowSynced(done, plugins, close)))
+        }
         (Phase::Closing, Event::Closed(Err((storage, error)))) => (
             Phase::Open(storage),
             Effects::one(Effect::WarnUnsaved(error)),
@@ -220,6 +237,7 @@ impl Nesso {
             clipboard: Clipboard::default(),
             settings,
             backups: Backups::default(),
+            sync: Sync::default(),
             problems: Problems::default(),
             plugins: Rc::new(plugins::none(camera.clone(), handlers.clone())),
             folders: Folders::default(),
@@ -319,7 +337,7 @@ impl Nesso {
         // An update that waits for the app to close must know that it won't.
         if !matches!(
             self.phase,
-            Phase::Closing | Phase::Closed | Phase::Restoring { close: true, .. }
+            Phase::Closing | Phase::Closed | Phase::Working { close: true, .. }
         ) {
             tx.cancel_quit();
         }
@@ -328,7 +346,10 @@ impl Nesso {
     fn apply(&mut self, effect: Effect, tx: &mut Tx) {
         match effect {
             Effect::Open(folder, start) => self.load(Ok(folder), start),
-            Effect::Show => self.start(plugins::bundled()),
+            Effect::Show => {
+                self.start(plugins::bundled());
+                sync::watch(self);
+            }
             Effect::Restore(storage, backup) => {
                 let restore = move || {
                     let mut storage = storage;
@@ -357,6 +378,23 @@ impl Nesso {
                         details::show_changes(self);
                         self.refused = Some(explain(&error, About::Document));
                     }
+                }
+            }
+            Effect::Sync(mut storage, action) => {
+                let work = move || {
+                    let done = action.run(&mut storage);
+                    Event::Synced(storage, done)
+                };
+                self.work("shared folder", work, Self::handle);
+            }
+            Effect::ShowSynced(done, plugins, close) => {
+                if plugins {
+                    self.enable_plugins(plugins::bundled());
+                }
+                details::show_changes(self);
+                sync::complete(self, done, tx);
+                if close {
+                    self.quit(QuitReason::User, tx);
                 }
             }
             Effect::Save(storage) => {
@@ -397,11 +435,27 @@ impl Nesso {
         self.handle(Event::Restore(backup), tx);
     }
 
+    pub fn sync(&mut self, work: sync::Work, tx: &mut Tx) {
+        agents::drop_waiting(self);
+        if matches!(work, sync::Work::Link(..)) {
+            self.commands = Commands::default();
+            self.clipboard = Clipboard::default();
+        }
+        self.done = None;
+        self.refused = None;
+        self.handle(Event::Sync(work), tx);
+    }
+
     /// Closing the window comes here too. The answer is no until everything is on disk.
     pub fn quit(&mut self, reason: QuitReason, tx: &mut Tx) -> QuitResponse {
         colors::close(self, tx);
-        explorer::finish_rename(self);
-        details::finish_edit(self);
+        let renamed = explorer::finish_rename(self);
+        let edited = details::finish_edit(self);
+        if !(renamed && edited) && matches!(self.phase, Phase::Open(_)) && !reason.is_session_end()
+        {
+            tx.cancel_quit();
+            return QuitResponse::Defer;
+        }
         let effects = match step(&mut self.phase, Event::Close) {
             // Saying no to the system would cancel the logout, so this one time the window waits.
             Effects::One(Effect::Save(storage)) if reason.is_session_end() => {
@@ -439,9 +493,9 @@ impl Nesso {
         &mut self,
         change: impl FnOnce(&mut Storage, &Caller) -> Result<Json, Error>,
     ) -> Option<Json> {
-        if matches!(self.phase, Phase::Open(_)) {
-            // Showing the change would lose it.
-            explorer::finish_rename(self);
+        // Showing the change would lose what is being written in the explorer.
+        if matches!(self.phase, Phase::Open(_)) && !explorer::finish_rename(self) {
+            return None;
         }
         let Phase::Open(storage) = &mut self.phase else {
             self.refused = Some(t!("error.closing").into());
@@ -493,7 +547,7 @@ impl Nesso {
                 }
             }
             self.plugins = Rc::new(plugins);
-        } else if let Phase::Restoring { plugins, .. } = &mut self.phase {
+        } else if let Phase::Working { plugins, .. } = &mut self.phase {
             *plugins = true;
         }
     }
@@ -557,7 +611,8 @@ pub fn poll(nesso: &mut Nesso, now: f64, tx: &mut Tx) -> bool {
     let toast = messages::poll(nesso, now);
     let picker = colors::poll(nesso, tx);
     let logo = opening::poll(nesso, now, tx);
-    graph::poll(nesso, tx) || toast || picker || logo
+    let sync = sync::poll(nesso, tx);
+    graph::poll(nesso, tx) || toast || picker || logo || sync
 }
 
 pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, tx: &mut Tx) -> bool {
@@ -712,7 +767,7 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
                 Some(why),
             )
         }
-        Phase::Open(_) | Phase::Closing | Phase::Closed | Phase::Restoring { .. } => {
+        Phase::Open(_) | Phase::Closing | Phase::Closed | Phase::Working { .. } => {
             search::view(nesso, theme, &mut overlays);
             import::view(nesso, theme, &mut overlays);
             commands::view(nesso, theme, &mut overlays);

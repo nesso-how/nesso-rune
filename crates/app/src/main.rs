@@ -25,6 +25,7 @@ mod remembered;
 mod scenes;
 mod search;
 mod settings;
+mod sync;
 mod trial;
 mod updates;
 mod window;
