@@ -132,6 +132,8 @@ fn only_plain_files_with_exact_names_are_read() {
     two.round();
     assert_eq!(two.delay(), Some(Delay::Waiting));
     assert!(content(two.document()).0.is_empty());
+    // On macOS it takes the place of the one with the exact name.
+    fs::remove_file(folder.join("1.FULL.json")).unwrap();
 
     #[cfg(unix)]
     {
