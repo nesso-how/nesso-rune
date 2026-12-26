@@ -1,19 +1,23 @@
 //! Daily backups, and restoring one.
 
-use super::database;
+use super::{ALIVE, Message, Storage, database};
 use crate::{
     Error, ErrorCode,
     commands::new_id,
     error::{disk, in_use},
     settings,
 };
-use nesso_core::Document;
+use nesso_core::{
+    Author, Document, FieldKind, Fields, Name, Operation, Permissions, Record, Value,
+};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value as Json, json};
 use std::{
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File, TryLockError},
     io,
     path::{Path, PathBuf},
+    sync::{Arc, mpsc::channel},
 };
 
 /// Of how many days backups are kept.
@@ -198,7 +202,7 @@ fn add(db: &Connection, place: &Path, date: i64) -> Result<(), Error> {
 
 /// Copies the document to a file that isn't there, and waits until it is whole and on disk.
 fn copy(db: &Connection, to: &Path) -> Result<Document, Error> {
-    db.execute("VACUUM INTO ?1", [text(to)?]).map_err(disk)?;
+    database::copy(db, text(to)?)?;
     let copy = check(to)?;
     sync(to)?;
     Ok(copy)
@@ -260,7 +264,8 @@ pub fn recovery(folder: &Path, error: &Error) -> Result<Option<Recovery>, Error>
 }
 
 fn replaceable(error: &Error) -> bool {
-    matches!(error.code, ErrorCode::Damaged | ErrorCode::Missing)
+    use ErrorCode::{Damaged, Missing, OlderFormat};
+    matches!(error.code, Damaged | Missing | OlderFormat)
 }
 
 /// `None` if the document opens: another Nesso may have replaced it since this one tried.
@@ -290,47 +295,144 @@ fn bring(folder: &Path, backup: &Path) -> Result<PathBuf, Error> {
     let part = clear_part(folder)?;
     // Not `fs::copy`, which would also make the document read-only if the backup is.
     io::copy(&mut File::open(backup)?, &mut File::create(&part)?)?;
-    check(&part).map_err(|error| {
-        let reason = error.reason.unwrap_or(error.message);
-        Error::because(ErrorCode::UnusableBackup, reason, |reason| {
-            format!("This backup can't be used ({reason}); choose another")
-        })
-    })?;
+    check(&part).map_err(unusable)?;
     sync(&part)?;
     Ok(part)
 }
 
-/// Puts a backup in place of a document that opens, which first becomes a backup itself. Until the
-/// last step, which happens whole or not at all, the document stays as it was.
-pub fn go_back(folder: &Path, backup: &Path, now: i64) -> Result<(), Error> {
-    let _owned = own(folder)?;
-    let done = swap(folder, backup, now);
-    if done.is_err() {
-        // The disk can be full.
-        fs::remove_file(folder.join("nesso.part")).ok();
-    }
-    done
+fn unusable(error: Error) -> Error {
+    let reason = error.reason.unwrap_or(error.message);
+    Error::because(ErrorCode::UnusableBackup, reason, |reason| {
+        format!("This backup can't be used ({reason}); choose another")
+    })
 }
 
-fn swap(folder: &Path, backup: &Path, now: i64) -> Result<(), Error> {
-    let part = bring(folder, backup)?;
-    let (db, _) = super::open_owned(folder)?;
+/// Backs up the document as it is before going back to a backup, unless the latest is the same.
+pub fn keep(db: &Connection, folder: &Path, now: i64) -> Result<(), Error> {
     let place = ready_place(folder)?;
     // The latest, also if the clock was once ahead, or it would be the first to be deleted.
     let latest = backups_in(&place)?.first().map(|latest| latest.date);
     let date = latest.map_or(now, |latest| now.max(latest + 1_000));
-    // Without deleting the oldest, which can be the one to restore.
-    add(&db, &place, date)?;
-    sync(&place)?;
-    db.close().map_err(|(_, error)| error)?;
-    let document = database_path(folder);
-    // It would be applied to the backup.
-    let log = fs::metadata(document.with_extension("db-wal"));
-    if log.is_ok_and(|log| log.len() > 0) {
-        return Err(disk("the last changes are still in SQLite's log"));
+    // Without deleting the oldest, which can be the one to go back to.
+    add(db, &place, date)?;
+    Ok(sync(&place)?)
+}
+
+impl Storage {
+    /// Makes the document as it was in a backup, with one change like any other, after a backup of
+    /// the document as it is now. If any step fails no record changes: at most the declarations
+    /// that only the backup has stay, which harms nothing.
+    ///
+    /// Returns the types whose records it doesn't change itself, because they have been declared
+    /// anew since the backup, or need some that have. What it deletes still takes with it those that
+    /// need it, and clears the references to it.
+    ///
+    /// It reads and compares two whole documents, so never use it on the UI thread.
+    pub fn go_back(&mut self, backup: &Path) -> Result<BTreeSet<Name>, Error> {
+        let backup = check(backup).map_err(unusable)?;
+        let now = self.document();
+        let differs =
+            |(name, declared): &(&Name, _)| now.record_type(name).is_ok_and(|now| now != *declared);
+        let differ = backup.types().filter(differs);
+        let mut stay: BTreeSet<_> = differ.map(|(name, _)| name.clone()).collect();
+        // What needs a record that can't come back can't either.
+        while let Some((name, _)) = backup.types().find(|(name, declared)| {
+            let mut fields = declared.fields.values();
+            !stay.contains(*name)
+                && has(&backup, name)
+                && fields.any(|field| {
+                    field.required && matches!(&field.kind, FieldKind::Ref(to) if stay.contains(to))
+                })
+        }) {
+            stay.insert(name.clone());
+        }
+
+        let comes = all(&backup).filter(|record| !stay.contains(&record.type_name));
+        let comes: Vec<_> = comes.collect();
+        // An id is for ever of the type that had it first, also once deleted.
+        for Record { id, type_name, .. } in comes.iter().map(|record| &**record) {
+            let known = now.marked().get(id).map(|known| &known.type_name);
+            if let Some(known) = known.filter(|known| *known != type_name) {
+                let reason =
+                    format!("in this document the id of its {type_name} {id} belongs to a {known}");
+                return Err(unusable(Error::new(ErrorCode::UnusableBackup, reason)));
+            }
+        }
+
+        let (answer, kept) = channel();
+        self.send(Message::Keep(answer));
+        kept.recv().expect(ALIVE)?;
+        for (name, declared) in backup.types() {
+            if self.document().record_type(name).is_err() {
+                self.declare(name.clone(), declared.clone())?;
+            }
+        }
+
+        let now = self.document();
+        let back = comes.iter().filter_map(|record| {
+            let mut fields = record.fields.clone();
+            // To one that stays as it is, if it is there.
+            fields.retain(|_, value| match value {
+                Value::Ref(id) => backup
+                    .get(id)
+                    .is_some_and(|it| !stay.contains(&it.type_name) || is_there(now, it)),
+                _ => true,
+            });
+            back(now.get(&record.id), record, fields)
+        });
+        // What goes is last, when nothing that comes back points to it any more. It takes with it
+        // what needs it, also of the types that stay.
+        let gone = all(now)
+            .filter(|record| !stay.contains(&record.type_name) && !is_there(&backup, record));
+        let gone = gone.map(|record| Operation::Delete {
+            id: record.id.clone(),
+        });
+        let batch = back.chain(gone).collect();
+        stay.retain(|name| has(&backup, name) || has(now, name));
+        self.change(
+            Author::Person,
+            "backup.restore".into(),
+            None,
+            |mut change| {
+                let result = change.apply(batch, &Permissions::All);
+                (change, result)
+            },
+        )?;
+        Ok(stay)
     }
-    fs::rename(&part, document)?;
-    Ok(sync(folder)?)
+}
+
+fn all(document: &Document) -> impl Iterator<Item = Arc<Record>> {
+    let of_type = |name| document.list(name, &Fields::new()).unwrap_or_default();
+    document.types().flat_map(move |(name, _)| of_type(name))
+}
+
+fn has(document: &Document, type_name: &str) -> bool {
+    let records = document.list(type_name, &Fields::new());
+    records.is_ok_and(|records| !records.is_empty())
+}
+
+/// With the same type: another can have its id.
+fn is_there(document: &Document, record: &Record) -> bool {
+    let found = document.get(&record.id);
+    found.is_some_and(|found| found.type_name == record.type_name)
+}
+
+/// What gives a record these fields, if it doesn't have them.
+fn back(now: Option<&Arc<Record>>, record: &Record, fields: Fields) -> Option<Operation> {
+    let id = record.id.clone();
+    let Some(now) = now else {
+        return Some(Operation::Create {
+            type_name: record.type_name.clone(),
+            id: Some(id),
+            fields,
+        });
+    };
+    let names = now.fields.keys().chain(fields.keys());
+    let differ = names.filter(|name| now.fields.get(*name) != fields.get(*name));
+    let differ = differ.map(|name| (name.clone(), fields.get(name).cloned()));
+    let fields: BTreeMap<_, _> = differ.collect();
+    (!fields.is_empty()).then_some(Operation::Update { id, fields })
 }
 
 /// Makes room for an empty document, which the next opening creates. Does nothing if the document

@@ -5,9 +5,9 @@ mod readme;
 use crate::backups::Shown;
 use crate::filter::{Mark, Part};
 use crate::import::{self, Phase as ImportPhase};
-use crate::messages::{About, Done, Question, explain};
+use crate::messages::{self, About, Done, Question, explain};
 use crate::search;
-use crate::window::{Nesso, Phase, Start, load, now};
+use crate::window::{Nesso, Phase, Restored, Start, load, now};
 use crate::zoom::Zoom;
 use crate::{agents, clipboard, commands, connections, details, plugins};
 use nesso_core::Types;
@@ -399,6 +399,22 @@ pub const SCENES: &[(&str, Scene)] = &[
         let folder = backups(n);
         let mut all = nesso_host::storage::backups(&folder).expect("they can be read");
         n.question = Some(Question::Restore(all.pop().expect("there are some")));
+    }),
+    // With the data of two plugins that stays as it is.
+    ("restored", |n| {
+        let folder = backups(n);
+        n.settings.page = None;
+        let mut all = nesso_host::storage::backups(&folder).expect("they can be read");
+        let restored = Restored {
+            backup: all.pop().expect("there are some"),
+            stay: ["maps.node", "maps.bend", "review.answer"]
+                .map(Into::into)
+                .into(),
+            changed: true,
+        };
+        let mut done = messages::restored(n, &restored);
+        done.can_undo = true;
+        n.done = Some(done);
     }),
     ("settings-unreadable", |n| {
         concept(n);

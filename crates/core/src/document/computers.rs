@@ -14,7 +14,7 @@ type Sent = (Seen, BTreeMap<Id, Marked>);
 
 fn computer(name: &str) -> Document {
     let plugins = types().into_iter().filter(|(name, _)| name.contains('.'));
-    Document::open(name.into(), plugins, []).unwrap()
+    Document::open(name.into(), plugins).unwrap()
 }
 
 /// Computers with the same document, which has something of every type.

@@ -142,6 +142,7 @@
   "notice.done": "{{what}}: done",
   "notice.saved": "Saved {{name}}",
   "notice.restored": "Restored the copy: {{date}}",
+  "notice.not-restored": "The data of {{plugins}} changed form after that copy: what is there now stays, except what belonged to things the copy doesn't have.",
 
   "agent.title": "{{agent}} wants to use the document",
   "agent.text": "It would see all of it, and what it reads can reach the service it runs on. Changes can be undone until you close Nesso.",
@@ -192,6 +193,7 @@
   "error.disk": "The disk can't be read or written ({{reason}}); check its free space and permissions, then try again",
   "error.damaged": "The document can't be read ({{reason}}); restore a backup, or start from empty",
   "error.newer": "The document was saved by a newer Nesso; update this one to open it",
+  "error.older": "The document was saved by an earlier Nesso, and this one can't read it; export its projects with that one, or start from empty: it is set aside, not deleted",
   "error.backup-damaged": "This backup can't be read ({{reason}}); choose another, or make a new one in the previous Nesso",
   "error.backup-newer": "This backup comes from a newer version than this Nesso can read; update this Nesso",
   "error.backup-older": "This backup has an old format; update your current Nesso, restore the backup there if its content is no longer in it, and make a new one",

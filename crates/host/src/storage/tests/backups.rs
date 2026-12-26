@@ -1,5 +1,5 @@
-use super::*;
-use crate::storage::backup::{backup_folder, choose_backup_folder, go_back};
+use super::{super::tests, *};
+use crate::storage::backup::{backup_folder, choose_backup_folder};
 use std::{os::unix::fs::PermissionsExt, path::Path};
 
 /// A document that holds this concept, with a backup of it.
@@ -243,6 +243,12 @@ fn starting_from_empty_never_uses_the_backups_of_the_document_before() {
     assert_eq!(backup_folder(&folder.0), Ok(folder.0.join("backups")));
 }
 
+fn go_back(folder: &Folder, backup: &Path, now: i64) {
+    let mut storage = Storage::open(&folder.0, move || now, |_| {}).unwrap();
+    assert!(storage.go_back(backup).unwrap().is_empty());
+    storage.close_well();
+}
+
 #[test]
 fn going_back_keeps_the_present_document_and_every_backup() {
     let folder = with_backups("day 0");
@@ -254,19 +260,16 @@ fn going_back_keeps_the_present_document_and_every_backup() {
     let oldest = &before[6];
     let expected = read(&oldest.path);
     // The same second as the latest, whose place it must not take.
-    go_back(&folder.0, &oldest.path, before[0].date).unwrap();
+    go_back(&folder, &oldest.path, before[0].date);
     let after = backups(&folder.0).unwrap();
     assert_eq!(after[1..], before);
     assert_eq!(read(&after[0].path), ["day 8"]);
     assert_eq!(content(&folder), expected);
 
-    // And back again, and then to each of them, opening the document every time.
+    // And back again, and then to each of them.
     for backup in after.iter().chain(&before) {
-        go_back(&folder.0, &backup.path, NOW + 8 * DAY).unwrap();
-        let storage = open_on(&folder, 8);
-        storage.settle();
-        assert_eq!(names(storage.document()), read(&backup.path));
-        storage.close_well();
+        go_back(&folder, &backup.path, NOW + 8 * DAY);
+        assert_eq!(content(&folder), read(&backup.path));
         let kept = backups(&folder.0).unwrap();
         assert!(after.iter().all(|backup| kept.contains(backup)));
     }
@@ -279,8 +282,7 @@ fn going_back_keeps_the_present_document_also_if_the_clock_was_ahead() {
         change(&folder, day, &format!("day {day}"));
     }
     let oldest = backups(&folder.0).unwrap().remove(6);
-    go_back(&folder.0, &oldest.path, NOW).unwrap();
-    content(&folder);
+    go_back(&folder, &oldest.path, NOW);
     assert_eq!(kept(&folder)[0], ["day 8"]);
 }
 
@@ -290,19 +292,21 @@ fn going_back_does_nothing_if_any_step_fails() {
     let old = backups(&folder.0).unwrap().remove(0).path;
     choose(&folder, &disk.0);
     change(&folder, 1, "present");
+    let mut storage = open_on(&folder, 2);
+    storage.settle();
+    apply(&mut storage, vec![rename(id('a'), "later")]).unwrap();
     let place = backups(&folder.0).unwrap().remove(0).path;
     let place = place.parent().unwrap();
-    let refused = |backup: &Path, code| {
-        let error = go_back(&folder.0, backup, NOW + 2 * DAY).unwrap_err();
+    let mut refused = |backup: &Path, code| {
+        let error = storage.go_back(backup).unwrap_err();
         assert_eq!(error.code, code);
-        assert!(!folder.0.join("nesso.part").exists());
-        assert_eq!(content(&folder), ["present"]);
+        assert_eq!(names(storage.document()), ["later"]);
     };
 
     let damaged = folder.0.join("backups/damaged");
     fs::write(&damaged, "nothing").unwrap();
     refused(&damaged, ErrorCode::UnusableBackup);
-    refused(&folder.0.join("backups/gone"), ErrorCode::Disk);
+    refused(&folder.0.join("backups/gone"), ErrorCode::UnusableBackup);
     // The present one can't be saved.
     set_mode(place, 0o500);
     refused(&old, ErrorCode::Disk);
@@ -311,13 +315,370 @@ fn going_back_does_nothing_if_any_step_fails() {
     fs::rename(place, &away).unwrap();
     refused(&old, ErrorCode::NoBackupFolder);
     fs::rename(&away, place).unwrap();
-    let storage = folder.open().unwrap();
-    let in_use = go_back(&folder.0, &old, NOW).unwrap_err();
-    assert_eq!(in_use.code, ErrorCode::InUse);
-    storage.close_well();
 
-    go_back(&folder.0, &old, NOW + 2 * DAY).unwrap();
-    assert_eq!(content(&folder), ["old"]);
+    storage.go_back(&old).unwrap();
+    assert_eq!(names(storage.document()), ["old"]);
+}
+
+/// Concept a in project d, with a node there, and a copy of the document.
+fn with_node(name: &str) -> (Folder, Storage, PathBuf) {
+    let folder = Folder::new();
+    let mut storage = folder.open().unwrap();
+    storage.declare("test.node".into(), node_type()).unwrap();
+    let batch = vec![
+        concept(id('a'), name),
+        create("project", id('d'), fields([("name", text(""))])),
+        create("membership", member(), fields(ends())),
+        node(1.0),
+    ];
+    apply(&mut storage, batch).unwrap();
+    let copy = copied(&folder, &storage, "copy.db");
+    (folder, storage, copy)
+}
+
+fn copied(folder: &Folder, storage: &Storage, name: &str) -> PathBuf {
+    let copy = folder.0.join("backups").join(name);
+    storage.finish().unwrap();
+    let to = copy.clone();
+    storage.run_on_writer(move |db| database::copy(db, to.to_str().unwrap()).unwrap());
+    copy
+}
+
+fn ends() -> [(&'static str, Value); 2] {
+    [("project", id('d')), ("concept", id('a'))].map(|(name, id)| (name, Value::Ref(id)))
+}
+
+fn member() -> Id {
+    format!("membership:{}:{}", id('d'), id('a')).into()
+}
+
+fn node(x: f64) -> Operation {
+    let fields = fields([
+        ("membership", Value::Ref(member())),
+        ("x", Value::Number(x)),
+    ]);
+    create("test.node", node_id(), fields)
+}
+
+fn node_id() -> Id {
+    format!("test.node:{}", member()).into()
+}
+
+#[test]
+fn going_back_is_one_change_to_undo() {
+    let (_folder, mut storage, copy) = with_node("old");
+    let old = tests::content(storage.document());
+    let batch = vec![
+        // With all that is about it.
+        Operation::Delete { id: id('d') },
+        rename(id('a'), "new"),
+        concept(id('b'), "since"),
+    ];
+    apply(&mut storage, batch).unwrap();
+    let new = tests::content(storage.document());
+
+    assert!(storage.go_back(&copy).unwrap().is_empty());
+    assert_eq!(tests::content(storage.document()), old);
+    let step = storage.document().next_undo().unwrap();
+    assert_eq!(
+        (&step.author, &*step.command),
+        (&Author::Person, "backup.restore")
+    );
+    storage.undo().unwrap();
+    assert_eq!(tests::content(storage.document()), new);
+    storage.redo().unwrap();
+    assert_eq!(tests::content(storage.document()), old);
+}
+
+fn newer() -> RecordType {
+    RecordType {
+        version: 4,
+        ..node_type()
+    }
+}
+
+#[test]
+fn going_back_leaves_what_has_another_form_also_if_the_backup_has_none() {
+    let (folder, mut storage, _) = with_node("old");
+    apply(&mut storage, vec![Operation::Delete { id: node_id() }]).unwrap();
+    let copy = copied(&folder, &storage, "none.db");
+    storage.declare("test.node".into(), newer()).unwrap();
+    // Nobody has any, so there is nothing to say.
+    assert!(storage.go_back(&copy).unwrap().is_empty());
+
+    // Another is on a concept that the backup doesn't have, and goes with it.
+    let membership: Id = format!("membership:{}:{}", id('d'), id('b')).into();
+    let since: Id = format!("test.node:{membership}").into();
+    let ends = [("project", id('d')), ("concept", id('b'))];
+    let of_node = [
+        ("membership", Value::Ref(membership.clone())),
+        ("x", Value::Number(2.0)),
+    ];
+    let batch = vec![
+        node(9.0),
+        concept(id('b'), "since"),
+        create(
+            "membership",
+            membership,
+            fields(ends.map(|(name, id)| (name, Value::Ref(id)))),
+        ),
+        create("test.node", since.clone(), fields(of_node)),
+    ];
+    apply(&mut storage, batch).unwrap();
+    let before = tests::content(storage.document());
+    let stay = storage.go_back(&copy).unwrap();
+    assert_eq!(stay, ["test.node".into()].into());
+    let document = storage.document();
+    assert_eq!(names(document), ["old"]);
+    let there = document.get(&node_id()).unwrap();
+    assert_eq!(there.fields["x"], Value::Number(9.0));
+    assert_eq!(document.get(&since), None);
+    storage.undo().unwrap();
+    assert_eq!(tests::content(storage.document()), before);
+}
+
+#[test]
+fn going_back_brings_back_what_only_another_form_kept() {
+    let (folder, mut storage, _) = with_node("old");
+    let mut other = Document::open("other".into(), [("test.node".into(), node_type())]).unwrap();
+    let marked = storage.document().marked().clone();
+    let seen = storage.document().seen().clone();
+    other.merge(Some(NOW), &seen, marked).unwrap();
+    let move_node = |mut it: Transaction| {
+        let fields = [("x".into(), Some(Value::Number(2.0)))].into();
+        let id = node_id();
+        let result = it.apply(vec![Operation::Update { id, fields }], &Permissions::All);
+        (it, result)
+    };
+    other
+        .transaction(NOW, Author::Person, "test".into(), None, move_node)
+        .unwrap();
+    // The concept and the project are there again only for the node.
+    let gone = ['a', 'd'].map(|at| Operation::Delete { id: id(at) });
+    apply(&mut storage, gone.into()).unwrap();
+    let document = storage.document_mut();
+    let merged = document.merge(Some(NOW), other.seen(), other.marked().clone());
+    storage.write(merged.unwrap().ids);
+    assert_eq!(names(storage.document()), ["old"]);
+    let copy = copied(&folder, &storage, "kept.db");
+
+    let gone = ['a', 'd'].map(|at| Operation::Delete { id: id(at) });
+    apply(&mut storage, gone.into()).unwrap();
+    storage.declare("test.node".into(), newer()).unwrap();
+    let stay = storage.go_back(&copy).unwrap();
+    assert_eq!(stay, ["test.node".into()].into());
+    assert_eq!(names(storage.document()), ["old"]);
+    assert!(storage.document().get(&member()).is_some());
+}
+
+#[test]
+fn going_back_is_checked_only_once_it_is_whole() {
+    let (folder, mut storage, _) = with_node("old");
+    let kind = |at, name| create("relation-type", id(at), fields([("name", text(name))]));
+    let relation = |at| {
+        let ends = [("source", id('a')), ("target", id('b'))];
+        let ends = ends.map(|(name, id)| (name, Value::Ref(id)));
+        create("relation", id(at), fields(ends))
+    };
+    let of_type = |at, kind: Option<char>| Operation::Update {
+        id: id(at),
+        fields: [("type".into(), kind.map(|at| Value::Ref(id(at))))].into(),
+    };
+    let batch = vec![
+        concept(id('b'), "other"),
+        kind('7', "causes"),
+        relation('1'),
+        of_type('1', Some('7')),
+        relation('2'),
+    ];
+    apply(&mut storage, batch).unwrap();
+    let copy = copied(&folder, &storage, "two.db");
+    let old = tests::content(storage.document());
+    // Without these two types the relations would be identical, and one goes with this concept.
+    let batch = vec![
+        concept(id('c'), "since"),
+        Operation::Update {
+            id: id('1'),
+            fields: [("target".into(), Some(Value::Ref(id('c'))))].into(),
+        },
+        kind('8', "follows"),
+        kind('9', "explains"),
+        of_type('1', Some('8')),
+        of_type('2', Some('9')),
+        Operation::Delete { id: id('7') },
+    ];
+    apply(&mut storage, batch).unwrap();
+    let new = tests::content(storage.document());
+    assert!(storage.go_back(&copy).unwrap().is_empty());
+    assert_eq!(tests::content(storage.document()), old);
+    storage.undo().unwrap();
+    assert_eq!(tests::content(storage.document()), new);
+}
+
+#[test]
+fn going_back_refuses_a_backup_with_an_id_that_another_type_has_now() {
+    let (folder, mut storage, _) = with_node("old");
+    let group = |at| create("project", id(at), fields([("name", text("group"))]));
+    let other = Folder::new();
+    let mut there = other.open().unwrap();
+    let batch = ['b', 'c'].map(|at| concept(id(at), "concept"));
+    apply(&mut there, batch.into()).unwrap();
+    let copy = copied(&other, &there, "other.db");
+    apply(&mut storage, ['b', 'c'].map(group).into()).unwrap();
+    let kept = backups(&folder.0).unwrap();
+    // Both there, then one, and then both deleted.
+    for gone in [Some('b'), Some('c'), None] {
+        let before = tests::content(storage.document());
+        let error = storage.go_back(&copy).unwrap_err();
+        assert_eq!(error.code, ErrorCode::UnusableBackup);
+        assert!(error.message.contains("to a project"), "{}", error.message);
+        assert_eq!(tests::content(storage.document()), before);
+        assert_eq!(backups(&folder.0).unwrap(), kept);
+        let gone = gone.into_iter().map(|at| Operation::Delete { id: id(at) });
+        apply(&mut storage, gone.collect()).unwrap();
+    }
+}
+
+#[test]
+fn going_back_needs_no_id_of_what_stays() {
+    let pin = |of: Option<char>| {
+        let node = of.map(|at| ("node".into(), Value::Ref(id(at))));
+        create("test.pin", id('3'), node.into_iter().collect())
+    };
+    let kind = |version| RecordType {
+        version,
+        fields: Default::default(),
+        key: Vec::new(),
+    };
+    let of_pin = RecordType {
+        fields: [(
+            "node".into(),
+            Field {
+                kind: FieldKind::Ref("test.kind".into()),
+                required: false,
+            },
+        )]
+        .into(),
+        ..kind(1)
+    };
+    let with = |version| {
+        let folder = Folder::new();
+        let mut storage = folder.open().unwrap();
+        storage.declare("test.kind".into(), kind(version)).unwrap();
+        storage.declare("test.pin".into(), of_pin.clone()).unwrap();
+        (folder, storage)
+    };
+    let (other, mut there) = with(1);
+    let batch = vec![create("test.kind", id('1'), fields([])), pin(Some('1'))];
+    apply(&mut there, batch).unwrap();
+    let copy = copied(&other, &there, "other.db");
+
+    let (_folder, mut storage) = with(2);
+    apply(&mut storage, vec![concept(id('1'), "since")]).unwrap();
+    let stay = storage.go_back(&copy).unwrap();
+    assert_eq!(stay, ["test.kind".into()].into());
+    let document = storage.document();
+    assert!(document.get(&id('1')).is_none());
+    assert!(document.get(&id('3')).unwrap().fields.is_empty());
+}
+
+#[test]
+fn going_back_leaves_what_has_another_form_now() {
+    let (folder, mut storage, _) = with_node("old");
+    // Two types that didn't change: only the first can't be without a node.
+    let on_node = |required| RecordType {
+        version: 1,
+        fields: [(
+            "node".into(),
+            Field {
+                kind: FieldKind::Ref("test.node".into()),
+                required,
+            },
+        )]
+        .into(),
+        key: Vec::new(),
+    };
+    storage.declare("test.mark".into(), on_node(true)).unwrap();
+    storage.declare("test.pin".into(), on_node(false)).unwrap();
+    let on = |name, at| create(name, id(at), fields([("node", Value::Ref(node_id()))]));
+    let batch = vec![on("test.mark", '1'), on("test.pin", '3')];
+    apply(&mut storage, batch).unwrap();
+    let copy = copied(&folder, &storage, "marks.db");
+    let delete = || vec![Operation::Delete { id: node_id() }];
+    apply(&mut storage, delete()).unwrap();
+    storage.declare("test.node".into(), newer()).unwrap();
+    let batch = vec![node(9.0), on("test.mark", '2'), rename(id('a'), "new")];
+    apply(&mut storage, batch).unwrap();
+
+    let stay = storage.go_back(&copy).unwrap();
+    assert_eq!(stay, ["test.mark".into(), "test.node".into()].into());
+    assert_eq!(names(storage.document()), ["old"]);
+    let document = storage.document();
+    assert_eq!(document.record_type("test.node"), Ok(&newer()));
+    let there = document.get(&node_id()).unwrap();
+    assert_eq!(there.fields["x"], Value::Number(9.0));
+    assert!(document.get(&id('1')).is_none());
+    assert!(document.get(&id('2')).is_some());
+    let pin = |storage: &Storage| storage.document().get(&id('3')).unwrap().fields.clone();
+    assert_eq!(pin(&storage), fields([("node", Value::Ref(node_id()))]));
+
+    apply(&mut storage, delete()).unwrap();
+    storage.go_back(&copy).unwrap();
+    assert!(pin(&storage).is_empty());
+}
+
+#[test]
+fn going_back_brings_back_the_types_of_the_backup_and_no_others() {
+    let (_folder, storage, copy) = with_node("old");
+    let empty = Folder::new();
+    let mut other = empty.open().unwrap();
+    other.settle();
+    let before = backups(&empty.0).unwrap().remove(0).path;
+    assert!(other.go_back(&copy).unwrap().is_empty());
+    assert_eq!(
+        tests::content(other.document()),
+        tests::content(storage.document())
+    );
+    // To one from before the plugin.
+    assert!(other.go_back(&before).unwrap().is_empty());
+    assert!(tests::content(other.document()).0.is_empty());
+    other.undo().unwrap();
+    assert_eq!(
+        tests::content(other.document()),
+        tests::content(storage.document())
+    );
+}
+
+#[test]
+fn another_computer_goes_back_too_but_keeps_what_only_it_wrote() {
+    let (_folder, mut storage, copy) = with_node("old");
+    let batch = vec![
+        Operation::Delete { id: id('d') },
+        concept(id('b'), "both"),
+        concept(id('c'), "both"),
+    ];
+    apply(&mut storage, batch).unwrap();
+    let mut other = Document::open("other".into(), [("test.node".into(), node_type())]).unwrap();
+    let send = |from: &Document, to: &mut Document| {
+        to.merge(Some(NOW), from.seen(), from.marked().clone())
+            .unwrap();
+    };
+    send(storage.document(), &mut other);
+    let write = |mut it: Transaction| {
+        let result = it.apply(vec![rename(id('c'), "elsewhere")], &Permissions::All);
+        (it, result)
+    };
+    other
+        .transaction(NOW, Author::Person, "test".into(), None, write)
+        .unwrap();
+
+    storage.go_back(&copy).unwrap();
+    assert_eq!(names(storage.document()), ["old"]);
+    send(storage.document(), &mut other);
+    assert_eq!(names(&other), ["old", "elsewhere"]);
+    assert!(other.get(&node_id()).is_some());
+    send(&other, storage.document_mut());
+    assert_eq!(tests::content(&other), tests::content(storage.document()));
 }
 
 #[test]

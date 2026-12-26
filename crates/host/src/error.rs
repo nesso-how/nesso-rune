@@ -73,7 +73,7 @@ pub enum ErrorCode {
     NoPluginFolder,
     /// Only a person can undo or redo the changes of others.
     NotYourChange,
-    /// A backup of the previous Nesso from before its last format.
+    /// A document from before the last format, or a backup of the previous Nesso from before its own.
     OlderFormat,
     /// A copy can't replace one of Nesso's own files.
     OwnFile,

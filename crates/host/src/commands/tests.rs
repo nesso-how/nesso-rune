@@ -340,6 +340,64 @@ fn wrong_parameters_say_what_to_do() {
 }
 
 #[test]
+fn a_relation_type_is_the_same_on_every_computer() {
+    let make = |nesso: &mut Nesso, name: &str| -> Id {
+        let [a, b] = ["A", "B"].map(|name| nesso.create("concept.create", json!({ "name": name })));
+        let relation = json!({ "source": a, "target": b, "type": name });
+        let relation = nesso.create("relation.create", relation);
+        let document = nesso.storage.document();
+        let relation = document.get(&relation).unwrap();
+        relation.reference("type").unwrap().clone()
+    };
+    let (mut nesso, mut other) = (Nesso::new(), Nesso::new());
+    let causes = make(&mut nesso, "Causes");
+    // It can never change: documents have it.
+    assert_eq!(&*causes, "4b5c03d9-873c-84bf-8f16-f63e9d800fc9");
+    assert_eq!(make(&mut other, " causes "), causes);
+    assert_ne!(make(&mut other, "caused"), causes);
+
+    // Deleted and made again.
+    apply(
+        &mut nesso.storage,
+        vec![Operation::Delete { id: causes.clone() }],
+    )
+    .unwrap();
+    assert_eq!(make(&mut nesso, "causes"), causes);
+    // Taken by one that has another name now.
+    let fields = [("name".into(), Some(text("explains")))].into();
+    let id = causes.clone();
+    apply(&mut nesso.storage, vec![Operation::Update { id, fields }]).unwrap();
+    let another = make(&mut nesso, "causes");
+    assert_ne!(another, causes);
+    assert_eq!(make(&mut nesso, "CAUSES"), another);
+
+    // Also once that one is deleted.
+    let id = causes.clone();
+    apply(&mut nesso.storage, vec![Operation::Delete { id }]).unwrap();
+    let document = nesso.storage.document();
+    assert_ne!(relation_type_id("causes", document).unwrap(), causes);
+
+    // Taken by something else, whatever its name, also once it is deleted.
+    let mut nesso = Nesso::new();
+    let concept = create(
+        "concept",
+        causes.clone(),
+        [("name".into(), text("causes"))].into(),
+    );
+    apply(&mut nesso.storage, vec![concept]).unwrap();
+    assert_ne!(
+        relation_type_id("causes", nesso.storage.document()).unwrap(),
+        causes
+    );
+    apply(
+        &mut nesso.storage,
+        vec![Operation::Delete { id: causes.clone() }],
+    )
+    .unwrap();
+    assert_ne!(make(&mut nesso, "causes"), causes);
+}
+
+#[test]
 fn relations_reuse_a_type_by_name() {
     let mut nesso = Nesso::new();
     let project = nesso.create("project.create", json!({ "name": "Cells" }));

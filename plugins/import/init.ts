@@ -127,20 +127,27 @@ function sameConcepts(records: Item[]) {
   return same;
 }
 
-/** A relation type of the document for each one of the file with its name. */
+/** A relation type of the document for each one of the file with its name, made if there is none. */
 function sameRelationTypes(records: Item[]) {
   const plain = (name: unknown) => String(name).trim().toLowerCase();
   const here: Item[] = nesso.list("relation-type");
   const taken = new Set<string>();
   const same = new Map<string, string>();
-  for (const { id, type, fields } of records) {
+  const added: Item[] = [];
+  for (const it of records) {
+    const { id, type, fields } = it;
     // Another of the file with that name stays apart: together, two relations could become the same.
     if (type !== "relation-type" || taken.has(plain(fields.name))) continue;
     taken.add(plain(fields.name));
     const others = here.filter((it) => plain(it.fields.name) === plain(fields.name));
     const found = others.find((it) => it.fields.name === fields.name) ?? others[0];
     if (found) same.set(id, found.id);
+    else added.push(it);
   }
+  // Now, and without an id: Nesso gives the one that a type with this name has on every computer.
+  nesso.apply(added.map(({ fields }) => ({ create: "relation-type", fields })));
+  const now: Item[] = added.length > 0 ? nesso.list("relation-type") : [];
+  for (const { id, fields } of added) same.set(id, now.find((it) => it.fields.name === fields.name).id);
   return same;
 }
 

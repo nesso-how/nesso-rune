@@ -105,7 +105,7 @@ Whoever changes a document does it with a command, apart from importing, through
 - **New ids** come from SQLite's random numbers, seeded by the system, which avoids a dependency. The caller can also choose the id, to know it beforehand.
 - **Order:** a move normally changes one record, with a number between its neighbors. The others are numbered again only when none is left there.
 - **`delete-orphans`**, which also deletes the concepts that are in no other project, is off unless given, so forgetting it loses nothing.
-- **A relation's `type` is a name:** it reuses the type with that name, whatever the spaces around it and the case, or creates it. No command renames or deletes a type. Giving a name needs permission to read relation types, or the answer would tell which ones exist.
+- **A relation's `type` is a name:** it reuses the type with that name, whatever the spaces around it and the case, or creates it. The id of a new one is made from the name in lowercase, by scripts too, so the same type made on two computers is one record; it is random if a type that has another name now took that id. No command renames or deletes a type. Giving a name needs permission to read relation types, or the answer would tell which ones exist.
 - **Names have a limit in the commands,** and not in the core: a longer one can come from an import, and a document that has it is valid. A command accepts it only if a record of that type already has it, so it can be saved as it is and copied, but any change must respect the limit. A plugin that creates a concept with `apply` runs no command, so nothing checks its name.
 - **Undo and redo:** a person can do it to any change; an agent or a plugin only to its own, so it can't take back by mistake what a person has just done. Permissions wouldn't be enough: deleting a concept also takes records of plugins the agent can't write, and it couldn't undo that. For the same reason only who can edit everything can undo.
 
@@ -202,7 +202,7 @@ Errors are like the core's, with more codes, all in the host's `ErrorCode`. They
 
 One SQLite database, through `rusqlite` with SQLite bundled, as OpenCode does on Rune. The document is read once into memory. A change goes to the core first; what it touched is then written by one background thread. So the caller never waits for the disk, except when opening and closing.
 
-- The [marks](#several-computers) aren't saved yet: when a document opens, everything counts as written then, on a computer with a fixed name.
+- The [marks](#several-computers) are saved for everyone, also who has one computer: there is one format to test, and what was written before a second computer comes can be joined too. A document opens by merging what was saved into an empty one, so the file can't hold what a merge would refuse, and what the core accepts in any other way must pass there too. With 68,000 records opening takes half a second, nearly all in the merge.
 - There is no "Save" button. Each change is written in full or not at all, and those waiting share one transaction, with only the last version of each record: a queue empties quickly, and with a full disk a text that is too long can still be made shorter. A crash can lose the changes still waiting, normally only the last one, so it can leave part of an undo step made of many, such as a visit to a note.
 - `Storage::open` receives the folder, the clock, and a function to call when saving starts or stops failing. It never chooses the folder itself, so tests never touch real data.
 - A document has one owner, through a lock on its folder. SQLite's own lock isn't enough: it belongs to the file, which a restore replaces.
@@ -232,14 +232,26 @@ settings.json                                 what the person chose
 nesso.sock                                    where the open window takes commands
 ```
 
-The format version is SQLite's `user_version`, now 1. It also goes up when one of Nesso's record types is added or changes, because an older Nesso couldn't read it. So a document from a newer Nesso is recognized before reading it, instead of looking damaged. Until this app replaces the current Nesso it stays at 1, and the format changes in place. Two tables:
+The format version is SQLite's `user_version`, now 2. It goes up when one of Nesso's record types is added or changes, because an older Nesso couldn't read it. So a document from another Nesso is recognized before reading it, instead of looking damaged. One of format 1, from before the marks, isn't converted: it stays as it is until the person starts from empty, which sets it aside. The tables:
 
 | Table | Columns |
 |---|---|
-| `records` | `id`, `type`, `version`, `fields` |
+| `document`, one row | `id`, `computer`, `file` |
+| `computers` | `id`, `seen` |
+| `records` | `id`, `type`, `fields`, `changed`, `marks`, `deleted`, `restored`, `note` |
 | `record_types`, only those of plugins | `name`, `version`, `fields`, `key` |
 
-All records share a table, so a new plugin doesn't change the format. A declaration stays when its plugin is uninstalled: without it the core can't tell what to do with the records left behind.
+All records share a table, so a new plugin doesn't change the format. The deleted and the hidden ones are there too. A declaration stays when its plugin is uninstalled: without it the core can't tell what to do with the records left behind.
+
+**The columns of a record** after `type` are those of the core's `Marked`, as JSON, and `NULL` when there is nothing to say, as in most records. A time by computer is an object, such as `{"5c1e0a9b7d24":1797930900000}`.
+
+| Column | JSON |
+|---|---|
+| `changed`, `deleted`, `restored` | a time by computer |
+| `marks` | `[[computer, time, [names of fields]], …]`: a field that isn't there has the latest mark of `changed`, so a record never edited has none |
+| `note` | `[versions, replaced, accepted]`: the text by computer, `[time, text, [[computer, time, text], …]]` with its originals; a time by computer; and by computer `[time, a time by computer]` |
+
+**Which computer** a document is open on is a random id, in `computer`. Two with one id could write different things with the same mark, and nobody could tell them apart. So `file` has the number of the file on the disk and when it was made, which no copy shares: if they aren't those of the file being opened, the document was copied, or a backup was put in its place, and it takes a new id before anything else is written. Saving, SQLite's `VACUUM`, a crash, and moving the folder on the same disk leave them as they were. A copy made by Nesso has `file` empty, so it always gets a new id. So does, at every opening, a document on a disk that doesn't say when a file was made, because two disks can have the same number: it only costs a row in `computers`. What this can't see is a file whose content is written over by an older copy of itself, as `cp` does, or a whole disk put back as it was.
 
 `fields` of a record is a JSON object:
 
@@ -249,7 +261,7 @@ All records share a table, so a new plugin doesn't change the format. A declarat
 | number | `12.5`, or `5.0` when whole |
 | date | `1797930900000`, whole milliseconds since 1970 UTC |
 | reference | `{"@id":"…"}` |
-| an empty optional field | absent, never `null` |
+| an optional field that was cleared | `null`, because that has a mark too; absent if it never had a value |
 
 Only the declaration tells a date from a number. `serde_json` needs its `float_roundtrip` option: without it, about 7% of the decimal numbers tried came back slightly different.
 
@@ -270,6 +282,7 @@ A declaration is written as in a plugin's manifest, always in the shortest form:
 |---|---|
 | `in-use` | open here or in another process, also after waiting ten seconds |
 | `newer-format` | saved by a newer Nesso |
+| `older-format` | saved by a Nesso from before the marks |
 | `missing` | `nesso.db` is missing or empty, but its log or backups are there: opening an empty document would look like losing everything |
 | `damaged` | something in the file isn't valid |
 | `disk` | the system refused, for example for permissions: a backup wouldn't help |
@@ -277,13 +290,14 @@ A declaration is written as in a plugin's manifest, always in the shortest form:
 ### Backups
 
 - One a day, keeping those of the latest seven days that have one: after opening, or after the first change of a new day if the app stays open. The day is the UTC one, which needs no time zones.
-- If the document is the same as in the latest backup, no other is made, so days without changes don't push out older versions. The documents are compared, not the files, which differ also after an undo or a restore. A latest backup that can't be read doesn't count.
+- If the document is the same as in the latest backup, no other is made, so days without changes don't push out older versions. The documents are compared, not the files, which differ also after an undo. A latest backup that can't be read doesn't count.
 - The copy is made with `VACUUM INTO`, under the name `nesso.part`. It must open as a document and be on disk, file and folder, before older backups are deleted.
 - If a backup fails, saving goes on and the caller is told. It is tried again with `retry`, at the next opening, or the next day, not at every change: with a full disk that would slow everything down.
-- **Restoring** checks a copy of the backup, sets the document aside, and then puts the copy in its place. The files SQLite keeps next to the document move with it: a log left there would be applied to the restored one. If the computer stops halfway, the document is `missing`, and restoring again works. Nothing set aside is ever deleted.
+- **Restoring,** for a document that doesn't open, checks a copy of the backup, sets the document aside, and then puts the copy in its place. The files SQLite keeps next to the document move with it: a log left there would be applied to the restored one. If the computer stops halfway, the document is `missing`, and restoring again works. Nothing set aside is ever deleted.
 - **Starting from empty** sets aside the document, if there is one, and then the backups, or those of the new document would replace them one by one. The backups go last, so until then they can still be restored.
-- `recovery` says whether a document that didn't open can be replaced, which is only if it is `damaged` or `missing`, and finds the latest backup that can be read. Both ways of replacing it check again under the lock, and do nothing if it opens: another window may have replaced it in the meantime.
-- **Restoring over a document that opens** adds it to the backups first, without deleting the oldest, which can be the one to restore. A day can so have several, and they go only with their day: trying one copy after another doesn't push out the older ones, or the person would lose some before looking at them. Only the oldest day can go, once, if today had no copy yet: the restored document becomes today's. The added one is dated after the latest, also if the clock was once ahead, or it would be the first to go. Then the copy replaces it in one step, so the computer can stop at any moment.
+- `recovery` says whether a document that didn't open can be replaced, which is only if it is `damaged`, `missing`, or of an `older-format`, and finds the latest backup that can be read. Both ways of replacing it check again under the lock, and do nothing if it opens: another window may have replaced it in the meantime.
+- **Going back to a backup,** for a document that opens, is one change like any other, `Storage::go_back`: it makes again, updates, and deletes what differs, so undo takes it back, and other computers get it like the rest. A type whose declaration isn't the one of the backup any more keeps the records of now, and so does one whose records need some of those. Only what belonged to something that isn't in the backup goes with it, as in any deletion: refusing instead would rule out nearly every backup made before a plugin changed its data. The caller is told which types stayed. A backup in which something has an id that here belongs to another type, also once deleted, is refused before anything changes. A type that only the backup has is declared again. What the other version of a note said, if nobody had pressed "OK", doesn't come back apart: its lines are in the text.
+- **Before going back** the document is added to the backups, without deleting the oldest, which can be the one to go back to. A day can so have several, and they go only with their day: trying one copy after another doesn't push out the older ones, or the person would lose some before looking at them. The added one is dated after the latest, also if the clock was once ahead, or it would be the first to go.
 - **In a folder the person chose,** each document has a folder of its own, such as `nesso-1f0c…`: two computers can use one disk, and deleting the old ones never touches the backups of the other. The settings have its path, not the one of the folder it is in, because it is made only when the person chooses: if it is gone, the disk isn't there, and making it again would write on the disk under it. Going back to the default folder forgets it, so the same disk then gets a new one. So does starting from empty, and the new document gets another in the same folder, or the default one if the disk isn't there. The backups made before a choice stay where they were, and `recovery` looks in both places.
 - **A copy saved anywhere** is written next to where it goes and replaces what is there only once whole. It can't go among Nesso's own files.
 
@@ -342,7 +356,7 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 - **Changes** all go through one function, which runs commands as the person and then redraws the window.
 - **Errors** a person can meet are said in their language by `explain`, in `messages.rs`, from the code of the error. The others are for who writes plugins or shouldn't happen, and stay in English, as does the reason inside.
 - **Closing** first saves the text being written, then waits for the disk, and asks whether to close anyway if something can't be saved. When the system is logging out or shutting down the window blocks until it is saved, because asking to wait would cancel the logout. Only while a backup is being restored does it ask to wait: that takes a moment, and nothing is lost. A restore that fails is said instead of closing, or the person would believe it worked.
-- **While a backup is restored** the window has no document, so commands are refused as while it closes, and what was waiting, such as the request of an agent, is dropped: it was about the document of before.
+- **While it goes back to a backup** the window has no document, because a background thread has it: with 68,000 records that takes about 2 seconds. So commands are refused as while it closes, and what was waiting, such as the request of an agent, is dropped: it was about what was there before. Plugins start again after it only if one was turned on or off meanwhile: a plugin that its old records had stopped would otherwise declare its types anew, and undo couldn't go back past that. It starts at the next opening.
 - **When the document doesn't open**, restoring a backup is never automatic, because it loses what changed after it.
 - **The settings** are in `settings.json`: `"theme"`, `"dark"`, true or false, `"language"`, `"updates"`, false if Nesso must not look for them, `"plugins"`, as in `{ "review": false }`, or with what the person agreed to for one in a folder, `"backups"`, the full path of the folder for this document alone, and the permissions of agents. Without `"dark"` or `"language"`, Nesso follows the system. A plugin that isn't named is on, so a new one starts on. They are apart from `window.json` because losing the width of a panel doesn't matter, while losing a choice does: if the file can't be read, Nesso says so and never overwrites it. A mistake in another choice turns no plugin on and stops no backup: which are off, and where the backups go, are read apart. Until it is corrected, Nesso doesn't look for updates. They aren't in the database, so they can be read before the document opens, even a damaged one, and corrected by hand. A choice applies only once it is saved, so what is on screen is never something that would be lost.
 - **The theme** is read before the window exists, so it never opens in one and changes to another. If it isn't there, the window opens in Kernel and says why. Themes are plugins, but run no code and need no document, so the host refuses to enable one. A scene reads no settings: `NESSO_THEME=mist` gives it a theme.

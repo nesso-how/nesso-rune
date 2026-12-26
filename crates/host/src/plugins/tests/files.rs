@@ -1,6 +1,7 @@
 //! Export and Import, and what they need of Nesso.
 
 use super::*;
+use crate::commands::relation_type_id;
 use crate::storage::tests::{apply, text};
 use nesso_core::{Id, Operation};
 use proptest::{collection::vec, option, prelude::*};
@@ -421,6 +422,17 @@ fn what_is_imported_joins_what_was_there() {
     nesso.import(&file).unwrap();
     let list = |name| nesso.storage.document().list(name, &Fields::new()).unwrap();
     assert_eq!(list("relation-type").len(), 3);
+    let mut other = open(&ALL);
+    other.import(&sample().export(json!({}))).unwrap();
+    let made = other
+        .storage
+        .document()
+        .list("relation-type", &Fields::new());
+    for made in made.unwrap() {
+        let name = made.text("name").unwrap();
+        let expected = relation_type_id(name, nesso.storage.document());
+        assert_eq!(made.id, expected.unwrap());
+    }
     let reused = Value::Ref(uuid(9, 0));
     let relations = list("relation").into_iter();
     assert_eq!(

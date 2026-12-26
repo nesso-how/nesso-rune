@@ -35,7 +35,8 @@ impl Document {
     /// `seen` says up to when this has all that each computer wrote, together with what arrived
     /// before. So what one sends must arrive in order, unless it is everything it has.
     ///
-    /// `now` is the time of the clock, or `None` for what this computer itself had saved.
+    /// `now` is the time of the clock, or `None` for what this computer itself had saved. Whatever
+    /// the document accepts in any other way must pass here too, or it wouldn't open again.
     pub fn merge(
         &mut self,
         now: Option<i64>,
@@ -181,8 +182,9 @@ impl Document {
                 return Err(Error::new(ErrorCode::MissingField, message));
             }
         }
-        // Some of its values can still be on their way.
-        if self.complete(marked) {
+        // Some of its values can still be on their way. One that a new declaration deleted for good
+        // can have an id of the old one.
+        if self.complete(marked) && !marked.changed.is_empty() {
             declared.check_id(type_name, id, &fields)?;
             if is_relation(marked) && marked.value("source") == marked.value("target") {
                 return Err(super::self_relation(id));
@@ -192,7 +194,7 @@ impl Document {
     }
 
     /// Checks that what a record points to, if known, is of the right type.
-    fn check_targets<'a>(
+    pub(super) fn check_targets<'a>(
         &self,
         id: &Id,
         known: impl Fn(&Id) -> Option<&'a Marked>,

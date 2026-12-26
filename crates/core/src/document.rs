@@ -94,15 +94,11 @@ pub struct Document {
 }
 
 impl Document {
-    /// Opens saved records, with the declarations of the plugin record types saved beside them.
-    /// Fails on the first problem, so that data the core can't read is never dropped.
-    ///
-    /// They count as written now on this computer. To open what has its marks already, merge it into
-    /// an empty document.
+    /// An empty one, with the declarations of the plugin record types it had. To open a saved one,
+    /// [`merge`](Self::merge) into it what was saved.
     pub fn open(
         computer: Computer,
         types: impl IntoIterator<Item = (Name, RecordType)>,
-        records: impl IntoIterator<Item = Record>,
     ) -> Result<Self, Error> {
         let mut document = Self {
             computer,
@@ -112,21 +108,12 @@ impl Document {
         for (name, declared) in types {
             document.declare(0, name, declared)?;
         }
-        for record in records {
-            let id = record.id.clone();
-            document.check_new(&record).map_err(|error| {
-                Error::new(error.code, format!("Record {id:?}: {}", error.message))
-            })?;
-            document.set(&id, Some(record.into()));
-        }
-        document.check_links(document.records.values())?;
-        let created = document.records.keys().map(|id| (id.clone(), None));
-        let created: Changes = created.collect();
-        if !created.is_empty() {
-            let mark = document.next_mark(0);
-            document.mark(&created, &mark);
-        }
         Ok(document)
+    }
+
+    /// From now on it is open on this computer: the one that saved it may still be writing.
+    pub fn move_to(&mut self, computer: Computer) {
+        self.computer = computer;
     }
 
     /// Without even Nesso's record types: only to stand in for a document that is elsewhere.
@@ -333,26 +320,15 @@ impl Document {
         Ok(ids)
     }
 
-    /// Checks a record to add, saved or new, except for what depends on other records.
+    /// Checks a record to add, except for what depends on other records.
     fn check_new(&self, record: &Record) -> Result<(), Error> {
         let Record {
             id,
             type_name,
-            version,
             fields,
-            originals: _,
+            ..
         } = record;
         let declared = self.record_type(type_name)?;
-        if *version != declared.version {
-            return Err(Error::new(
-                ErrorCode::WrongVersion,
-                format!(
-                    "{type_name} has version {version}, but the declared one is {}; convert it \
-                     first",
-                    declared.version
-                ),
-            ));
-        }
         declared.check_fields(type_name, fields)?;
         declared.check_id(type_name, id, fields)?;
         if self.records.contains_key(id) {
@@ -361,7 +337,21 @@ impl Document {
                 format!("{type_name} {id} already exists; use it as it is, or update it"),
             ));
         }
-        self.check_id_type(id, type_name)
+        self.check_id_type(id, type_name)?;
+        if self.marked.contains_key(id) {
+            return Ok(());
+        }
+        // What arrived before the record it points to already says what that is.
+        let new = marks::Marked::new(type_name.clone());
+        let known = |it: &Id| {
+            if it == id {
+                Some(&new)
+            } else {
+                self.marked.get(it)
+            }
+        };
+        let mut pointers = self.pointers.get(id).into_iter().flatten();
+        pointers.try_for_each(|id| self.check_targets(id, known))
     }
 
     /// Every declaration, Nesso's own included.

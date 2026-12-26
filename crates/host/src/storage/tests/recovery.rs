@@ -60,7 +60,7 @@ fn a_document_that_may_be_fine_is_not_replaced() {
 
     folder
         .sqlite()
-        .pragma_update(None, "user_version", 2)
+        .pragma_update(None, "user_version", 3)
         .unwrap();
     assert_eq!(folder.refused(), ErrorCode::NewerFormat);
     assert_eq!(offered(&folder), None);

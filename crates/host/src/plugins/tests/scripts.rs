@@ -1,4 +1,5 @@
 use super::*;
+use crate::commands::relation_type_id;
 use nesso_core::Permissions;
 
 impl Nesso {
@@ -41,6 +42,16 @@ fn a_script_is_one_step_of_whoever_runs_it() {
 
     nesso.run("history.undo", json!({})).unwrap();
     assert_eq!(nesso.records(), before);
+}
+
+#[test]
+fn a_relation_type_made_by_a_script_is_that_of_the_commands() {
+    let mut nesso = Nesso::new();
+    let code = "nesso.apply([{ create: 'relation-type', fields: { name: 'Follows' } }]);
+        return nesso.list('relation-type', { name: 'Follows' })[0].id";
+    let id = nesso.script(code, &person()).unwrap();
+    let expected = relation_type_id("follows", nesso.storage.document()).unwrap();
+    assert_eq!(id, json!(*expected));
 }
 
 #[test]

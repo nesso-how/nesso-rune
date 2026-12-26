@@ -589,10 +589,39 @@ pub(crate) fn relation_type(
     if let Some(found) = types.iter().min_by_key(|found| written(found) != name) {
         return Ok(Some(found.id.clone()));
     }
-    let id = new_id()?;
+    let id = relation_type_id(name, document)?;
     let fields = [("name".into(), Value::Text(name.into()))].into();
     operations.push(create("relation-type", id.clone(), fields));
     Ok(Some(id))
+}
+
+/// From the name in lowercase, so the same type made on two computers is one: this can never
+/// change. A random one if the last to have it, even if deleted, is a type with another name or a
+/// record of another kind.
+pub(crate) fn relation_type_id(name: &str, document: &Document) -> Result<Id, Error> {
+    let plain = |name: &str| name.trim().to_lowercase();
+    let name = plain(name);
+    // FNV-1a with 128 bits, in the form of a UUID (version 8).
+    let hash = name.bytes().fold(
+        0x6c62_272e_07bb_0142_62b8_2175_6295_c58d_u128,
+        |hash, byte| (hash ^ u128::from(byte)).wrapping_mul(0x0100_0000_0000_0000_0000_013b),
+    );
+    let hash = format!("{hash:032x}");
+    let id: Id = format!(
+        "{}-{}-8{}-8{}-{}",
+        &hash[..8],
+        &hash[8..12],
+        &hash[13..16],
+        &hash[17..20],
+        &hash[20..]
+    )
+    .into();
+    let same = document.marked().get(&id).is_none_or(|known| {
+        let known_name = known.fields.get("name").map(|(value, _)| value);
+        *known.type_name == *"relation-type"
+            && matches!(known_name, Some(Some(Value::Text(known))) if plain(known) == name)
+    });
+    if same { Ok(id) } else { new_id() }
 }
 
 pub(crate) fn create(type_name: &str, id: Id, fields: Fields) -> Operation {
