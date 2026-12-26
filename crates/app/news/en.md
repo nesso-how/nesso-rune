@@ -1,3 +1,11 @@
+### 0.1.3 · December 26, 2026
+
+- **Sync:** keep the same document on all your computers, through a folder shared by iCloud Drive or Dropbox. It is in Settings, under Sync.
+- A **note written on two computers** keeps both texts, with the other computer's in green.
+- **Going back to a backup** can be undone.
+- An **agent** that can only read can ask you to edit.
+- **Documents saved until 0.1.2 don't open any more.** Export your projects with that version and import them here. "Start from empty" sets the old document aside, without deleting it.
+
 ### 0.1.2 · December 25, 2026
 
 - After an update, Nesso offers to show you **what's new**. You can find it again at any time in Settings, under About.
