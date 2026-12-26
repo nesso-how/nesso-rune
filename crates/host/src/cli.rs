@@ -72,7 +72,7 @@ pub fn run(
 enum Answers {
     Window(Answer),
     /// Nobody else has the document open.
-    Us(Caller, Storage),
+    Us(Caller, Box<Storage>),
 }
 
 fn answer(
@@ -123,11 +123,14 @@ fn answer(
             .off
             .clone_from(&chosen.as_ref().map_err(Error::clone)?.off);
         let storage = Storage::open(&folder, plugins.clock, |_| {})?;
-        Ok(Answers::Us(caller(&request.agent, access), storage))
+        Ok(Answers::Us(
+            caller(&request.agent, access),
+            Box::new(storage),
+        ))
     })?;
     let (caller, mut storage) = match answers {
         Answers::Window(answer) => return Ok(answer.map(print)),
-        Answers::Us(caller, storage) => (caller, storage),
+        Answers::Us(caller, storage) => (caller, *storage),
     };
     // As in the window, a plugin that can't be enabled doesn't stop the rest.
     for files in files {

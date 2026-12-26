@@ -3,9 +3,11 @@
 mod backup;
 mod database;
 pub(crate) mod json;
+mod sync;
 mod writer;
 
 pub use backup::{Backup, Recovery, backup_folder, backups, recovery, restore, start_from_empty};
+pub use sync::{Choice, Delay, Linked, Status, Trouble};
 pub use writer::Problems;
 
 use crate::{Error, ErrorCode};
@@ -23,6 +25,7 @@ use std::{
     thread::{self, JoinHandle},
     time::Duration,
 };
+use sync::{Running, Tell};
 use writer::{Clock, Message, Writer};
 
 /// Where the document is, unless `NESSO_DATA` names another folder. A debug build has only that
@@ -79,6 +82,9 @@ pub struct Storage {
     queue: Sender<Message>,
     thread: JoinHandle<()>,
     changes: u64,
+    /// Who follows the shared folder, and what does it now if there is one.
+    watcher: Option<Tell>,
+    exchange: Option<Running>,
 }
 
 /// Tries again for ten seconds while the document is in use: whoever has it may be opening it,
@@ -131,6 +137,8 @@ impl Storage {
             queue,
             thread,
             changes: 0,
+            watcher: None,
+            exchange: None,
         };
         if let Some(moved) = moved {
             storage.send(Message::Write([moved].into()));
@@ -160,6 +168,10 @@ impl Storage {
         visit: Option<Visit>,
         change: impl FnOnce(Transaction) -> (Transaction, Result<T, E>),
     ) -> Result<T, E> {
+        // Not under who is writing, who deletes nothing.
+        if visit.is_none() {
+            self.finish_arriving();
+        }
         let now = (self.clock)();
         let document = self.document_mut();
         let (value, changes) = document.transaction(now, author, command, visit, change)?;
@@ -169,6 +181,7 @@ impl Storage {
 
     /// From outside it is a command, which checks the author, like redo.
     pub(crate) fn undo(&mut self) -> Result<(), nesso_core::Error> {
+        self.finish_arriving();
         let now = (self.clock)();
         let changes = self.document_mut().undo(now)?;
         self.write(changes);
@@ -176,6 +189,7 @@ impl Storage {
     }
 
     pub(crate) fn redo(&mut self) -> Result<(), nesso_core::Error> {
+        self.finish_arriving();
         let now = (self.clock)();
         let changes = self.document_mut().redo(now)?;
         self.write(changes);
@@ -187,6 +201,7 @@ impl Storage {
         name: Name,
         declared: RecordType,
     ) -> Result<(), nesso_core::Error> {
+        self.finish_arriving();
         let now = (self.clock)();
         let known = self.document.record_type(&name).ok() == Some(&declared);
         let document = self.document_mut();
@@ -195,6 +210,7 @@ impl Storage {
         self.write(ids);
         if !known {
             self.send(Message::Write([Change::Declare(name, declared)].into()));
+            self.tell_exchange();
         }
         Ok(())
     }
@@ -222,11 +238,18 @@ impl Storage {
 
     /// Writes what is waiting, and closes. If it can't, it gives the document back still open, with
     /// the reason: dropping it then loses the changes that aren't on disk.
-    pub fn close(self) -> Result<(), (Box<Self>, Error)> {
+    ///
+    /// The last changes also go to the shared folder, if that takes less than two seconds. If not,
+    /// the next opening sends them.
+    pub fn close(mut self) -> Result<(), (Box<Self>, Error)> {
+        self.finish_arriving();
         if let Err(error) = self.saved().recv().expect(ALIVE) {
             return Err((Box::new(self), error));
         }
-        drop(self.queue);
+        if let Some(exchange) = self.exchange.take() {
+            exchange.finish(sync::LONGEST_WAIT);
+        }
+        self.send(Message::Close);
         self.thread.join().expect(ALIVE);
         Ok(())
     }
@@ -245,6 +268,15 @@ impl Storage {
 
     /// Hands over what is kept now of the records with these ids, also deleted.
     fn write(&mut self, ids: Vec<nesso_core::Id>) {
+        if !ids.is_empty() {
+            self.write_with(ids, Vec::new());
+            self.tell_exchange();
+        }
+    }
+
+    /// The same, with what was seen and something else, all together or not at all.
+    fn write_with(&mut self, ids: Vec<nesso_core::Id>, mut changes: Vec<Change>) {
+        self.changes += u64::from(!ids.is_empty());
         let document = &self.document;
         let change = |id| {
             Some(Change::Put(
@@ -252,13 +284,10 @@ impl Storage {
                 document.marked().get(&id)?.clone(),
             ))
         };
-        let mut changes: Vec<_> = ids.into_iter().filter_map(change).collect();
-        if !changes.is_empty() {
-            let seen = document.seen().iter();
-            changes.extend(seen.map(|(it, time)| Change::Seen(it.clone(), *time)));
-            self.changes += 1;
-            self.send(Message::Write(changes));
-        }
+        changes.extend(ids.into_iter().filter_map(change));
+        let seen = document.seen().iter();
+        changes.extend(seen.map(|(it, time)| Change::Seen(it.clone(), *time)));
+        self.send(Message::Write(changes));
     }
 
     fn send(&self, message: Message) {

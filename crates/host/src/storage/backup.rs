@@ -192,7 +192,11 @@ fn add(db: &Connection, place: &Path, date: i64) -> Result<(), Error> {
     let copy = copy(db, &part)?;
     // Not the bytes, which also differ after an undo or a restore. A latest backup that can't be
     // read doesn't count.
-    let same = |latest: &Backup| check(&latest.path).is_ok_and(|latest| latest.same_data(&copy));
+    let arrived = waiting(&part)?;
+    let same = |latest: &Backup| {
+        check(&latest.path).is_ok_and(|latest| latest.same_data(&copy))
+            && waiting(&latest.path).is_ok_and(|latest| latest == arrived)
+    };
     if backups_in(place)?.first().is_some_and(same) {
         return Ok(fs::remove_file(&part)?);
     }
@@ -329,6 +333,7 @@ impl Storage {
     ///
     /// It reads and compares two whole documents, so never use it on the UI thread.
     pub fn go_back(&mut self, backup: &Path) -> Result<BTreeSet<Name>, Error> {
+        self.finish_arriving();
         let backup = check(backup).map_err(unusable)?;
         let now = self.document();
         let differs =
@@ -407,7 +412,7 @@ fn all(document: &Document) -> impl Iterator<Item = Arc<Record>> {
     document.types().flat_map(move |(name, _)| of_type(name))
 }
 
-fn has(document: &Document, type_name: &str) -> bool {
+pub fn has(document: &Document, type_name: &str) -> bool {
     let records = document.list(type_name, &Fields::new());
     records.is_ok_and(|records| !records.is_empty())
 }
@@ -505,8 +510,17 @@ fn check(copy: &Path) -> Result<Document, Error> {
     database::read(&database::connect(copy, OpenFlags::SQLITE_OPEN_READ_ONLY)?)
 }
 
+/// What arrived from other computers and isn't in the document yet.
+fn waiting(copy: &Path) -> Result<Vec<String>, Error> {
+    let db = database::connect(copy, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let sql = "SELECT json_array(type, version, fields, key, id, record) FROM waiting ORDER BY 1";
+    let mut query = db.prepare(sql)?;
+    let rows = query.query_map([], |row| row.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 /// SQLite and `settings.json` take a path only as text.
-fn text(path: &Path) -> Result<&str, Error> {
+pub fn text(path: &Path) -> Result<&str, Error> {
     path.to_str().ok_or_else(|| {
         let message = format!("{} isn't valid Unicode; rename it", path.display());
         Error::new(ErrorCode::Disk, message)
@@ -514,7 +528,7 @@ fn text(path: &Path) -> Result<&str, Error> {
 }
 
 /// Waits until a file, or the names in a folder, are on disk; on macOS with `F_FULLFSYNC`.
-fn sync(path: &Path) -> io::Result<()> {
+pub fn sync(path: &Path) -> io::Result<()> {
     File::open(path)?.sync_all()
 }
 

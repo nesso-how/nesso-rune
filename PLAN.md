@@ -40,6 +40,14 @@ What needs gestures or a real window is merged after its tests and listed here. 
 - After moving the installed app to another folder, the row of the `nesso` command in the settings says that the link leads elsewhere, and "Install" corrects it.
 - With an older release opened from its dmg, without installing it: the settings offer "Download", which opens the dmg of the new version in the browser.
 
+Once the settings page can link a folder, with two Macs:
+
+- In iCloud Drive, and then in Dropbox: a change on one appears on the other within a minute, also after a night asleep. With "Optimize Mac Storage" on and the files removed from the disk, Nesso downloads them again by itself, and the window never waits.
+- One Mac offline for some days while both write, also in the same note: both end up equal.
+- The folder on an external disk: without the disk Nesso says so and doesn't make the folder, and with it again it goes on.
+- Link the second Mac just after making the folder, before anything has arrived: it says that the files aren't there yet, or ends up with the same document.
+- Restore the data folder from Time Machine on one of them: nothing is lost, and the page shows a new computer.
+
 ### Technical trials
 
 Each one opens the milestone that needs its answer. If it fails, we stop and revisit the decision behind it.
@@ -253,27 +261,18 @@ The CLI, scripts, and the two permissions, read or read and edit, are in `ARCHIT
 
 ### Sync through a folder
 
-Computers exchange operations through a folder that a service such as iCloud Drive or Dropbox shares, as in the current Nesso. Each writes only its own files there, so the service never has to choose between two versions of one.
+The host already [exchanges the document](ARCHITECTURE.md#shared-folder) through a folder that a service such as iCloud Drive or Dropbox shares, as in the current Nesso. What is left is what the person sees: the settings page, the strip on notes, and some messages.
 
 - **Not encrypted by us:** protecting the folder is left to the service, and Nesso says so when it is set up.
-- The backend uses the same merge.
 - **A note written on two computers before they synced keeps both texts,** merged line by line: a line changed on both is there twice, one under the other, in the same order on every computer. Until someone presses "Done", which counts for every computer, a yellow strip on top of the note's field, like its heading, says so. The lines that came from the other computer are green, and the words that differ a darker green, because a line can be a long paragraph. The strip has two buttons with only an icon: an arrow, "Next", goes from one place to the next, and a tick, "Done", takes the strip and the colors away at once and leaves the text as it is. It doesn't ask first: a message, "Note checked", has "Undo". Editing the note doesn't remove them, or fixing the first place would hide the others. We don't keep the text from before the two changes, so a line deleted or changed on one side only can also come back.
-- **Deleted on one computer and changed on another before they synced, it comes back,** with what hung from it, such as its relations and its place on the map, and a short message says why, one for all that came back together. It stays until it is closed, because it can arrive while nobody is looking. A deletion counts only for what its author had seen, so nothing written elsewhere is lost without a word. What nobody touched stays deleted.
-- **Linking a computer when both it and the folder have a document, Nesso asks:** "Use the one in the folder", after a backup of this one, or "Add mine to it", which can give two concepts with the same name, because Nesso can't know whether they are the same. When one of the two is empty, it doesn't ask.
-- **Going back to a backup takes every linked computer back,** because it is a change like any other. The dialog says so when sync is on. What another computer had changed and not sent yet still arrives.
+- **Deleted on one computer and changed on another before they synced, it comes back,** with what hung from it, such as its relations and its place on the map, and a short message says why, one for all that came back together. It stays until it is closed, because it can arrive while nobody is looking.
+- **Linking a computer when both it and the folder have a document, Nesso asks:** "Use the one in the folder", after a backup of this one, or "Add mine to it", which can give two concepts with the same name, because Nesso can't know whether they are the same.
+- **Going back to a backup takes every linked computer back,** and the dialog says so when sync is on.
 - **What is deleted stays in the document's file and in the shared folder,** unseen, until there is a real cleanup, which has to know that every computer has read it. The sync page says so.
 - **The settings have a "Sync" page, after "Backup":** how things are now, the shared folder, the computers with the date of their last change, and "Stop syncing", which leaves the document and the folder as they are. The folder is looked at every few seconds, so there is no "Retry".
 - **When sync stops, a message says so outside the settings too,** as for a missing backup: why, and that the changes are saved here. Once for each problem, and not if it is over in a moment, such as a folder that comes right back.
 - **"Remove", next to each other computer,** is for one no longer in use: it takes in what is left from it, sends a full file, and deletes its folder. If it is still in use it appears again by itself.
 - **"Send again", always on the page,** writes the whole document again, for when another computer can't read the files of this one.
-
-The core already joins what [several computers](ARCHITECTURE.md#several-computers) wrote, and the document keeps [all that this needs](ARCHITECTURE.md#files). The rest:
-
-- **Each computer has a folder with numbered files,** written once and renamed into place: changes with their marks and the declarations they need, and now and then a full one, after which the earlier ones go. Nobody waits for the others, so months away are no special case. Only what is already on disk is sent.
-- **Two computers must never have one identity:** their changes couldn't be told apart. A computer already takes a new one when its file is a copy. When only the shared folder can show it, as after an older copy was written over the document, it takes a new one too, and sends a full file.
-- **Changes of a plugin's type in another version** are kept apart, passed on, and counted for the person, never dropped.
-
-In two pieces: files and folder in the host, with a way back for a computer that wrote with its clock far ahead, which the others refuse even once the clock is right, because its marks stay ahead; the settings page and the strip on notes.
 
 ### Backend
 
@@ -281,7 +280,7 @@ The server receives **encrypted** data and can't read it. The declarations of pl
 
 **Proposal:**
 
-- The server starts as transport: authentication, devices, and exchange of operations. It shares only the message format; the device that receives the changes applies the rules and merges them, so offline always works.
+- The server uses the merge of the shared folder. It starts as transport: authentication, devices, and exchange of operations. It shares only the message format; the device that receives the changes applies the rules and merges them, so offline always works.
 - Sign-in and key are separate: recovering the account isn't enough to recover the data. That takes another connected device or a recovery key.
 - The server still sees accounts, devices, times, and sizes.
 - A future web version will have to decrypt in the browser.

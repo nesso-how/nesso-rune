@@ -13,7 +13,7 @@ use crate::{
     storage::Storage,
 };
 pub use folder::{Agreed, Candidate};
-pub(crate) use folder::{has_id, read as read_folder};
+pub(crate) use folder::{has_id, is_line, read as read_folder};
 use functions::{Lent, Look, Reads, register};
 use manifest::owner;
 pub(crate) use manifest::{Manifest, is_plain};

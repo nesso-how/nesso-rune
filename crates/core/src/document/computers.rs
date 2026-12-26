@@ -179,6 +179,8 @@ enum Action {
     Send(bool),
     /// Takes one of those it can read, also again.
     Take(Index),
+    /// Takes half of one, and the whole of it only later.
+    TakeHalf(Index),
 }
 
 /// Which computer does something, how long after the last thing, and what.
@@ -189,6 +191,7 @@ fn story() -> impl Strategy<Value = Vec<(Index, i64, Action)>> {
         1 => Just(Action::Redo),
         4 => prop::bool::weighted(0.15).prop_map(Action::Send),
         8 => any::<Index>().prop_map(Action::Take),
+        2 => any::<Index>().prop_map(Action::TakeHalf),
     ];
     many((any::<Index>(), 0_i64..60, action), 1..100)
 }
@@ -280,6 +283,17 @@ fn run(count: usize, clocks: &[i64], story: Vec<(Index, i64, Action)>, order: &[
                 let mail = readable(document, &folder);
                 if !mail.is_empty() {
                     take(document, &which.get(&mail).2);
+                    check(document);
+                }
+                continue;
+            }
+            Action::TakeHalf(which) => {
+                let mail = readable(document, &folder);
+                if !mail.is_empty() {
+                    let marked = which.get(&mail).2.1.clone();
+                    let half = marked.len().div_ceil(2);
+                    let half = marked.into_iter().take(half).collect();
+                    take(document, &(Seen::new(), half));
                     check(document);
                 }
                 continue;
@@ -558,6 +572,7 @@ fn single() -> impl Strategy<Value = Vec<Operation>> {
 }
 
 mod cases;
+mod handed_over;
 
 proptest! {
     // Always the same histories; for others, change the seed.

@@ -13,8 +13,8 @@ mod permissions;
 mod record;
 
 pub use document::{
-    Author, Computer, Document, Mark, Marked, Merged, Note, Operation, Originals, Part, Seen, Step,
-    Transaction, Version, Visit, nesso_types,
+    Author, Computer, Document, MOST_AHEAD, Mark, Marked, Merged, Note, Operation, Originals, Part,
+    Seen, Step, Transaction, Version, Visit, check_date, nesso_types,
 };
 pub use error::{Error, ErrorCode};
 pub use permissions::{Permissions, Types};

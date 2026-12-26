@@ -10,7 +10,7 @@ use crate::{
     error::{damaged, disk},
 };
 use nesso_core::{Computer, Document, Id, Marked, Name, RecordType, Seen};
-use rusqlite::{Connection, OpenFlags, config::DbConfig, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, config::DbConfig, params};
 use std::{
     collections::BTreeMap,
     io,
@@ -25,15 +25,31 @@ const FORMAT: i64 = 2;
 
 /// `document` has one row: its id, the computer it is open on, and the [`identity`] of the file that
 /// one writes, empty in a copy or if unknown. `computers` has up to when what each wrote was seen.
+/// `own` is when this computer last wrote the record, to find what to send.
+///
+/// `link` has one row, about the shared folder, which is `NULL` while there is none: the last file
+/// sent, with its random mark, the mark of the one being sent, and up to when what this computer
+/// wrote is in them. `read` has the last file read of each other computer, and `waiting` the records
+/// that arrived with a declaration that isn't the one here.
 const TABLES: &str = "
 CREATE TABLE document (id TEXT NOT NULL, computer TEXT NOT NULL, file TEXT NOT NULL) STRICT;
 CREATE TABLE computers (id TEXT PRIMARY KEY, seen INTEGER NOT NULL) STRICT;
 CREATE TABLE records (
   id TEXT PRIMARY KEY, type TEXT NOT NULL, fields TEXT NOT NULL, changed TEXT NOT NULL,
-  marks TEXT, deleted TEXT, restored TEXT, note TEXT
+  marks TEXT, deleted TEXT, restored TEXT, note TEXT, own INTEGER NOT NULL
 ) STRICT;
+CREATE INDEX own ON records (own);
 CREATE TABLE record_types (
   name TEXT PRIMARY KEY, version INTEGER NOT NULL, fields TEXT NOT NULL, key TEXT NOT NULL
+) STRICT;
+CREATE TABLE link (
+  folder TEXT, number INTEGER NOT NULL, mark TEXT NOT NULL, next TEXT NOT NULL,
+  sent INTEGER NOT NULL, before INTEGER NOT NULL
+) STRICT;
+CREATE TABLE read (computer TEXT PRIMARY KEY, number INTEGER NOT NULL, name TEXT NOT NULL) STRICT;
+CREATE TABLE waiting (
+  type TEXT NOT NULL, version INTEGER NOT NULL, fields TEXT NOT NULL, key TEXT NOT NULL,
+  id TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY (type, version, fields, key, id)
 ) STRICT;
 ";
 
@@ -42,20 +58,50 @@ pub enum Change {
     Put(Id, Marked),
     Declare(Name, RecordType),
     Seen(Computer, i64),
-    /// The computer that writes from now on, and its file.
-    Move(Computer, String),
+    /// Before the [`Seen`](Self::Seen) of a computer that isn't known any more.
+    NoneSeen,
+    /// The computer that writes from now on, and its file if that is another one. It has sent
+    /// nothing yet.
+    Move(Computer, Option<String>),
+    /// The document is this one from now on, and `true` if all it had goes.
+    Adopt(String, bool),
+    /// The shared folder.
+    Link(Option<String>),
+    /// The last file read of a computer, and the name in it.
+    Read(Computer, i64, String),
+    /// Something with another declaration, together with what was already waiting of it.
+    Wait(Name, RecordType, Id, Marked),
+    /// All that waited for this declaration was taken in.
+    Waited(Name, RecordType),
 }
 
 impl Change {
-    /// The table and the row it writes.
+    /// The table and the row it writes. The order is that in which they are written.
     pub fn key(&self) -> (&'static str, Arc<str>) {
         match self {
+            Self::Adopt(..) => ("adopt", "".into()),
+            Self::NoneSeen => ("computers", "".into()),
+            Self::Link(_) => ("link", "".into()),
+            Self::Read(computer, ..) => ("read", computer.clone()),
+            Self::Wait(name, declared, id, marked) => {
+                // Those of several computers are joined on disk.
+                let from = marked.changed.iter().chain(&marked.deleted);
+                let from: Vec<_> = from.collect();
+                let row = format!("{} {id} {from:?}", version(name, declared));
+                ("waiting", row.into())
+            }
+            Self::Waited(name, declared) => ("waiting", version(name, declared).into()),
             Self::Put(id, _) => ("records", id.clone()),
             Self::Declare(name, _) => ("record_types", name.clone()),
             Self::Seen(computer, _) => ("computers", computer.clone()),
             Self::Move(..) => ("document", "".into()),
         }
     }
+}
+
+fn version(name: &str, declared: &RecordType) -> String {
+    let (fields, key) = json::write_declaration(declared);
+    format!("{name} {} {fields} {key}", declared.version)
 }
 
 /// Connects without changing anything, not even on closing: by default SQLite would move a `-wal`
@@ -85,6 +131,7 @@ pub fn open(path: &Path) -> Result<(Connection, Document), Error> {
         // Without a computer yet, as a copy: see `moved`.
         db.execute_batch(&format!(
             "BEGIN; {TABLES} INSERT INTO document VALUES ('{}', '', '');
+             INSERT INTO link VALUES (NULL, 0, '', '', 0, 0);
              PRAGMA user_version = {FORMAT}; COMMIT",
             new_id()?
         ))?;
@@ -100,7 +147,7 @@ pub fn open(path: &Path) -> Result<(Connection, Document), Error> {
 
 /// Moves the document to a new computer if this isn't the file that the last one wrote: two with one
 /// id could write different things with the same mark, and nobody could tell them apart. So without
-/// an identity it moves at every opening: one computer too many only takes a row. Until what it
+/// an identity it moves at every opening: one computer too many loses nothing. Until what it
 /// returns is written nothing is, so stopping here is safe.
 pub fn moved(
     db: &Connection,
@@ -111,10 +158,14 @@ pub fn moved(
     if file.as_ref() == Some(&known) {
         return Ok(None);
     }
-    // The end of a UUID, all random: it is in each record at least once.
-    let computer: Computer = new_id()?[24..].into();
+    let computer = new_computer()?;
     document.move_to(computer.clone());
-    Ok(Some(Change::Move(computer, file.unwrap_or_default())))
+    Ok(Some(Change::Move(computer, Some(file.unwrap_or_default()))))
+}
+
+/// The end of a UUID, all random: it is in each record at least once.
+pub fn new_computer() -> Result<Computer, Error> {
+    Ok(new_id()?[24..].into())
 }
 
 /// What no copy of the file has, even in its place: its number on the disk and when it was made.
@@ -189,12 +240,7 @@ pub fn read(db: &Connection) -> Result<Document, Error> {
     let query = "SELECT computer FROM document";
     let computer: String = db.query_row(query, [], |row| row.get(0))?;
     let mut document = Document::open(computer.into(), types).map_err(damaged)?;
-    let mut seen = Seen::new();
-    let mut query = db.prepare("SELECT id, seen FROM computers")?;
-    let mut rows = query.query([])?;
-    while let Some(row) = rows.next()? {
-        seen.insert(text(row, 0)?.into(), row.get(1)?);
-    }
+    let seen = seen(db)?;
     let mut records = BTreeMap::new();
     let mut query = db
         .prepare("SELECT id, type, fields, changed, marks, deleted, restored, note FROM records")?;
@@ -219,11 +265,22 @@ pub fn read(db: &Connection) -> Result<Document, Error> {
     Ok(document)
 }
 
-fn text<'a>(row: &'a rusqlite::Row, column: usize) -> Result<&'a str, Error> {
+/// Up to when what each computer wrote was seen.
+pub fn seen(db: &Connection) -> Result<Seen, Error> {
+    let mut seen = Seen::new();
+    let mut query = db.prepare("SELECT id, seen FROM computers")?;
+    let mut rows = query.query([])?;
+    while let Some(row) = rows.next()? {
+        seen.insert(text(row, 0)?.into(), row.get(1)?);
+    }
+    Ok(seen)
+}
+
+pub fn text<'a>(row: &'a rusqlite::Row, column: usize) -> Result<&'a str, Error> {
     row.get_ref(column)?.as_str().map_err(damaged)
 }
 
-fn optional<'a>(row: &'a rusqlite::Row, column: usize) -> Result<Option<&'a str>, Error> {
+pub fn optional<'a>(row: &'a rusqlite::Row, column: usize) -> Result<Option<&'a str>, Error> {
     row.get_ref(column)?.as_str_or_null().map_err(damaged)
 }
 
@@ -233,17 +290,22 @@ pub fn write<'a>(
     db: &mut Connection,
     changes: impl IntoIterator<Item = &'a Change>,
 ) -> Result<(), Error> {
-    try_write(db, changes).map_err(disk)
+    try_write(db, changes).map_err(|error| match error.code {
+        ErrorCode::Disk => error,
+        _ => disk(error.reason.unwrap_or(error.message)),
+    })
 }
 
 fn try_write<'a>(
     db: &mut Connection,
     changes: impl IntoIterator<Item = &'a Change>,
-) -> rusqlite::Result<()> {
+) -> Result<(), Error> {
     let transaction = db.transaction()?;
     {
-        let mut put =
-            transaction.prepare("REPLACE INTO records VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?;
+        let query = "SELECT computer FROM document";
+        let mut computer: String = transaction.query_row(query, [], |row| row.get(0))?;
+        let mut put = transaction
+            .prepare("REPLACE INTO records VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")?;
         let mut declare =
             transaction.prepare("REPLACE INTO record_types VALUES (?1, ?2, ?3, ?4)")?;
         let mut see = transaction.prepare("REPLACE INTO computers VALUES (?1, ?2)")?;
@@ -251,6 +313,7 @@ fn try_write<'a>(
             match change {
                 Change::Put(id, marked) => {
                     let it = json::write_marked(marked);
+                    let own = [&marked.changed, &marked.deleted].map(|it| it.get(&*computer));
                     put.execute(params![
                         id,
                         marked.type_name,
@@ -260,6 +323,7 @@ fn try_write<'a>(
                         it.deleted,
                         it.restored,
                         it.note,
+                        own.into_iter().flatten().max().unwrap_or(&0),
                     ])?
                 }
                 Change::Declare(name, declared) => {
@@ -267,12 +331,62 @@ fn try_write<'a>(
                     declare.execute(params![name, declared.version, fields, key])?
                 }
                 Change::Seen(computer, time) => see.execute(params![computer, time])?,
-                Change::Move(computer, file) => transaction.execute(
-                    "UPDATE document SET computer = ?1, file = ?2",
-                    params![computer, file],
+                Change::NoneSeen => transaction.execute("DELETE FROM computers", [])?,
+                Change::Move(to, file) => {
+                    computer = to.to_string();
+                    let sql = "UPDATE link
+                        SET number = 0, mark = '', next = '', sent = 0, before = 0";
+                    transaction.execute(sql, [])?;
+                    transaction.execute(
+                        "UPDATE document SET computer = ?1, file = coalesce(?2, file)",
+                        params![to, file],
+                    )?
+                }
+                Change::Adopt(document, empty) => {
+                    transaction.execute("UPDATE document SET id = ?1", [document])?;
+                    let tables = if *empty {
+                        &["read", "waiting", "computers", "records"][..]
+                    } else {
+                        &["read"]
+                    };
+                    for table in tables {
+                        transaction.execute(&format!("DELETE FROM {table}"), [])?;
+                    }
+                    0
+                }
+                Change::Link(folder) => {
+                    transaction.execute("UPDATE link SET folder = ?1", [folder])?
+                }
+                Change::Read(computer, number, name) => transaction.execute(
+                    "REPLACE INTO read VALUES (?1, ?2, ?3)",
+                    params![computer, number, name],
                 )?,
+                Change::Wait(name, declared, id, marked) => {
+                    let (fields, key) = json::write_declaration(declared);
+                    let row = params![name, declared.version, fields, key, id];
+                    let query = "SELECT record FROM waiting
+                        WHERE (type, version, fields, key, id) = (?1, ?2, ?3, ?4, ?5)";
+                    let known = transaction.query_row(query, row, |row| row.get::<_, String>(0));
+                    let mut marked = marked.clone();
+                    if let Some(known) = known.optional()? {
+                        let known = json::read_record(name.clone(), &known, declared);
+                        marked.join(known.map_err(damaged)?);
+                    }
+                    let record = json::write_record(&json::write_marked(&marked));
+                    transaction.execute(
+                        "REPLACE INTO waiting VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                        params![name, declared.version, fields, key, id, record],
+                    )?
+                }
+                Change::Waited(name, declared) => {
+                    let (fields, key) = json::write_declaration(declared);
+                    transaction.execute(
+                        "DELETE FROM waiting WHERE (type, version, fields, key) = (?1, ?2, ?3, ?4)",
+                        params![name, declared.version, fields, key],
+                    )?
+                }
             };
         }
     }
-    transaction.commit()
+    Ok(transaction.commit()?)
 }

@@ -52,6 +52,8 @@ pub enum ErrorCode {
     Disk,
     /// What a command of a plugin returns doesn't fit in one file.
     FileTooLong,
+    /// The shared folder can't be linked yet: none of what is in it can be read.
+    FolderNotReady,
     InUse,
     /// A command got an unknown parameter, a wrong one, or not all it needs.
     InvalidParameter,
@@ -71,6 +73,8 @@ pub enum ErrorCode {
     NoBackupFolder,
     /// The folder of a plugin isn't there, or leads elsewhere. The reason is its path.
     NoPluginFolder,
+    /// The shared folder isn't there. The reason is its path.
+    NoSharedFolder,
     /// Only a person can undo or redo the changes of others.
     NotYourChange,
     /// A document from before the last format, or a backup of the previous Nesso from before its own.
@@ -100,6 +104,7 @@ impl ErrorCode {
             Self::Damaged => "damaged",
             Self::Disk => "disk",
             Self::FileTooLong => "file-too-long",
+            Self::FolderNotReady => "folder-not-ready",
             Self::InUse => "in-use",
             Self::InvalidParameter => "invalid-parameter",
             Self::InvalidPlugin => "invalid-plugin",
@@ -109,6 +114,7 @@ impl ErrorCode {
             Self::NewerFormat => "newer-format",
             Self::NoBackupFolder => "no-backup-folder",
             Self::NoPluginFolder => "no-plugin-folder",
+            Self::NoSharedFolder => "no-shared-folder",
             Self::NotYourChange => "not-your-change",
             Self::OlderFormat => "older-format",
             Self::OwnFile => "own-file",

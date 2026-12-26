@@ -61,7 +61,7 @@ fn member(concept: char) -> Operation {
     create("membership", id, fields(ends))
 }
 
-fn operation() -> impl Strategy<Value = Operation> {
+pub(super) fn operation() -> impl Strategy<Value = Operation> {
     let letters = || select("abcde".chars().collect::<Vec<_>>());
     let relations = || select("123".chars().collect::<Vec<_>>());
     let number = prop::num::f64::NORMAL | prop::num::f64::SUBNORMAL | prop::num::f64::ZERO;
