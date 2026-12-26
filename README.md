@@ -54,17 +54,17 @@ The current app is a web interface inside Electron. Rune draws a native interfac
 
 A [first trial](https://github.com/nesso-how/nesso-rune/tree/c2d0ad4497/spike), no longer in the repo, showed that the riskiest ideas work. In it, preparing a frame of a graph with 5,000 concepts, labels hidden, took about 6.5 ms of CPU time on an M4 Pro, within the 16.7 ms of a 60 fps screen.
 
-Compared with the current app, 1.0.0-beta.51, on an M4 Pro with an empty document:
+Version 0.1.3 compared with the current app, 1.0.0-beta.51, on an M4 Pro with an empty document:
 
 | | Current Nesso | Nesso on Rune |
 | --- | --- | --- |
-| Time to open the window | 0.39 s | 0.13 s |
-| Memory once open | about 305 MB | about 50 MB |
-| Size once installed, for Apple silicon | 381 MB | 81 MB |
-| Code of the app | 41,000 lines | 22,000 lines |
+| Time to open the window | 0.38 s | 0.17 s |
+| Memory once open | about 290 MB | about 60 MB |
+| Size once installed, for Apple silicon | 381 MB | 79 MB |
+| Code of the app | 41,000 lines | 25,000 lines |
 | Code of the review plugin | 1,700 lines | 370 lines |
 
-Lines leave out tests, the scenes used to check the interface, and blank ones. The new app does less so far, so its numbers will grow. Time and memory are from an earlier build than size and code: the time is the median of five openings after the first, and the memory adds up all the processes of the app. We haven't compared them with a large document.
+Lines leave out tests, the scenes used to check the interface, and blank ones. The new app does less so far, so its numbers will grow. The time is the median of five openings after the first, and the memory adds up all the processes of the app. We haven't compared them with a large document.
 
 Rune is young and its API still changes.
 
