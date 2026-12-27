@@ -223,11 +223,6 @@ impl Plugins {
             icon: manifest.icon,
             in_folder: false,
         });
-        if self.off.contains(&*id) {
-            // If they can't replace those of its records, that matters only once it is on.
-            drop(self.declare(manifest.types, &manifest.personal, storage));
-            return Ok(());
-        }
         let result = self.enable_as(manifest, files, storage);
         if let Err(error) = &result {
             self.refused.insert(id, error.clone());
@@ -265,13 +260,7 @@ impl Plugins {
         }
         let impersonal = self.impersonal.borrow().clone();
         let before = self.enabled.remove(id);
-        let result = found.and_then(|(manifest, files)| {
-            if self.off.contains(id) {
-                drop(self.declare(manifest.types, &manifest.personal, storage));
-                return Ok(());
-            }
-            self.enable_as(manifest, files, storage)
-        });
+        let result = found.and_then(|(manifest, files)| self.enable_as(manifest, files, storage));
         let result = result.map_err(|error| in_words(error, id));
         if let (Err(error), Some(before)) = (&result, before) {
             self.enabled.insert(id.into(), before);
@@ -303,6 +292,11 @@ impl Plugins {
         storage: &mut Storage,
     ) -> Result<(), Error> {
         let id = manifest.id;
+        if self.off.contains(&*id) {
+            // If they can't replace those of its records, that matters only once it is on.
+            drop(self.declare(manifest.types, &manifest.personal, storage));
+            return Ok(());
+        }
         let refuse = |problem: String| {
             Error::new(ErrorCode::InvalidPlugin, format!("Plugin {id}: {problem}"))
         };
@@ -469,7 +463,7 @@ impl Plugins {
     }
 
     /// Nesso's commands and those of the plugins.
-    pub fn commands(&self) -> Vec<Command> {
+    pub(crate) fn commands(&self) -> Vec<Command> {
         let own = self.own_commands().cloned();
         commands().into_iter().chain(own).collect()
     }
@@ -479,7 +473,7 @@ impl Plugins {
         self.enabled.values().flat_map(|plugin| &plugin.commands)
     }
 
-    /// Runs one of [`commands`](Self::commands), in full, as one undo step, or not at all.
+    /// Runs a command of Nesso or a plugin in full, as one undo step, or not at all.
     pub fn run(
         &self,
         command: &str,

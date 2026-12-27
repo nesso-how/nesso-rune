@@ -10,7 +10,7 @@ use crate::{
     error::{damaged, disk},
 };
 use nesso_core::{Computer, Document, Id, Marked, Name, RecordType, Seen};
-use rusqlite::{Connection, OpenFlags, OptionalExtension, config::DbConfig, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, config::DbConfig, params};
 use std::{
     collections::BTreeMap,
     io,
@@ -228,39 +228,30 @@ pub fn read(db: &Connection) -> Result<Document, Error> {
     }
 
     let mut types = Vec::new();
-    let mut query = db.prepare("SELECT name, version, fields, key FROM record_types")?;
-    let mut rows = query.query([])?;
-    while let Some(row) = rows.next()? {
+    let query = "SELECT name, version, fields, key FROM record_types";
+    each(db, query, |row| {
         let name: Name = row.get::<_, String>(0)?.into();
         let declared = json::read_declaration(row.get(1)?, text(row, 2)?, text(row, 3)?)
             .map_err(|error| damaged(format!("record type {name}: {error}")))?;
         types.push((name, declared));
-    }
+        Ok(())
+    })?;
 
     let query = "SELECT computer FROM document";
     let computer: String = db.query_row(query, [], |row| row.get(0))?;
     let mut document = Document::open(computer.into(), types).map_err(damaged)?;
     let seen = seen(db)?;
     let mut records = BTreeMap::new();
-    let mut query = db
-        .prepare("SELECT id, type, fields, changed, marks, deleted, restored, note FROM records")?;
-    let mut rows = query.query([])?;
-    while let Some(row) = rows.next()? {
+    each(db, SELECT_RECORDS, |row| {
         let id: Id = text(row, 0)?.into();
         let type_name: Name = text(row, 1)?.into();
-        let columns = Columns {
-            fields: text(row, 2)?,
-            changed: text(row, 3)?,
-            marks: optional(row, 4)?,
-            deleted: optional(row, 5)?,
-            restored: optional(row, 6)?,
-            note: optional(row, 7)?,
-        };
+        let columns = record_columns(row)?;
         let declared = document.record_type(&type_name).map_err(damaged)?;
         let marked = json::read_marked(type_name, columns, declared)
             .map_err(|error| damaged(format!("record {id:?}: {error}")))?;
         records.insert(id, marked);
-    }
+        Ok(())
+    })?;
     document.merge(None, &seen, records).map_err(damaged)?;
     Ok(document)
 }
@@ -268,12 +259,38 @@ pub fn read(db: &Connection) -> Result<Document, Error> {
 /// Up to when what each computer wrote was seen.
 pub fn seen(db: &Connection) -> Result<Seen, Error> {
     let mut seen = Seen::new();
-    let mut query = db.prepare("SELECT id, seen FROM computers")?;
-    let mut rows = query.query([])?;
-    while let Some(row) = rows.next()? {
+    each(db, "SELECT id, seen FROM computers", |row| {
         seen.insert(text(row, 0)?.into(), row.get(1)?);
-    }
+        Ok(())
+    })?;
     Ok(seen)
+}
+
+pub fn each(
+    db: &Connection,
+    query: &str,
+    mut row: impl FnMut(&Row) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let mut query = db.prepare(query)?;
+    let mut rows = query.query([])?;
+    while let Some(it) = rows.next()? {
+        row(it)?;
+    }
+    Ok(())
+}
+
+pub const SELECT_RECORDS: &str =
+    "SELECT id, type, fields, changed, marks, deleted, restored, note FROM records";
+
+pub fn record_columns<'a>(row: &'a Row<'_>) -> Result<Columns<&'a str>, Error> {
+    Ok(Columns {
+        fields: text(row, 2)?,
+        changed: text(row, 3)?,
+        marks: optional(row, 4)?,
+        deleted: optional(row, 5)?,
+        restored: optional(row, 6)?,
+        note: optional(row, 7)?,
+    })
 }
 
 pub fn text<'a>(row: &'a rusqlite::Row, column: usize) -> Result<&'a str, Error> {

@@ -133,32 +133,30 @@ enum Handed {
 }
 
 #[derive(Clone, Copy)]
-enum Sending {
-    Nothing,
-    Since { first: i64, last: i64 },
+struct Sending {
+    first: i64,
+    last: i64,
+    mode: SendMode,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum SendMode {
+    Auto,
+    Full,
+}
+
+enum Publication {
+    Written,
+    NoFile,
 }
 
 impl Sending {
-    fn now(now: i64) -> Self {
-        Self::Since {
-            first: now - LONGEST,
-            last: now,
-        }
-    }
-
-    fn changed(self, now: i64) -> Self {
-        let first = match self {
-            Self::Nothing => now,
-            Self::Since { first, .. } => first,
-        };
-        Self::Since { first, last: now }
+    fn since(first: i64, last: i64, mode: SendMode) -> Self {
+        Self { first, last, mode }
     }
 
     fn due(self) -> i64 {
-        match self {
-            Self::Nothing => i64::MAX,
-            Self::Since { first, last } => (first + LONGEST).min(last + QUIET),
-        }
+        (self.first + LONGEST).min(self.last + QUIET)
     }
 }
 
@@ -200,9 +198,7 @@ pub struct Exchange {
     /// Files that can't be used while they stay as they are.
     refused: BTreeMap<(Computer, i64), (Stamp, Delay)>,
     handed: Handed,
-    sending: Sending,
-    /// All of it, not only what is new.
-    all: bool,
+    sending: Option<Sending>,
     poll: i64,
     checked: Option<i64>,
 }
@@ -299,8 +295,7 @@ impl Exchange {
             rejected: None,
             refused: BTreeMap::new(),
             handed: Handed::Nothing,
-            sending: Sending::now(0),
-            all: false,
+            sending: Some(Sending::since(-LONGEST, 0, SendMode::Auto)),
             poll: 0,
             checked: None,
         }
@@ -355,12 +350,10 @@ impl Exchange {
                 "check the date on this computer first".into(),
             )));
         }
-        self.all = true;
         let own = list(&folder)?
             .remove(&self.link.computer)
             .unwrap_or_default();
-        self.send(&folder, &own)?;
-        if self.all {
+        if let Publication::NoFile = self.send(&folder, &own, SendMode::Full)? {
             return Err(not_ready(Unreadable::Partial));
         }
         // The full file's directory may itself have just been created.
@@ -411,16 +404,19 @@ impl Exchange {
 
     /// When there is something to do again.
     pub fn due(&self) -> i64 {
-        self.poll.min(self.sending.due())
+        self.poll.min(self.sending.map_or(i64::MAX, Sending::due))
     }
 
     /// `now` is in milliseconds, from any start.
     pub fn step(&mut self, event: Option<Event>, now: i64) {
         match event {
-            Some(Event::Changed) => self.sending = self.sending.changed(now),
+            Some(Event::Changed) => {
+                self.sending
+                    .get_or_insert(Sending::since(now, now, SendMode::Auto))
+                    .last = now;
+            }
             Some(Event::SendAll) => {
-                self.all = true;
-                self.sending = Sending::now(now);
+                self.sending = Some(Sending::since(now - LONGEST, now, SendMode::Full));
             }
             Some(Event::Taken(result)) => self.taken(result, now),
             Some(Event::Close(_)) | None => {}
@@ -432,9 +428,9 @@ impl Exchange {
             };
             self.checked = self.link.folder.as_ref().map(|_| (self.clock)());
             self.poll = self.poll.max(now + POLL);
-            if self.sending.due() <= now {
+            if let Some(sending) = self.sending.as_mut().filter(|sending| sending.due() <= now) {
                 // It couldn't: later.
-                self.sending = Sending::Nothing.changed(now);
+                (sending.first, sending.last) = (now, now);
             }
         }
         self.report();
@@ -452,40 +448,31 @@ impl Exchange {
             }
             Handed::Nothing | Handed::NewComputer => return,
         };
-        match result {
-            Ok(()) => {
-                self.read.entry(computer).or_default().0 = number;
-            }
-            Err(reason) => {
-                let file = number;
-                self.refuse(&computer, number, stamp, Delay::Damaged { file, reason });
-            }
+        if let Err(reason) = result {
+            let file = number;
+            self.refuse(&computer, number, stamp, Delay::Damaged { file, reason });
         }
         self.poll = now;
     }
 
-    /// What the disk knows. The files read are remembered here too, if it is late.
+    /// What the disk knows, after saving what was taken in.
     fn load(&mut self) -> Result<(), Error> {
         let (link, seen, read, waiting) = self.on_disk(|db| {
-            let (mut read, mut waiting) = (Vec::new(), Vec::new());
-            file::each(db, "SELECT computer, number, name FROM read", |row| {
+            let (mut read, mut waiting) = (BTreeMap::new(), Vec::new());
+            database::each(db, "SELECT computer, number, name FROM read", |row| {
                 let computer: Computer = row.get::<_, String>(0)?.into();
-                read.push((computer, (row.get(1)?, row.get(2)?)));
+                read.insert(computer, (row.get(1)?, row.get(2)?));
                 Ok(())
             })?;
             let query = "SELECT type, count(*) FROM waiting GROUP BY type";
-            file::each(db, query, |row| {
+            database::each(db, query, |row| {
                 let count = usize::try_from(row.get::<_, i64>(1)?).unwrap_or_default();
                 waiting.push((row.get::<_, String>(0)?.into(), count));
                 Ok(())
             })?;
             Ok((link(db)?, database::seen(db)?, read, waiting))
         })?;
-        (self.link, self.seen, self.waiting) = (link, seen, waiting);
-        for (computer, (number, name)) in read {
-            let known = self.read.entry(computer).or_default();
-            *known = (known.0.max(number), name);
-        }
+        (self.link, self.seen, self.read, self.waiting) = (link, seen, read, waiting);
         Ok(())
     }
 
@@ -532,11 +519,12 @@ impl Exchange {
         // The first time, and also when someone else deleted its files or wrote some.
         let last = own.keys().next_back().copied().unwrap_or_default();
         if last == 0 || last != self.link.number {
-            self.sending = Sending::now(now);
+            let mode = self.sending.map_or(SendMode::Auto, |sending| sending.mode);
+            self.sending = Some(Sending::since(now - LONGEST, now, mode));
         }
-        if self.sending.due() <= now {
+        if let Some(sending) = self.sending.filter(|sending| sending.due() <= now) {
             self.report();
-            self.send(&folder, &own)?;
+            self.send(&folder, &own, sending.mode)?;
         }
         Ok(None)
     }
@@ -702,7 +690,7 @@ impl Exchange {
             folder: self.link.folder.clone().unwrap_or_default(),
             checked: self.checked,
             trouble: self.trouble.clone(),
-            sending: !matches!(self.sending, Sending::Nothing),
+            sending: self.sending.is_some(),
             arrived: !matches!(self.handed, Handed::Nothing),
             computers: self.computers.clone(),
             local_last: self.seen.get(&self.link.computer).copied(),
@@ -718,16 +706,16 @@ impl Exchange {
 
     /// Before closing: only sends, because nobody can take in anything any more.
     pub fn finish(&mut self) {
-        if matches!(self.sending, Sending::Nothing) || self.trouble.is_some() {
+        let Some(sending) = self.sending.filter(|_| self.trouble.is_none()) else {
             return;
-        }
+        };
         let mut send = || {
             self.load()?;
             let Some(folder) = self.link.folder.clone().filter(|it| it.is_dir()) else {
-                return Ok(());
+                return Ok(Publication::NoFile);
             };
             let own = list(&folder)?.remove(&self.link.computer);
-            self.send(&folder, &own.unwrap_or_default())
+            self.send(&folder, &own.unwrap_or_default(), sending.mode)
         };
         // The next opening tries again.
         send().ok();
@@ -735,23 +723,24 @@ impl Exchange {
 
     /// Sends what is new, unless its folder shows that another copy of the document writes there
     /// too: then this becomes another computer first.
-    fn send(&mut self, folder: &Path, own: &Files) -> Result<(), Error> {
+    fn send(&mut self, folder: &Path, own: &Files, mode: SendMode) -> Result<Publication, Error> {
         if matches!(self.handed, Handed::NewComputer) {
-            return Ok(());
+            return Ok(Publication::NoFile);
         }
         if !self.is_own(own)? {
             if matches!(self.handed, Handed::Nothing) {
                 let after = self.surely_sent(own)?;
                 self.hand(Handed::NewComputer, Arrival::NewComputer { after });
             }
-            return Ok(());
+            return Ok(Publication::NoFile);
         }
         let last_full = own.iter().rfind(|it| it.1.full).map_or(0, |it| *it.0);
         let size = |entry: &Entry| stamp(&entry.path).map_or(0, |it| it.0);
         let after = own.range(last_full + 1..);
         let new: u64 = after.clone().map(|it| size(it.1)).sum();
         let worth = own.get(&last_full).map_or(0, size).max(WORTH_FULL);
-        let full = self.all || last_full == 0 || new > worth || after.count() >= MOST_FILES;
+        let full =
+            mode == SendMode::Full || last_full == 0 || new > worth || after.count() >= MOST_FILES;
 
         let mark = new_id()?;
         let mut head = Head {
@@ -782,8 +771,8 @@ impl Exchange {
             Ok(Some((text, sent.unwrap_or_default())))
         })?;
         let Some((text, sent)) = text else {
-            self.sending = Sending::Nothing;
-            return Ok(());
+            self.sending = None;
+            return Ok(Publication::NoFile);
         };
         write(&folder.join(&*self.link.computer), number, full, &text)?;
         self.link = self.on_disk(move |db| {
@@ -794,12 +783,12 @@ impl Exchange {
             )?;
             link(db)
         })?;
-        (self.sending, self.all) = (Sending::Nothing, false);
+        self.sending = None;
         // Those before the last full one, now that there is one after it.
         for (_, entry) in own.range(..last_full) {
             fs::remove_file(&entry.path)?;
         }
-        Ok(())
+        Ok(Publication::Written)
     }
 
     /// Up to when the others can have what this computer wrote. Another copy can have put its file in

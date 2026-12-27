@@ -68,8 +68,7 @@ fn a_backup_takes_the_place_of_the_open_document() {
     window.shortcut('z');
     assert!(window.names("project").is_empty());
     window.run("project.create", json!({ "name": "Since" }));
-    let copies = Folder::new("same");
-    fs::create_dir_all(&copies.0).unwrap();
+    let copies = Folder::made("same");
     let path = copies.0.join("same.db");
     let Phase::Open(storage) = &window.ui.state.phase else {
         panic!("it isn't open")
@@ -121,8 +120,7 @@ fn a_plugin_turned_off_stays_off_after_restoring() {
 #[test]
 fn a_plugin_that_going_back_would_start_leaves_undo() {
     let mut window = Window::scene("settings-backups");
-    let copies = Folder::new("old-form");
-    fs::create_dir_all(&copies.0).unwrap();
+    let copies = Folder::made("old-form");
     let path = copies.0.join("copy.db");
     let to = path.clone();
     window.update(move |nesso| {
@@ -222,8 +220,7 @@ fn closing_while_a_backup_is_restored_waits_for_it() {
 
 #[test]
 fn the_folder_and_a_copy_are_chosen_in_the_dialogs_of_the_system() {
-    let disk = Folder::new("backups-folder");
-    fs::create_dir_all(&disk.0).unwrap();
+    let disk = Folder::made("backups-folder");
     let mut window = Window::scene("settings-backups");
     let before = all(&window);
     window.click("Folder: Change");

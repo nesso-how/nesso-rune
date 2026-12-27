@@ -147,8 +147,8 @@ fn answer(
         plugins.load(&id, &agreed, files, &mut storage).ok();
     }
     let answer = request.check_agent(&plugins).and_then(|()| {
-        only_reading(caller, |caller| {
-            request.answer(caller, &plugins, &mut storage)
+        only_reading(caller, &request.agent, |caller| {
+            request.run(caller, &plugins, &mut storage)
         })
     });
     // An answer is true only once its changes are on disk.
@@ -177,6 +177,7 @@ fn own_files(plugins: &[InFolder]) -> Vec<Sources> {
 /// Until the history is on disk: a change would lose its undo step when the document closes.
 fn only_reading(
     caller: Caller,
+    agent: &str,
     answer: impl FnOnce(&Caller) -> Result<Json, Error>,
 ) -> Result<Json, Error> {
     let can_edit = caller.permissions == Permissions::All;
@@ -185,8 +186,11 @@ fn only_reading(
         ..caller
     };
     answer(&reader).map_err(|error| {
-        if !can_edit || !denied(&error) {
+        if !denied(&error) {
             return error;
+        }
+        if !can_edit {
+            return read_only(agent);
         }
         let message = "With Nesso closed you can only read, because a change couldn't be undone; \
                        ask the person to open Nesso, then try again";
@@ -328,21 +332,6 @@ impl Request {
             self.agent
         );
         Err(refuse(&message))
-    }
-
-    fn answer(
-        &self,
-        caller: &Caller,
-        plugins: &Plugins,
-        storage: &mut Storage,
-    ) -> Result<Json, Error> {
-        self.run(caller, plugins, storage).map_err(|error| {
-            // For who can edit it is about a plugin.
-            if caller.permissions == Permissions::Read && denied(&error) {
-                return read_only(&self.agent);
-            }
-            error
-        })
     }
 
     fn run(

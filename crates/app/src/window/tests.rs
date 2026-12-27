@@ -242,6 +242,12 @@ impl Folder {
         Self(std::env::temp_dir().join(name))
     }
 
+    fn made(name: &str) -> Self {
+        let folder = Self::new(name);
+        fs::create_dir_all(&folder.0).unwrap();
+        folder
+    }
+
     fn open(&self) -> Result<Storage, Error> {
         Storage::open(Path::new(&self.0), || 0, |_| {})
     }

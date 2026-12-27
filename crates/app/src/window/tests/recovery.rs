@@ -77,8 +77,7 @@ fn a_document_open_elsewhere_is_not_replaced() {
 /// In English the translated text is the host's own, so this also fails if one of the two changes.
 #[test]
 fn a_translated_error_keeps_its_reason() {
-    let folder = Folder::new("explained");
-    fs::create_dir_all(&folder.0).unwrap();
+    let folder = Folder::made("explained");
     let file = folder.0.join("nesso.db");
     fs::write(&file, "damaged").unwrap();
     let document = load(&folder.0, Start::Document, |_| {}).err().unwrap().0;

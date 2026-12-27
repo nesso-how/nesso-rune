@@ -13,17 +13,7 @@ It never uses Rune, files, the network, the clock, or randomness: callers pass i
 
 ### Data
 
-| Record type | Fields | Why in the core |
-|---|---|---|
-| `concept` | `name`, optional `note` in Markdown | The common language of plugins |
-| `relation` | `source` and `target`, both concepts; optional `type` | Same |
-| `relation-type` | `name` | Same |
-| `project` | `name`, optional `note`, `group`, `pinned`, `order` | Map, review, and reading must know what you are working on |
-| `membership` | `project`, `concept`: its key | Says which concepts are in a project |
-| `group` | `name`, optional `order` | Organizes projects in the Explorer |
-| of a plugin, such as `review.answer` | declared by the plugin | Gives plugins their own data with the same guarantees |
-
-All but the last mean something to Nesso; the core keeps plugin records without knowing what they mean. Concepts and relations aren't a plugin because, without a shared meaning, Nesso would be a generic database and every plugin would invent its own concepts.
+Concepts, relations, and relation types are the common language of plugins: without them Nesso would be a generic database and every plugin would invent its own concepts. Projects say what you are working on, groups organize them in the Explorer, and memberships say which concepts are in each project. `nesso help run` lists the fields from the [core declarations](crates/core/src/document.rs). The core gives plugin records the same guarantees without knowing what they mean.
 
 A `name` is required but can be empty, so a project can exist before it has one.
 
@@ -49,7 +39,7 @@ A `name` is required but can be empty, so a project can exist before it has one.
 
 ### Record types
 
-- A plugin's declaration gives its record type a version, fields, and a key. Its name starts with the plugin's id.
+- A plugin declares its own record types in its [manifest](docs/plugins.md#manifest).
 - A document opens with the declarations saved beside its records, so no type is ever unknown, even when its plugin isn't installed: when a concept is deleted, only the declaration says whether a record pointing to it goes too.
 - Every record carries the version of its type. The core refuses to open one with another version, so no format change goes unnoticed.
 - A declaration can be replaced only while it has no records, so while writing a plugin its version doesn't have to change at every attempt. Undo and redo steps that would bring back records of the old one are dropped.
@@ -126,11 +116,9 @@ Errors are like the core's, with more codes, all in the host's `ErrorCode`. They
 - **What is personal is in the manifests and not in the document,** because it isn't needed to keep the data valid. So of a type whose plugin isn't there, or doesn't start, nobody knows, and it counts as personal: leaving out too much can be corrected, giving away too much can't.
 - **A plugin that is off runs no code, but its types are declared,** or an export would leave out its data without saying so, and an import would refuse it.
 - **Files pass through Nesso as text:** `Command::dialogs` says what the window has to ask, `cli.rs` reads the path in the terminal, before asking the window, and a plugin sees neither. A picture never reaches a plugin: the command gives only its name, and the window draws what is already on screen, so it takes no permission.
-- **An exported file writes `"@id"` and `"@type"`,** and not the plain `id` and `type` that JSON-LD allows, because a relation has a field called `type`, and a plugin can call one `id`. References are already written with `"@id"` in the document.
-- **Its names start with `nesso:/`** and not with a web address, because nothing answers at one: it would have to be ours and stay up for as long as the files do. The ids hold only within the file, since importing gives new ones to what it adds.
+- **Export and Import** describe [the JSON file](plugins/export/README.md#the-json-file) and [how ids are assigned on import](plugins/import/README.md).
 - **The elements of Rune are refused** to every plugin: Rune is at 0.0.1, and a change there would break plugins with our API unchanged. `register` puts in the place of `@rune/ui`, where TSX tags are looked up too, one that only fails, and gives the real one to `entry.js` alone. It happens when an element is used, because Rune has no way to refuse the `require` itself.
 - The storage lends the document to the script only for a call. If something held it longer, the next change would have to copy it all; it panics instead, so that a test finds it.
-- The sandbox, `rune-psychoscript`, brings about 130 other crates, most of Rune, though the host opens no window.
 
 ### Agents and the CLI
 
@@ -143,10 +131,10 @@ Errors are like the core's, with more codes, all in the host's `ErrorCode`. They
 - **The window asks the person once for each agent,** the first time it runs anything: refuse it, let it only read, or let it edit as well. The command waits a minute, then fails and says to ask the person to answer in Nesso: the request stays, and the answer counts from the next try. An agent refused can't ask again until Nesso is reopened, and meanwhile the settings show it, to let it in all the same. The other two answers last. When an agent that can only read tries to change something, the window asks whether it can edit too, with the same phases, and a refusal leaves it what it had. The command for which the person has just chosen "Read only" fails instead, or they would be asked twice in a row. The settings change the permissions, or forget the agent, so that Nesso asks again. `agents.rs`, in the app, has these phases, also for the settings, and writes one choice at a time for each agent: otherwise a permission just taken away could come back with an answer written later.
 - **`nesso` in the terminal is a link** in `/usr/local/bin`, which `cli/link.rs` makes: macOS has that folder on everyone's `PATH`, while one in the home would mean changing the files of the person's shell. If only an administrator can write there, macOS asks for the password. Nesso replaces or removes only a link to a Nesso app or to the program that runs, and the step that writes, which can come long after the person pressed the button, looks again. With data in another folder, the link goes in `bin` beside them, so no trial reaches the real one.
 - **The window answers a change only once it is on disk,** like the CLI by itself. If it can't be saved, the answer says that it was made, or the agent would make it twice.
-- **What the person is writing stays** when an agent changes something: `show_changes` leaves a text not saved yet in its field, and it wins over the agent's.
+- **What the person is writing stays** when an agent changes something: `Nesso::show_changes` keeps unsaved text for the same selected record, and it wins over the agent's.
 - **A plugin's command keeps the plugin's permissions,** which could be wider than those of who runs it, so it takes an agent that can edit everything. The author is then the agent, which can so undo it.
 - **One API for plugins and agents.** A script has the same `nesso` as plugins, runs in the same sandbox with the same limits, and is one undo step. So there is one API to learn and keep stable, an agent doesn't need many calls, and a script that works can become the command of a plugin. On 2,000 concepts, reading all and changing 500 takes about 7 ms of the 250.
-- **Two commands read:** `project.list` and `project.show`, with names and ids only, to find one's way. Anything else is read by scripts, which give back only what is needed, where a full list would make an agent read hundreds of notes.
+- **Two commands read:** `project.list` gives project names and ids; `project.show` gives a project's name, its concepts with names and ids, and readable relation text with relation ids. Anything else is read by scripts, which give back only what is needed, where a full list would make an agent read hundreds of notes.
 - **`nesso window` says what the person has open and selected,** or an agent would look for it in the files of the app. It isn't one of the commands, because those are about the document, while this is only in the window: closed, it answers `window-closed`.
 - **The words of a command are read by whoever has the document open,** because only it knows the parameters of the plugins. For the same reason no plugin can be called like a command of the CLI, nor have a parameter called `as`.
 - **Importing from the previous Nesso** stays in the window: a person does it, once.
@@ -202,7 +190,7 @@ Errors are like the core's, with more codes, all in the host's `ErrorCode`. They
 
 ### Saving
 
-One SQLite database, through `rusqlite` with SQLite bundled, as OpenCode does on Rune. The document is read once into memory. A change goes to the core first; what it touched is then written by one background thread. So the caller never waits for the disk, except when opening and closing.
+The document is read once from SQLite into memory, through `rusqlite` with SQLite bundled. A change goes to the core first; what it touched is then written by one background thread. Ordinary edits enqueue writes; terminal replies to changes wait for saving. The window runs restore and shared-folder operations on a background thread.
 
 - The [marks](#several-computers) are saved for everyone, also who has one computer: there is one format to test, and what was written before a second computer comes can be joined too. A document opens by merging what was saved into an empty one, so the file can't hold what a merge would refuse, and what the core accepts in any other way must pass there too. With 68,000 records opening takes half a second, nearly all in the merge.
 - There is no "Save" button. Each change is written in full or not at all, and those waiting share one transaction, with only the last version of each record: a queue empties quickly, and with a full disk a text that is too long can still be made shorter. A crash can lose the changes still waiting, normally only the last one, so it can leave part of an undo step made of many, such as a visit to a note.
@@ -376,7 +364,7 @@ What it can't do:
 
 - A deletion made here counts as having seen what is only waiting for its plugin.
 - What waits for a declaration that nobody uses any more, because its author made the records again under another, goes on waiting, being counted, and being passed on. So do deleted records that arrive under a declaration of before. Having seen it isn't a reason to drop it: whoever passes it on has seen it too, and may have the only copy.
-- On a disk that doesn't say when a file was made, each opening is another computer: one more in everybody's list, with a folder and a full file of its own.
+- When [opening gives the document a new computer id](#files), it adds one entry to everybody's list, with a folder and a full file of its own.
 - After a crash halfway in a file, something deleted before that file is read again can come back.
 - After an older copy was written over the document, what this computer had created and deleted later can come back: only what is newer than its last file or, if another took its place or it is gone, than the one before it. If both had then written a file with the same number, this one finds out only at its next change, and what was in its own arrives with that.
 - After leaving a folder that didn't answer and linking it again, a file that was still being written can replace a new one. That too is found at the next change.
@@ -438,12 +426,12 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 - **Its phases** need no `Attempt`: each happens once at a time, so no answer can be taken for another.
 - **Changes** all go through one function, which runs commands as the person and then redraws the window.
 - **Errors** a person can meet are said in their language by `explain`, in `messages.rs`, from the code of the error. The others are for who writes plugins or shouldn't happen, and stay in English, as does the reason inside.
-- **Closing** first saves the text being written, and stops if it is refused, then waits for the disk, and asks whether to close anyway if something can't be saved. When the system is logging out or shutting down the window blocks until it is saved, because asking to wait would cancel the logout. Only while a backup is being restored does it ask to wait: that takes a moment, and nothing is lost. A restore that fails is said instead of closing, or the person would believe it worked.
+- **Closing** first saves the text being written, and stops if it is refused, then waits for the disk, and asks whether to close anyway if something can't be saved. When the system is logging out or shutting down the window blocks until it is saved, because asking to wait would cancel the logout. If a restore or shared-folder operation is in progress, closing waits for it. If it fails or the shared folder needs a choice, the window stays open to say so.
 - **While it goes back to a backup** the window has no document, because a background thread has it: with 68,000 records that takes about 2 seconds. So commands are refused as while it closes, and what was waiting, such as the request of an agent, is dropped: it was about what was there before. Plugins start again after it only if one was turned on or off meanwhile: a plugin that its old records had stopped would otherwise declare its types anew, and undo couldn't go back past that. It starts at the next opening.
 - **Sync receives one part per frame.** While writing it waits until the field is left or 30 seconds pass without an edit, even if the cursor is still there. It saves the draft before receiving and keeps waiting if the save fails. Once the arrival finishes, it announces the concepts that came back and still exist, or counts the other surviving records if no concepts came back. The message stays until dismissed. A problem must still be there at a later check before the window announces it.
 - **Shared-folder actions** hand the document to a background thread as restoring does: even listing the folder can wait for a download. These are storage settings in the window, like the backup folder, and are not document commands.
 - **When the document doesn't open**, restoring a backup is never automatic, because it loses what changed after it.
-- **The settings** are in `settings.json`: `"theme"`, `"dark"`, true or false, `"language"`, `"updates"`, false if Nesso must not look for them, `"plugins"`, as in `{ "review": false }`, or with what the person agreed to for one in a folder, `"backups"`, the full path of the folder for this document alone, and the permissions of agents. Without `"dark"` or `"language"`, Nesso follows the system. A plugin that isn't named is on, so a new one starts on. They are apart from `window.json` because losing the width of a panel doesn't matter, while losing a choice does: if the file can't be read, Nesso says so and never overwrites it. A mistake in another choice turns no plugin on and stops no backup: which are off, and where the backups go, are read apart. Until it is corrected, Nesso doesn't look for updates. They aren't in the database, so they can be read before the document opens, even a damaged one, and corrected by hand. A choice applies only once it is saved, so what is on screen is never something that would be lost.
+- **The settings** are in `settings.json`, apart from `window.json` because losing the width of a panel doesn't matter, while losing a choice does. Nesso reads them before opening the document, even a damaged one, and applies a choice only once it is saved. If the file can't be read, Nesso says so and never overwrites it; it can be corrected by hand. Plugin and backup choices are read separately, so a mistake in another choice turns no plugin on and stops no backup. Until the mistake is corrected, Nesso doesn't look for updates.
 - **The theme** is read before the window exists, so it never opens in one and changes to another. If it isn't there, the window opens in Kernel and says why. Themes are plugins, but run no code and need no document, so the host refuses to enable one. A scene reads no settings: `NESSO_THEME=mist` gives it a theme.
 - **Undo has two levels.** In a field it is the field's own. Outside, all that was written in one visit is one step; looking at another window doesn't end the visit. `finish_edit` saves what is left in a field before a change of selection, another command, or closing, so undo goes back in the order things were done. If saving is refused, the text stays in its field.
 - **The note strip compares with this computer's latest original.** Lines still in the note that only other computers wrote stay marked; on a computer that wrote none of the originals, their nonblank lines still in the note are marked, with no word comparison. Word differences use Rune's pairing so a long paragraph can show separate edits. Checking the note is its own undo step after any typing; if sync brings in new originals before the command runs, they must be seen before they can be checked.
@@ -452,7 +440,7 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 
 ### Project, selection, and clipboard
 
-- **The open project and the selection are app state,** and there is one selection for the whole window, so plugins work together without knowing each other. Selecting several is done by the app and not by the plugin, so every view that draws a scene has it.
+- **The open project and the selection are app state,** and there is one selection for the whole window, so plugins work together without knowing each other. Selecting several is done by the app and not by the plugin, so every view that draws a scene has it. Whether a project is pinned is document data, so it syncs.
 - **The Delete key** takes a concept out of the open project, and deletes it if it is in no other, or concepts created by mistake would pile up in the graph. For the same reason, deleting a project also deletes the concepts found only there, unless the person keeps them. What would delete a concept from other projects asks first.
 - **A relation type no relation uses** is hidden from the list, not deleted: with sync, another device could be creating a relation with it, which would then be lost.
 - **Ready-made relation types,** in `relation_types.rs`, come in the list after those in use, in the language of the window, and enter the document as any name that is typed. Enter never completes one: who types "is" wants that name, not "is part of". One in use hides its names in the other languages. They are part of the app and not plugins, as in the current Nesso, because one vocabulary has been enough. The import knows them from the same list.
@@ -462,7 +450,7 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 
 ### Center
 
-- **Plugins.** Those that come with it are inside the program, and are enabled each time a document opens, through the same function as any other. If one can't be, the others still are. One camera serves the window, because only one scene is shown at a time.
+- **Plugins.** If one can't be enabled when a document opens, the others still are. One camera serves the window, because only one scene is shown at a time.
 - **The chosen view** is app state, the same for every project. The tabs are there only when there are several.
 - **When a button goes away nothing takes its focus.** Rune would give it to the next one, such as "New concept", which Space would then press.
 - **A name written in the view** is the same draft as that of the panel, so it is saved in the same cases, by the same rules. The panel shows a copy of it meanwhile, because Rune would move the cursor between two fields of one text. Whether the view shows the concept is known only when drawing, since a new one isn't there before: that is when the name goes to the panel instead.

@@ -79,7 +79,7 @@ pub fn person() -> Caller {
 /// Parameters already checked against their declaration; `None` for `null`.
 type Params = BTreeMap<Name, Option<Value>>;
 
-pub fn commands() -> Vec<Command> {
+pub(crate) fn commands() -> Vec<Command> {
     let param = |name: &str, kind, required| (Name::from(name), Field { kind, required });
     let reference = |target: &str| FieldKind::Ref(target.into());
     let delete_orphans = || param("delete-orphans", FieldKind::Bool, false);

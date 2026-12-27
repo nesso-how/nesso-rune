@@ -5,7 +5,7 @@
 
 use super::super::{
     database,
-    json::{self, Columns, Parts, all_known, invalid, parts, read_times, take, times},
+    json::{self, Parts, all_known, invalid, parts, read_times, take, times},
 };
 use crate::{Error, error::damaged, plugins::is_line};
 use nesso_core::{Computer, FieldKind, Id, Marked, Name, RecordType, Seen, nesso_types};
@@ -133,27 +133,20 @@ pub fn read_groups(groups: &str) -> Result<Vec<Group>, String> {
 pub fn write(db: &Connection, head: &Head, after: i64) -> Result<String, Error> {
     let mut types = nesso_types();
     let query = "SELECT version, fields, key, name FROM record_types";
-    each(db, query, |row| {
+    database::each(db, query, |row| {
         types.insert(row.get::<_, String>(3)?.into(), declaration(row)?);
         Ok(())
     })?;
     let mut records: BTreeMap<Name, Vec<String>> = BTreeMap::new();
-    let columns = "SELECT type, id, fields, changed, marks, deleted, restored, note FROM records";
+    let columns = database::SELECT_RECORDS;
     let query = if head.full {
         columns.into()
     } else {
         format!("{columns} WHERE own > {after}")
     };
-    each(db, &query, |row| {
-        let (name, id) = (database::text(row, 0)?, database::text(row, 1)?);
-        let columns = Columns {
-            fields: database::text(row, 2)?,
-            changed: database::text(row, 3)?,
-            marks: database::optional(row, 4)?,
-            deleted: database::optional(row, 5)?,
-            restored: database::optional(row, 6)?,
-            note: database::optional(row, 7)?,
-        };
+    database::each(db, &query, |row| {
+        let (name, id) = (database::text(row, 1)?, database::text(row, 0)?);
+        let columns = database::record_columns(row)?;
         let record = if head.full {
             json::write_record(&columns)
         } else {
@@ -191,7 +184,7 @@ pub fn write(db: &Connection, head: &Head, after: i64) -> Result<String, Error> 
         let query = "SELECT version, fields, key, type, id, record FROM waiting
             ORDER BY type, version, fields, key";
         let mut waiting: BTreeMap<_, Vec<String>> = BTreeMap::new();
-        each(db, query, |row| {
+        database::each(db, query, |row| {
             let text = |column| Ok::<_, Error>(database::text(row, column)?.to_owned());
             let declared = (text(3)?, row.get::<_, u32>(0)?, text(1)?, text(2)?);
             let record = format!("{}:{}", json!(text(4)?), text(5)?);
@@ -229,7 +222,7 @@ pub fn waiting(db: &Connection, which: &str) -> Result<Vec<Group>, Error> {
          ORDER BY type, version, fields, key"
     );
     let mut groups: Vec<Group> = Vec::new();
-    each(db, &query, |row| {
+    database::each(db, &query, |row| {
         let (name, declared) = (database::text(row, 3)?, declaration(row)?);
         let record = json::read_record(name.into(), database::text(row, 5)?, &declared);
         let record = (database::text(row, 4)?.into(), record.map_err(damaged)?);
@@ -252,17 +245,4 @@ pub fn waiting(db: &Connection, which: &str) -> Result<Vec<Group>, Error> {
 fn declaration(row: &Row) -> Result<RecordType, Error> {
     let (fields, key) = (database::text(row, 1)?, database::text(row, 2)?);
     json::read_declaration(row.get(0)?, fields, key).map_err(damaged)
-}
-
-pub fn each(
-    db: &Connection,
-    query: &str,
-    mut row: impl FnMut(&Row) -> Result<(), Error>,
-) -> Result<(), Error> {
-    let mut query = db.prepare(query)?;
-    let mut rows = query.query([])?;
-    while let Some(it) = rows.next()? {
-        row(it)?;
-    }
-    Ok(())
 }

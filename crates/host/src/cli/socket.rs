@@ -310,7 +310,7 @@ impl Waiting {
         let caller = caller(self.agent(), access);
         let answer = match self.request.asked {
             Asked::Window => Ok(screen.json(storage.document())),
-            _ => self.request.answer(&caller, plugins, storage),
+            _ => self.request.run(&caller, plugins, storage),
         };
         if access == Access::Read && answer.as_ref().is_err_and(denied) {
             return Err(self);

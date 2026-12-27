@@ -16,8 +16,7 @@ fn measure() {
     if cfg!(debug_assertions) {
         panic!("a debug build is many times slower; add --release");
     }
-    let folder = Folder::new("measure");
-    fs::create_dir_all(&folder.0).unwrap();
+    let folder = Folder::made("measure");
     let file = folder.0.join("backup.json");
     fs::write(&file, backup().to_string()).unwrap();
     let mut times = Times::default();
@@ -272,7 +271,7 @@ fn change_many(nesso: &mut Nesso) {
     let code = "nesso.apply(nesso.list('concept').slice(0, 500)
         .map(({ id }) => ({ update: id, fields: { note: 'Changed' } })))";
     plugins.run_script(code, &agent, storage).unwrap();
-    details::show_changes(nesso);
+    nesso.show_changes();
 }
 
 /// 500 concepts 10 times each, and opens a project that has some.

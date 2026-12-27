@@ -1,7 +1,7 @@
 //! The Review plugin, and choosing between the views of plugins.
 
 use super::{components::says, *};
-use nesso_host::Sources;
+use rune_psychoscript::{Data, Script, Sources};
 
 const RATINGS: &str = "review.answer";
 
@@ -23,6 +23,15 @@ fn question(window: &Window) -> String {
 
 #[test]
 fn the_dates_are_those_of_ts_fsrs() {
+    let code = r#"import { interval, next } from "./fsrs";
+        export function days(ratings) {
+            let memory = null;
+            for (const [after, rating] of JSON.parse(ratings)) memory = next(memory, after, rating);
+            return interval(memory, 0.9);
+        }"#;
+    let fsrs = include_str!("../../../../../plugins/review/fsrs.ts");
+    let script = Script::new("test", Sources::single(code).with("fsrs.ts", fsrs));
+
     // From ts-fsrs 6.0.0: the ratings, each with the days since the last, and the days after them.
     let cases = [
         ("[[0, 1]]", 0.00003827564746804539),
@@ -40,22 +49,10 @@ fn the_dates_are_those_of_ts_fsrs() {
         ),
     ];
     for (ratings, days) in cases {
-        let code = format!(
-            "import {{ Text }} from \"nesso\"; import {{ interval, next }} from \"./fsrs\";
-            let memory = null;
-            for (const [after, rating] of {ratings}) memory = next(memory, after, rating);
-            export const views = {{ view: () => <Text>days {{interval(memory, 0.9)}}</Text> }};"
-        );
-        let package = r#"{ "nesso": { "api": "0.1", "id": "test", "label": "Test",
-            "views": { "view": { "label": "Test" } } } }"#;
-        let fsrs = include_str!("../../../../../plugins/review/fsrs.ts");
-        let files = Sources::new().with("package.json", package);
-        let files = files.with("init.tsx", code).with("fsrs.ts", fsrs);
-        let mut window = Window::scene("concept");
-        window.update(move |nesso| map::enable(nesso, files));
-        let says = says(&window);
-        let ours = says.lines().find_map(|line| line.strip_prefix("days "));
-        let ours: f64 = ours.expect(&says).parse().unwrap();
+        let reply = script
+            .query("days", [Data::String(ratings.into())])
+            .unwrap();
+        let ours = reply.as_f64().unwrap();
         assert!(
             (ours / days - 1.0).abs() < 0.002,
             "{ratings}: {ours}, not {days}"

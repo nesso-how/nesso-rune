@@ -25,8 +25,6 @@ pub struct Choices {
     pub off: BTreeSet<String>,
     /// The plugins in a folder that the person agreed to, by id, also those turned off.
     pub folders: BTreeMap<String, Agreed>,
-    /// The folder for the backups of this document alone, in the one the person chose.
-    pub backups: Option<PathBuf>,
 }
 
 impl Choices {
@@ -53,14 +51,15 @@ impl Choices {
         if let Some(wrong) = wrong {
             return Err(wrong);
         }
-        Ok(Self {
+        let choices = Self {
             theme,
             dark: on_or_off("dark")?,
             language,
             updates: on_or_off("updates")?,
-            backups: backups_in(settings)?,
             ..plugins
-        })
+        };
+        backups_in(settings)?;
+        Ok(choices)
     }
 }
 
@@ -125,13 +124,13 @@ pub fn plugins(folder: &Path) -> Result<Choices, Error> {
     Ok(plugins_in(&read(folder)?)?.0)
 }
 
-/// [`Choices::backups`] alone, in the same way.
+/// The backup folder for this document alone, whatever is wrong with the other choices.
 pub fn backups(folder: &Path) -> Result<Option<PathBuf>, Error> {
     backups_in(&read(folder)?)
 }
 
-/// Sets one of [`Choices`] by its name in the file, or takes it away if it is null. An object does
-/// the same with what is in it, and keeps the rest. Returns them all.
+/// Sets a choice by its name in the file, or takes it away if it is null. An object does the same
+/// with what is in it, and keeps the rest. Returns the window's choices.
 pub fn choose(folder: &Path, name: &str, value: Json) -> Result<Choices, Error> {
     change(folder, |settings| {
         Choices::of(settings)?;

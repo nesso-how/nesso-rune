@@ -55,8 +55,7 @@ impl Window {
         let Phase::Open(storage) = &self.ui.state.phase else {
             panic!("it is open");
         };
-        let outside = Folder::new(name);
-        fs::create_dir_all(&outside.0).unwrap();
+        let outside = Folder::made(name);
         let copy = outside.0.join("copy.db");
         storage.save_copy(copy.clone()).recv().unwrap().unwrap();
         fs::rename(copy, &path).unwrap();
@@ -78,7 +77,7 @@ impl Window {
                 ..person()
             };
             plugins.run(command, params, &agent, storage).unwrap();
-            details::show_changes(nesso);
+            nesso.show_changes();
         });
     }
 }
@@ -166,9 +165,8 @@ fn read_only_and_a_refusal_are_not_asked_again() {
 
 #[test]
 fn an_agent_knows_what_the_person_has_open_and_selected() {
-    let folder = Folder::new("agent-window");
+    let folder = Folder::made("agent-window");
     let agents = json!({ "agents": { "claude": "edit", "reader": "read" } });
-    fs::create_dir_all(&folder.0).unwrap();
     fs::write(folder.0.join("settings.json"), agents.to_string()).unwrap();
     let mut window = Window::in_folder(&folder);
     let ask = &["window", "--as", "reader"];

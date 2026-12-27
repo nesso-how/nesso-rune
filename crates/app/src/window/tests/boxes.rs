@@ -2,9 +2,9 @@
 
 use super::components::with_view;
 use super::connections::{relations, replaced};
-use super::map::{ELSEWHERE, enable, near};
+use super::map::{ELSEWHERE, near};
 use super::*;
-use nesso_host::Sources;
+use rune_psychoscript::{Data, Script, Sources};
 
 const BUTTON: &str = "Boxes around nearby concepts";
 const INSIDE: [&str; 3] = ["Working memory", "Episodic memory", "Semantic memory"];
@@ -54,18 +54,8 @@ impl Window {
 
 #[test]
 fn a_box_is_around_neighbors_related_to_the_same_concept_in_the_same_way() {
-    let mut window = Window::scene("map-boxes");
-    let package = json!({ "nesso": {
-        "api": "0.1",
-        "label": "Test",
-        "id": "test",
-        "commands": { "enclose": {
-            "label": "Enclose",
-            "params": { "map": "text" },
-        } },
-    } });
     let code = r#"const { enclose } = require("./boxes.js");
-        module.exports = { commands: { enclose({ map }) {
+        export function encloseForTest(map) {
             const { places, relations } = JSON.parse(map);
             const at = ([id, x, y]) => ({ id, x, y, w: 100, h: 44 });
             const nodes = [["A", 0, 0], ...places].map(at);
@@ -77,26 +67,20 @@ fn a_box_is_around_neighbors_related_to_the_same_concept_in_the_same_way() {
             };
             const drawn = enclose(nodes, relations.map(read));
             const arrows = drawn.relations.filter(({ ids }) => ids);
-            return {
+            return JSON.stringify({
                 boxes: drawn.boxes.map(({ x, y, w, h }) => [x, y, w, h]),
                 arrows: arrows.map(({ a, type, b }) => `${a.id} ${type ?? "-"} ${b.id}`),
                 hidden: relations.length - drawn.relations.length + arrows.length,
-            };
-        } } };"#;
-    window.update(move |nesso| {
-        let files = Sources::new()
-            .with("package.json", package.to_string())
-            .with(
-                "boxes.js",
-                include_str!("../../../../../plugins/maps/boxes.js"),
-            )
-            .with("init.js", code);
-        enable(nesso, files);
-    });
-    let mut enclose = |places: Json, relations: &[&str]| {
+            });
+        }"#;
+    let boxes = include_str!("../../../../../plugins/maps/boxes.js");
+    let script = Script::new("test", Sources::single(code).with("boxes.js", boxes));
+    let enclose = |places: Json, relations: &[&str]| -> Json {
         let map = json!({ "places": places, "relations": relations });
-        let params = json!({ "map": map.to_string() });
-        window.ui.state.run("test.enclose", params).unwrap()
+        let reply = script
+            .query("encloseForTest", [Data::String(map.to_string())])
+            .unwrap();
+        serde_json::from_str(reply.as_str().unwrap()).unwrap()
     };
 
     let out = ["A t X", "A t Y", "A t Z"];

@@ -1314,6 +1314,25 @@ fn what_could_be_saved_only_later_is_sent_then() {
 }
 
 #[test]
+fn a_full_send_is_tried_again_after_a_failed_save() {
+    let mut machine = Machine::linked();
+    machine.wait(0);
+    sql(
+        &mut machine,
+        "CREATE TRIGGER stop BEFORE INSERT ON records
+         BEGIN SELECT RAISE(FAIL, 'cannot save records'); END;",
+    );
+    machine.apply(vec![concept(id('a'), "unsaved")]);
+    machine.storage().send_everything();
+    machine.wait(0);
+    assert!(matches!(machine.trouble(), Some(Trouble::Failed(_))));
+    assert_eq!(machine.files(), ["1.full.json"]);
+    sql(&mut machine, "DROP TRIGGER stop");
+    machine.wait(QUIET);
+    assert_eq!(machine.files(), ["1.full.json", "2.full.json"]);
+}
+
+#[test]
 fn the_document_and_its_folder_change_together() {
     let mut machine = alone("mine");
     machine.link(None).unwrap();

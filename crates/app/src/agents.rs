@@ -2,7 +2,7 @@
 //! read and wants to edit, and the settings change it.
 
 use crate::{
-    details, folders,
+    folders,
     messages::{About, explain},
     window::{self, Nesso},
 };
@@ -271,7 +271,7 @@ fn run_with(
     if changed {
         // Its "Undo" would now undo this change.
         nesso.done = None;
-        details::show_changes(nesso);
+        nesso.show_changes();
     }
     None
 }
