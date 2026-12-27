@@ -63,14 +63,15 @@ fn a_document_open_elsewhere_is_not_replaced() {
         thread::spawn(move || load(&folder, start, |_| {}).err().unwrap())
     };
     let replaced = [Start::Empty, Start::Backup(PathBuf::new())].map(replace);
-    window.wait(|nesso| matches!(nesso.phase, Phase::NotOpen(_)));
-    window.frame();
-    assert!(window.shows("Quit", BUTTONS));
-    assert!(!window.shows("Restore", BUTTONS) && !window.shows("Start from empty", BUTTONS));
+    // Let the storage retries finish before timing how long the window takes to show its reply.
     for replaced in replaced {
         let (error, recovery) = replaced.join().unwrap();
         assert_eq!((error.code, recovery), (ErrorCode::InUse, None));
     }
+    window.wait(|nesso| matches!(nesso.phase, Phase::NotOpen(_)));
+    window.frame();
+    assert!(window.shows("Quit", BUTTONS));
+    assert!(!window.shows("Restore", BUTTONS) && !window.shows("Start from empty", BUTTONS));
     storage.close().map_err(|(_, error)| error).unwrap();
 }
 
