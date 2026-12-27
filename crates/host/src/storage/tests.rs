@@ -76,12 +76,16 @@ impl Folder {
     }
 
     /// Every file with its content, except an empty `-wal`, which SQLite can leave and ignores.
-    pub(super) fn files(&self) -> BTreeMap<PathBuf, Vec<u8>> {
+    pub(crate) fn files(&self) -> BTreeMap<PathBuf, Vec<u8>> {
         let mut files = BTreeMap::new();
         let mut folders = vec![self.0.clone()];
         while let Some(folder) = folders.pop() {
             for entry in fs::read_dir(folder).unwrap() {
                 let path = entry.unwrap().path();
+                #[cfg(windows)]
+                if path == self.0.join("nesso.lock") {
+                    continue;
+                }
                 if path.is_dir() {
                     folders.push(path);
                     continue;
@@ -94,6 +98,36 @@ impl Folder {
         }
         files
     }
+}
+
+pub(crate) fn link_dir(to: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(to, link).unwrap();
+    #[cfg(windows)]
+    {
+        let path = |path: &Path| {
+            path.to_str()
+                .unwrap()
+                .trim_start_matches(r"\\?\")
+                .to_owned()
+        };
+        let made = Command::new("cmd")
+            .args(["/d", "/c", "mklink", "/j", &path(link), &path(to)])
+            .output()
+            .unwrap();
+        assert!(
+            made.status.success(),
+            "{}",
+            String::from_utf8_lossy(&made.stderr)
+        );
+    }
+}
+
+pub(crate) fn unlink_dir(link: &Path) {
+    #[cfg(unix)]
+    fs::remove_file(link).unwrap();
+    #[cfg(windows)]
+    fs::remove_dir(link).unwrap();
 }
 
 impl Drop for Folder {

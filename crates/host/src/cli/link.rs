@@ -124,6 +124,7 @@ pub fn change(folder: &Path, program: &Path, install: bool) -> Result<(), Error>
 }
 
 #[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
     use crate::storage::tests::Folder;

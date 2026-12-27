@@ -52,6 +52,17 @@ fn another_file_is_another_computer() {
 
     let copied = Folder::new();
     fs::copy(folder.database(), copied.database()).unwrap();
+    #[cfg(windows)]
+    {
+        use std::{fs::FileTimes, os::windows::fs::FileTimesExt};
+        let made = fs::metadata(folder.database()).unwrap().created().unwrap();
+        let copy = fs::File::options()
+            .write(true)
+            .open(copied.database())
+            .unwrap();
+        copy.set_times(FileTimes::new().set_created(made)).unwrap();
+        assert_eq!(copy.metadata().unwrap().created().unwrap(), made);
+    }
     check(&copied);
 
     let backup = backups(&folder.0).unwrap();
@@ -68,6 +79,63 @@ fn another_file_is_another_computer() {
     fs::write(folder.database(), "damaged").unwrap();
     restore(&folder.0, &backup, NOW).unwrap();
     check(&folder);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_relative_data_path_with_different_case_keeps_the_computer() {
+    let folder = Folder::new();
+    let data = Folder(folder.0.join("Data"));
+    saved(&data);
+    let result = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--ignored",
+            "--exact",
+            "storage::tests::identity::reopen_from_data",
+        ])
+        .current_dir(&folder.0)
+        .env("NESSO_DATA", "data")
+        .env("NESSO_TEST_COMPUTER", computer(&data))
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stdout)
+    );
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "run in another process with a relative NESSO_DATA"]
+fn reopen_from_data() {
+    let folder = data_folder().unwrap();
+    let storage = Storage::open(&folder, || NOW, |_| {}).unwrap();
+    assert_eq!(
+        &**storage.document().computer(),
+        std::env::var("NESSO_TEST_COMPUTER").unwrap()
+    );
+    // Taking and closing the metadata handle must leave SQLite's exclusive lock in place.
+    let other = database::connect(
+        &backup::database_path(&folder),
+        OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let error = database::read(&other).unwrap_err();
+    assert_eq!(error.code, ErrorCode::InUse);
+    storage.close_well();
+}
+
+#[cfg(windows)]
+#[test]
+fn moving_the_data_folder_changes_its_computer() {
+    let parent = Folder::new();
+    let from = Folder(parent.0.join("from"));
+    saved(&from);
+    let known = computer(&from);
+    let to = Folder(parent.0.join("to"));
+    fs::rename(&from.0, &to.0).unwrap();
+    assert_ne!(write(&to, "moved"), known);
 }
 
 #[test]

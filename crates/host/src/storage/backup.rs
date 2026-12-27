@@ -47,7 +47,19 @@ impl Drop for Owned {
 }
 
 pub fn own(folder: &Path) -> Result<Owned, Error> {
+    #[cfg(unix)]
     let owned = File::open(folder)?;
+    #[cfg(windows)]
+    let owned = {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Share reads and writes, but keep the name in place until the lock is released.
+        File::options()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .share_mode(0x1 | 0x2)
+            .open(folder.join("nesso.lock"))?
+    };
     match owned.try_lock() {
         Ok(()) => Ok(Owned(owned)),
         Err(TryLockError::WouldBlock) => Err(in_use()),
@@ -206,7 +218,22 @@ fn add(db: &Connection, place: &Path, date: i64) -> Result<(), Error> {
 
 /// Copies the document to a file that isn't there, and waits until it is whole and on disk.
 fn copy(db: &Connection, to: &Path) -> Result<Document, Error> {
+    #[cfg(unix)]
     database::copy(db, text(to)?)?;
+    #[cfg(windows)]
+    {
+        // VACUUM first copies the local path and computer name. Clear them in the data folder,
+        // before writing anything to the folder the person chose.
+        let folder = db.path().and_then(|path| Path::new(path).parent());
+        let folder = folder.ok_or_else(|| disk("the document has no folder"))?;
+        let part = clear_part(folder)?;
+        let copied = database::copy(db, text(&part)?).and_then(|()| {
+            fs::copy(&part, to)?;
+            Ok(())
+        });
+        fs::remove_file(part).ok();
+        copied?;
+    }
     let copy = check(to)?;
     sync(to)?;
     Ok(copy)
@@ -529,6 +556,14 @@ pub fn text(path: &Path) -> Result<&str, Error> {
 
 /// Waits until a file, or the names in a folder, are on disk; on macOS with `F_FULLFSYNC`.
 pub fn sync(path: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        if fs::metadata(path)?.is_dir() {
+            return Ok(());
+        }
+        File::options().write(true).open(path)?.sync_all()
+    }
+    #[cfg(unix)]
     File::open(path)?.sync_all()
 }
 

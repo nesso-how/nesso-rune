@@ -122,8 +122,12 @@ fn answer(
         let access = access(&folder, &request.agent)?;
         let access = access.ok_or_else(|| no_permission(&request.agent))?;
         if request.asked == Asked::Window {
-            let message = "Nesso is closed, so nothing is on screen; see nesso project list, or \
-                           ask the person to open Nesso";
+            let message = if cfg!(windows) {
+                "The window command isn't available on Windows yet; see nesso project list"
+            } else {
+                "Nesso is closed, so nothing is on screen; see nesso project list, or ask the \
+                 person to open Nesso"
+            };
             return Err(Error::new(ErrorCode::WindowClosed, message));
         }
         plugins
@@ -309,6 +313,7 @@ impl Request {
     }
 
     /// The arguments that [`read`](Self::read) gives this for, without files or an input.
+    #[cfg(unix)]
     fn args(&self) -> Vec<String> {
         let mut args = vec!["--as".to_owned(), self.agent.clone()];
         match &self.asked {

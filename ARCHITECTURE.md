@@ -157,7 +157,7 @@ Errors are like the core's, with more codes, all in the host's `ErrorCode`. They
 - **The host reads the folder by itself,** and not with Rune's `Sources::from_dir`, which never ends if two links go round. It also stops at a size that no plugin has, for who passes their home by mistake. The folder is read off the UI thread, and what was read is kept, so a change of language or a switch doesn't read it again.
 - **Records of an old format** block the new one, as in any document. The error has the agent ask the person before deleting them. Once the new format is declared, undo and redo lose the steps up to the last one that touched those records, also the person's own older ones: a step can't be skipped.
 
-**Between the terminal and the window** there is a socket, `nesso.sock`, in the data folder and open only to its user. The terminal sends its arguments as a line of JSON, and gets `{ "ok": text }` or `{ "error": text }`.
+**Between the terminal and the window** on Unix there is a socket, `nesso.sock`, in the data folder and open only to its user. The terminal sends its arguments as a line of JSON, and gets `{ "ok": text }` or `{ "error": text }`. On Windows there is no connection yet; document commands cannot open a document the window owns.
 
 - Whoever has the lock makes the socket, so there is never one of two windows. One left by a crash answers nobody, and the next window replaces it.
 - Before a change the window sends a space. So if the connection ends with nothing at all, nothing was done and the terminal tries again by itself, or stops if its agent has no permission yet; after a space it can't know, and says to check first.
@@ -195,7 +195,7 @@ The document is read once from SQLite into memory, through `rusqlite` with SQLit
 - The [marks](#several-computers) are saved for everyone, also who has one computer: there is one format to test, and what was written before a second computer comes can be joined too. A document opens by merging what was saved into an empty one, so the file can't hold what a merge would refuse, and what the core accepts in any other way must pass there too. With 68,000 records opening takes half a second, nearly all in the merge.
 - There is no "Save" button. Each change is written in full or not at all, and those waiting share one transaction, with only the last version of each record: a queue empties quickly, and with a full disk a text that is too long can still be made shorter. A crash can lose the changes still waiting, normally only the last one, so it can leave part of an undo step made of many, such as a visit to a note.
 - `Storage::open` receives the folder, the clock, and a function to call when saving starts or stops failing. It never chooses the folder itself, so tests never touch real data.
-- A document has one owner, through a lock on its folder. SQLite's own lock isn't enough: it belongs to the file, which a restore replaces.
+- A document has one owner, through a lock on its folder on Unix or on `nesso.lock` inside it on Windows. The lock file stays in place. SQLite's own lock isn't enough: it belongs to the file, which a restore replaces.
 - `rusqlite` is used without its default features: they bring a dependency whose license `deny.toml` doesn't allow.
 
 Settings, from a trial that killed the process, filled the disk, and pulled it out:
@@ -207,7 +207,7 @@ Settings, from a trial that killed the process, filled the disk, and pulled it o
 
 ### Files
 
-The data folder is `nesso-rune`, in `~/Library/Application Support` on macOS and `~/.local/share` elsewhere: the current Nesso already uses `nesso`. `NESSO_DATA` names another one, for example to try something without touching real data. A debug build opens only that one, and otherwise says to set it: agents run such builds all the time, and must not reach the real document by mistake. `data_folder` gives the answer to whoever opens the document. `previous_folder` does the same for the backups to import: with `NESSO_DATA` it is `previous` inside that folder, so trying the import never finds real ones by itself.
+The data folder is `nesso-rune`, in `~/Library/Application Support` on macOS, `%LOCALAPPDATA%` on Windows, and `~/.local/share` on Linux: the current Nesso already uses `nesso`. The Windows default inherits the profile's permissions. `NESSO_DATA` names another one, for example to try something without touching real data. A debug build opens only that one, and otherwise says to set it: agents run such builds all the time, and must not reach the real document by mistake. `data_folder` gives the answer to whoever opens the document. `previous_folder` does the same for the backups to import: with `NESSO_DATA` it is `previous` inside that folder, so trying the import never finds real ones by itself.
 
 ```
 nesso.db                                      the document
@@ -219,7 +219,8 @@ nesso-unreadable-2026-12-22T101500Z.db        set aside, with the files SQLite k
 nesso-unreadable-2026-12-22T101500Z-backups/  set aside by starting from empty
 window.json                                   what the window remembers
 settings.json                                 what the person chose
-nesso.sock                                    where the open window takes commands
+nesso.sock                                    where the open window takes commands (Unix)
+nesso.lock                                    holds the folder lock (Windows)
 ```
 
 The format version is SQLite's `user_version`, now 2. It goes up when one of Nesso's record types is added or changes, because an older Nesso couldn't read it. So a document from another Nesso is recognized before reading it, instead of looking damaged. One of format 1, from before the marks, isn't converted: it stays as it is until the person starts from empty, which sets it aside. The tables:
@@ -244,7 +245,9 @@ The last three are about the [shared folder](#shared-folder). All records share 
 | `marks` | `[[computer, time, [names of fields]], …]`: a field that isn't there has the latest mark of `changed`, so a record never edited has none |
 | `note` | `[versions, replaced, accepted]`: the text by computer, `[time, text, [[computer, time, text], …]]` with its originals; a time by computer; and by computer `[time, a time by computer]` |
 
-**Which computer** a document is open on is a random id, in `computer`. Two with one id could write different things with the same mark, and nobody could tell them apart. So `file` has the number of the file on the disk and when it was made, which no copy shares: if they aren't those of the file being opened, the document was copied, or a backup was put in its place, and it takes a new id before anything else is written. Saving, SQLite's `VACUUM`, a crash, and moving the folder on the same disk leave them as they were. A copy made by Nesso has `file` empty, so it always gets a new id. So does, at every opening, a document on a disk that doesn't say when a file was made, because two disks can have the same number. Alone that only costs a row in `computers`; with a shared folder it costs [more](#shared-folder). What this can't see is a file whose content is written over by an older copy of itself, as `cp` does, or a whole disk put back as it was: that only [the shared folder](#shared-folder) can show.
+**Which computer** a document is open on is a random id, in `computer`. Two with one id could write different things with the same mark, and nobody could tell them apart. Before writing, Nesso compares the local identity in `file` with the file it opened and takes a new id if they differ. On Unix this is the file number and creation time, which stay the same on a move within one disk. On Windows it is the creation time, computer name, and canonical database path, so moving the data folder or renaming the computer also gives a new id. Saving, SQLite's `VACUUM`, and a crash leave the identity as it was.
+
+The identity stays local, and a copy made by Nesso has `file` empty. If the identity is unknown, the document takes a new id at every opening. Alone that only costs a row in `computers`; with a shared folder it costs [more](#shared-folder). This check cannot see contents overwritten by an older copy, a Windows replacement at the same path that keeps the creation time, or a whole disk put back as it was: that only [the shared folder](#shared-folder) can show.
 
 `fields` of a record is a JSON object:
 
@@ -284,7 +287,7 @@ A declaration is written as in a plugin's manifest, always in the shortest form:
 
 - One a day, keeping those of the latest seven days that have one: after opening, or after the first change of a new day if the app stays open. The day is the UTC one, which needs no time zones.
 - If the document is the same as in the latest backup, no other is made, so days without changes don't push out older versions. The documents are compared, with what waits for a plugin, not the files, which differ also after an undo. A latest backup that can't be read doesn't count.
-- The copy is made with `VACUUM INTO`, under the name `nesso.part`. It must open as a document and be on disk, file and folder, before older backups are deleted.
+- The copy is made with `VACUUM INTO`, under the name `nesso.part`. It must open as a document and be on disk, file and folder, before older backups are deleted. Windows flushes files only; after a power loss, the order of the renames rests on the file system.
 - If a backup fails, saving goes on and the caller is told. It is tried again with `retry`, at the next opening, or the next day, not at every change: with a full disk that would slow everything down.
 - **Restoring,** for a document that doesn't open, checks a copy of the backup, sets the document aside, and then puts the copy in its place. The files SQLite keeps next to the document move with it: a log left there would be applied to the restored one. If the computer stops halfway, the document is `missing`, and restoring again works. Nothing set aside is ever deleted.
 - **Starting from empty** sets aside the document, if there is one, and then the backups, or those of the new document would replace them one by one. The backups go last, so until then they can still be restored.

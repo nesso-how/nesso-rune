@@ -152,6 +152,7 @@ impl Candidate {
     }
 
     /// `others` are those with an id that nobody else can have.
+    #[cfg(any(unix, test))]
     pub(crate) fn read(
         folder: &Path,
         others: impl IntoIterator<Item = Sources>,

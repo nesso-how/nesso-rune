@@ -1,6 +1,6 @@
 use super::{super::tests, *};
 use crate::storage::backup::{backup_folder, choose_backup_folder};
-use std::{os::unix::fs::PermissionsExt, path::Path};
+use std::path::Path;
 
 /// A document that holds this concept, with a backup of it.
 fn with_backups(name: &str) -> Folder {
@@ -47,7 +47,9 @@ fn read(path: &Path) -> Vec<String> {
     names(&database::read(&db).unwrap())
 }
 
+#[cfg(unix)]
 fn set_mode(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
 }
 
@@ -85,7 +87,7 @@ fn choosing_a_folder_makes_one_in_it_only_if_there_is_none() {
     let place = there[0].path.parent().unwrap();
     // The one in use, in each way a person can point at it.
     let link = other.0.join("link");
-    std::os::unix::fs::symlink(place, &link).unwrap();
+    link_dir(place, &link);
     for same in [&disk.0, place, &link] {
         choose(&folder, same);
         assert_eq!(backup_folder(&folder.0), Ok(disk.0.clone()));
@@ -235,12 +237,15 @@ fn starting_from_empty_never_uses_the_backups_of_the_document_before() {
     assert_eq!(read(&there[0].path), ["before"]);
 
     // Where no folder can be made, the default one stays.
-    fs::write(folder.database(), "damaged").unwrap();
-    set_mode(&disk.0, 0o500);
-    let started = start_from_empty(&folder.0, NOW + DAY);
-    set_mode(&disk.0, 0o700);
-    started.unwrap();
-    assert_eq!(backup_folder(&folder.0), Ok(folder.0.join("backups")));
+    #[cfg(unix)]
+    {
+        fs::write(folder.database(), "damaged").unwrap();
+        set_mode(&disk.0, 0o500);
+        let started = start_from_empty(&folder.0, NOW + DAY);
+        set_mode(&disk.0, 0o700);
+        started.unwrap();
+        assert_eq!(backup_folder(&folder.0), Ok(folder.0.join("backups")));
+    }
 }
 
 fn go_back(folder: &Folder, backup: &Path, now: i64) {
@@ -308,9 +313,10 @@ fn going_back_does_nothing_if_any_step_fails() {
     refused(&damaged, ErrorCode::UnusableBackup);
     refused(&folder.0.join("backups/gone"), ErrorCode::UnusableBackup);
     // The present one can't be saved.
-    set_mode(place, 0o500);
+    let blocked = place.join("nesso.part");
+    fs::create_dir(&blocked).unwrap();
     refused(&old, ErrorCode::Disk);
-    set_mode(place, 0o700);
+    fs::remove_dir(&blocked).unwrap();
     let away = disk.0.join("away");
     fs::rename(place, &away).unwrap();
     refused(&old, ErrorCode::NoBackupFolder);
@@ -693,6 +699,25 @@ fn a_copy_anywhere_is_a_whole_document() {
     storage.close_well();
 }
 
+#[cfg(windows)]
+#[test]
+fn a_copy_leaves_no_bytes_of_the_local_identity() {
+    let (folder, elsewhere) = (with_backups("saved"), Folder::new());
+    let storage = folder.open().unwrap();
+    storage.settle();
+    let path = folder.database().canonicalize().unwrap();
+    let path = path.to_str().unwrap().as_bytes();
+    let to = elsewhere.0.join("copy.db");
+    storage.save_copy(to.clone()).recv().unwrap().unwrap();
+    let bytes = fs::read(&to).unwrap();
+    assert!(!bytes.windows(path.len()).any(|part| part == path));
+    let db = database::connect(&to, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let identity: String = db
+        .query_row("SELECT file FROM document", [], |row| row.get(0))
+        .unwrap();
+    assert!(identity.is_empty());
+}
+
 #[test]
 fn a_copy_never_replaces_what_is_of_nesso_or_half_a_file() {
     let (folder, disk) = (with_backups("saved"), Folder::new());
@@ -702,7 +727,7 @@ fn a_copy_never_replaces_what_is_of_nesso_or_half_a_file() {
     let backup = backups(&folder.0).unwrap().remove(0).path;
     let copy = |to: PathBuf| storage.save_copy(to).recv().unwrap().map_err(|it| it.code);
     let link = disk.0.join("link");
-    std::os::unix::fs::symlink(&folder.0, &link).unwrap();
+    link_dir(&folder.0, &link);
     let before = folder.files();
     for own in [
         folder.database(),
