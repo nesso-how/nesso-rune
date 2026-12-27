@@ -428,7 +428,7 @@ impl Nesso {
         }
         // What has started is about the document of before.
         agents::drop_waiting(self);
-        self.commands = Commands::default();
+        self.commands.reset();
         self.clipboard = Clipboard::default();
         self.done = None;
         self.refused = None;
@@ -438,7 +438,7 @@ impl Nesso {
     pub fn sync(&mut self, work: sync::Work, tx: &mut Tx) {
         agents::drop_waiting(self);
         if matches!(work, sync::Work::Link(..)) {
-            self.commands = Commands::default();
+            self.commands.reset();
             self.clipboard = Clipboard::default();
         }
         self.done = None;

@@ -181,6 +181,25 @@ fn a_name_that_is_still_too_long_is_refused() {
 }
 
 #[test]
+fn a_refused_inline_rename_keeps_the_draft_until_escape() {
+    let (mut window, long) = long_names("concept");
+    let mut draft = long.clone();
+    draft.pop();
+    for submit in [Key::Enter, Key::Tab] {
+        EXPLORER(&mut window);
+        window.press(Key::End);
+        window.press(Key::Backspace);
+        window.press(submit);
+        let editor = window.ui.state.explorer.editor().expect("the draft stays");
+        assert_eq!(editor.text, draft);
+        window.click_on("text-input", &format!("Rename {long}"));
+        window.press(Key::Escape);
+        assert!(window.ui.state.explorer.editor().is_none());
+        assert!(window.names("project").contains(&long));
+    }
+}
+
+#[test]
 fn a_concept_with_a_longer_name_is_copied_on_its_map() {
     let (mut window, long) = long_names("concept");
     window.click_at(window.place(&long));
