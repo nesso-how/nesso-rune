@@ -14,7 +14,7 @@ use nesso_ui::components::context_menu::{MenuItem, context_menu, menu_button};
 use nesso_ui::components::dialog::dialog;
 use nesso_ui::components::scene::Picture;
 use nesso_ui::{Theme, t};
-use rune::machine::Effects;
+use rune::machine::{Attempt, Effects, Seq};
 use rune::{El, FileDialogOptions, PointerPress, Tx, col};
 use serde_json::{Map, Value as Json, json};
 use std::{mem, path::PathBuf};
@@ -27,10 +27,20 @@ pub struct Commands {
     /// Where the menu is open.
     pub menu: Option<PointerPress>,
     pub phase: Phase,
+    attempts: Seq,
 }
 
-/// One command at a time, whose dialogs and files each have one answer, so a late one can't be
-/// taken for another.
+impl Commands {
+    pub fn reset(&mut self) {
+        self.attempts.next();
+        *self = Self {
+            attempts: self.attempts,
+            ..Self::default()
+        };
+    }
+}
+
+/// One command at a time. The phase identifies its expected answer; a reset invalidates old callbacks.
 #[derive(Default)]
 pub enum Phase {
     #[default]
@@ -146,26 +156,31 @@ pub fn step(phase: &mut Phase, event: Event) -> Effects<Effect> {
 }
 
 pub fn handle(nesso: &mut Nesso, event: Event, tx: &mut Tx) {
+    let attempt = nesso.commands.attempts.current();
     for effect in step(&mut nesso.commands.phase, event) {
         match effect {
             Effect::Choose(extensions) => {
                 let extensions: Vec<_> = extensions.iter().map(String::as_str).collect();
                 let kind = extensions.join(", ").to_uppercase();
-                tx.open_file(FileDialogOptions::new().filter(kind, &extensions), chosen);
+                tx.open_file(
+                    FileDialogOptions::new().filter(kind, &extensions),
+                    chosen(attempt),
+                );
             }
             Effect::Save(name) => {
                 let options = FileDialogOptions {
                     file_name: Some(name),
                     ..FileDialogOptions::new()
                 };
-                tx.save_file(options, chosen);
+                tx.save_file(options, chosen(attempt));
             }
             Effect::Read(path) => {
                 let read = move || {
-                    let text = read_file(&path);
-                    Event::Read(text.map_err(|error| error.reason.unwrap_or(error.message)))
+                    let text =
+                        read_file(&path).map_err(|error| error.reason.unwrap_or(error.message));
+                    (attempt, Event::Read(text))
                 };
-                nesso.work("read file", read, handle);
+                nesso.work("read file", read, answered);
             }
             Effect::Write(path, contents) => {
                 let write = move || {
@@ -176,9 +191,10 @@ pub fn handle(nesso: &mut Nesso, event: Event, tx: &mut Tx) {
                     };
                     let write =
                         |contents| write_whole(&path, contents).map_err(|error| error.to_string());
-                    Event::Written(contents.and_then(write).map(|()| (path, is_picture)))
+                    let result = contents.and_then(write).map(|()| (path, is_picture));
+                    (attempt, Event::Written(result))
                 };
-                nesso.work("write file", write, handle);
+                nesso.work("write file", write, answered);
             }
             Effect::Run(request) => run(nesso, request, tx),
             Effect::Saved(path, is_picture) => {
@@ -192,9 +208,17 @@ pub fn handle(nesso: &mut Nesso, event: Event, tx: &mut Tx) {
     }
 }
 
-fn chosen(nesso: &mut Nesso, file: rune::FileDialogResult, tx: &mut Tx) {
-    let file = file.map_err(|error| error.to_string());
-    handle(nesso, Event::Chosen(file), tx);
+fn chosen(attempt: Attempt) -> impl Fn(&mut Nesso, rune::FileDialogResult, &mut Tx) {
+    move |nesso, file, tx| {
+        let file = file.map_err(|error| error.to_string());
+        answered(nesso, (attempt, Event::Chosen(file)), tx);
+    }
+}
+
+fn answered(nesso: &mut Nesso, (attempt, event): (Attempt, Event), tx: &mut Tx) {
+    if nesso.commands.attempts.current() == attempt {
+        handle(nesso, event, tx);
+    }
 }
 
 /// If it is refused, the window says why, as for any other change.
@@ -347,4 +371,26 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, overlays: &mut Vec<El>) {
         .focus_return(MENU)
         .on_close_tx(close)
         .build(theme, overlays);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_reply_from_after_reset_reaches_the_new_request() {
+        let mut ui = crate::app(crate::settings::Settings::default())
+            .headless_runtime((900.0, 640.0), rune::Env::new(false, 1.0));
+        ui.update(|nesso, tx| {
+            let old = chosen(nesso.commands.attempts.current());
+            nesso.commands.reset();
+            let current = chosen(nesso.commands.attempts.current());
+            nesso.commands.phase = Phase::Saving(Contents::Text("new file".into()));
+
+            old(nesso, Ok(None), tx);
+            assert!(matches!(nesso.commands.phase, Phase::Saving(_)));
+            current(nesso, Ok(None), tx);
+            assert!(matches!(nesso.commands.phase, Phase::Idle));
+        });
+    }
 }

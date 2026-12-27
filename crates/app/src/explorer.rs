@@ -194,7 +194,7 @@ impl Explorer {
 
     fn keep_rename(&mut self, row: &str, name: TextEdit) {
         if self.rows.begin_edit(row, "") {
-            // Its field is still there, and has the focus already.
+            // Leave focus where it is.
             self.rows.take_edit_focus_request();
             if let Some(editor) = self.rows.editor_mut() {
                 *editor = name;
@@ -488,7 +488,13 @@ fn rows(nesso: &Nesso, theme: &'static Theme) -> El {
         details::go(nesso, Some(project.into()), None);
     })
     .on_rename(|nesso: &mut Nesso, row, name, _| {
-        set_name(nesso, row, name);
+        if !set_name(nesso, row, name)
+            && let Some(record) = nesso.explorer.record(row)
+        {
+            let budget = InputBudget::chars(name_limit(&record.type_name));
+            let editor = TextEdit::new(name).with_input_budget(budget);
+            nesso.explorer.keep_rename(row, editor);
+        }
     })
     .on_menu(|nesso: &mut Nesso, row, at, _| open_menu(nesso, row, at))
     .on_drag_payload(|nesso: &Nesso, row| {
