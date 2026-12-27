@@ -41,7 +41,7 @@ Dependencies point one way: app → host → core, and app → ui. Plugins reach
 - **Host** is a library: storage, commands, plugin runtime, sync. It works without a window.
 - **App** is the one program, `nesso`: window, CLI, and MCP. It stays thin. Behavior that both the window and the CLI could use belongs in the host.
 - Before drawing a control, look for it in `crates/ui`. If it is missing, add it there with its gallery scene, not in the screen that needs it.
-- Every document change is a `create`, `update`, `delete`, or `accept` operation applied by the core, with an author set by the host. No other write path, including for sync, import, and agents.
+- Every change made on this computer is a `create`, `update`, `delete`, or `accept` operation applied by the core, with an author set by the host, also for import and agents. What other computers wrote comes in only through `Document::merge`, which checks it too. No other write path.
 - Records are flat: simple fields and references, no lists or nested objects. The core never names a plugin's record type.
 - Everything a person can do in the app is a command, so the CLI and MCP can do it too. MCP only adapts commands.
 - The open project, selection, and layout are app state: never in the document, undo history, or sync.
