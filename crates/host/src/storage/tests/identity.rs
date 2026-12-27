@@ -141,7 +141,7 @@ fn moving_the_data_folder_changes_its_computer() {
 #[test]
 fn a_file_that_can_not_be_told_from_a_copy_is_always_another_computer() {
     let made = |nanos| Ok(UNIX_EPOCH + Duration::from_nanos(nanos));
-    assert_eq!(database::identity(7, made(5)).unwrap(), "7 5");
+    assert_eq!(database::identity(7, made(500)).unwrap(), "7 500");
     assert_eq!(database::identity(7, made(0)), None);
     let unknown = database::identity(7, Err(io::ErrorKind::Unsupported.into()));
     assert_eq!(unknown, None);

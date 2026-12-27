@@ -93,13 +93,13 @@ fn starting_from_empty_sets_everything_aside() {
     let after = folder.files();
     assert_eq!(after.len(), before.len());
     for (path, content) in before {
-        let name = path.strip_prefix(&folder.0).unwrap().to_str().unwrap();
+        let name = path.strip_prefix(&folder.0).unwrap();
         let aside = "nesso-unreadable-2026-12-22T091500Z";
-        let name = match name.strip_prefix("backups/") {
-            Some(backup) => format!("{aside}-backups/{backup}"),
-            None => name.replace("nesso", aside),
+        let expected = match name.strip_prefix("backups") {
+            Ok(backup) => PathBuf::from(format!("{aside}-backups")).join(backup),
+            Err(_) => name.to_str().unwrap().replace("nesso", aside).into(),
         };
-        assert_eq!(after[&folder.0.join(name)], content);
+        assert_eq!(after[&folder.0.join(expected)], content);
     }
     let storage = folder.open().unwrap();
     assert!(names(storage.document()).is_empty());

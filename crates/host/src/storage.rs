@@ -107,8 +107,8 @@ pub fn when_free<T>(mut attempt: impl FnMut() -> Result<T, Error>) -> Result<T, 
 }
 
 impl Storage {
-    /// Opens the document in this folder, or creates it. If it doesn't open, nothing on disk
-    /// changes.
+    /// Opens the document in this folder, or creates it. If it doesn't open, the existing
+    /// document is left alone.
     ///
     /// `clock` gives the time in milliseconds since 1970 UTC, for the daily backup and for the marks
     /// of what changes. `on_problems` is called when they change, from the thread that writes.

@@ -272,7 +272,7 @@ A declaration is written as in a plugin's manifest, always in the shortest form:
 ### When something goes wrong
 
 - **A write fails:** the document goes on from memory. What is waiting stays in order and is tried again at the next change, or with `retry`. The caller is told why, and when that changes. `close` gives the document back if it can't write everything, instead of losing it. After a disk is disconnected, trying again doesn't work even once it is back: the document has to be opened again.
-- **The document doesn't open:** nothing in it changes, not even a log left by a crash, which SQLite would normally move into the file on closing. At most an empty `-wal` appears next to it. Every opening checks the whole file, about 14 ms for 30,000 records, because a damaged index would otherwise show up only when every write fails.
+- **The document doesn't open:** nothing in it changes, not even a log left by a crash, which SQLite would normally move into the file on closing. An empty `-wal` can appear next to it, as can `nesso.lock` on Windows. Every opening checks the whole file, about 14 ms for 30,000 records, because a damaged index would otherwise show up only when every write fails.
 
 | Error code | Meaning |
 |---|---|
