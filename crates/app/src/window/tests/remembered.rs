@@ -100,8 +100,7 @@ fn a_new_version_tells_its_news_once() {
 
 #[test]
 fn what_cannot_be_read_keeps_its_default() {
-    let folder = Folder::new("unreadable-window");
-    fs::create_dir_all(&folder.0).unwrap();
+    let folder = Folder::made("unreadable-window");
     let defaults = panels(&Window::new());
     let cases = [
         ("", defaults),
@@ -127,8 +126,7 @@ fn what_cannot_be_read_keeps_its_default() {
 
 #[test]
 fn writing_a_file_touches_no_other() {
-    let folder = Folder::new("whole");
-    fs::create_dir_all(&folder.0).unwrap();
+    let folder = Folder::made("whole");
     let at = |name: &str| folder.0.join(name);
     for name in ["Memory.json.part", "nesso-0.part"] {
         fs::write(at(name), "mine").unwrap();
@@ -165,8 +163,7 @@ fn writing_to_a_link_writes_what_it_points_to() {
 #[test]
 fn writing_a_file_keeps_its_permissions() {
     use std::os::unix::fs::PermissionsExt;
-    let folder = Folder::new("private");
-    fs::create_dir_all(&folder.0).unwrap();
+    let folder = Folder::made("private");
     let file = folder.0.join("private.json");
     fs::write(&file, "before").unwrap();
     // Neither is what a new file gets.

@@ -39,8 +39,8 @@ use nesso_ui::components::split_view::{PaneState, pane, split_view};
 use nesso_ui::{Theme, root, t, theme, tooltips};
 use rune::machine::Effects;
 use rune::{
-    AppHandle, Cx, El, Icon, Key, KeyEvent, Mods, QuitReason, QuitResponse, Tx, WindowPlacement,
-    col, el, row,
+    AppHandle, Chord, ChordKey, ChordMod, Cx, El, Icon, Key, KeyEvent, Mods, QuitReason,
+    QuitResponse, Tx, WindowPlacement, col, el, row,
 };
 use serde_json::{Value as Json, json};
 use std::{
@@ -375,7 +375,7 @@ impl Nesso {
                     }
                     Err(error) => {
                         // The document is the same: what was written meanwhile stays.
-                        details::show_changes(self);
+                        self.show_changes();
                         self.refused = Some(explain(&error, About::Document));
                     }
                 }
@@ -391,7 +391,7 @@ impl Nesso {
                 if plugins {
                     self.enable_plugins(plugins::bundled());
                 }
-                details::show_changes(self);
+                self.show_changes();
                 sync::complete(self, done, tx);
                 if close {
                     self.quit(QuitReason::User, tx);
@@ -553,16 +553,25 @@ impl Nesso {
     }
 
     pub fn show(&mut self) {
+        self.show_document(false);
+    }
+
+    /// Shows what someone else changed, keeping unsaved drafts of the same record.
+    pub fn show_changes(&mut self) {
+        self.show_document(true);
+    }
+
+    fn show_document(&mut self, keep_drafts: bool) {
         if let Phase::Open(storage) = &self.phase {
             self.explorer.show(storage.document());
-            self.show_details();
+            self.show_details(keep_drafts);
         }
     }
 
-    pub fn show_details(&mut self) {
+    pub fn show_details(&mut self, keep_drafts: bool) {
         if let Phase::Open(storage) = &self.phase {
             let open = self.explorer.open.as_deref();
-            self.details.show(storage.document(), open);
+            self.details.show(storage.document(), open, keep_drafts);
             self.graph.show(storage.document(), &self.details, open);
         }
     }
@@ -701,12 +710,9 @@ pub fn show_all(nesso: &mut Nesso) {
 
 /// How a shortcut is written on this system.
 pub fn shortcut(letter: char) -> String {
-    let command = if cfg!(target_os = "macos") {
-        "⌘"
-    } else {
-        "Ctrl+"
-    };
-    format!("{command}{letter}")
+    Chord::new(ChordKey::Char(letter))
+        .with(ChordMod::Primary)
+        .label()
 }
 
 /// Hides or shows a panel. It is in the header of the panel, or in that of the center at the same

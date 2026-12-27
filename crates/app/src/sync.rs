@@ -23,7 +23,7 @@ use nesso_ui::{
 };
 use rune::{
     El, FileDialogOptions, Tx, col, el,
-    machine::{Attempt, Effects, Seq},
+    machine::{Attempt, Seq},
     text,
 };
 use std::{
@@ -55,7 +55,6 @@ enum Phase {
     #[default]
     Idle,
     Choosing(Attempt),
-    Working,
 }
 
 pub enum Work {
@@ -83,90 +82,68 @@ impl Work {
 enum Event {
     Choose,
     Chosen(Attempt, std::result::Result<Option<PathBuf>, String>),
-    Run(Work),
-    Done(Result),
 }
 
 enum Effect {
     Ask(Attempt),
-    Work(Work),
-    Question(PathBuf, Vec<String>),
+    Link(PathBuf),
     Refuse(String),
 }
 
-fn step(phase: &mut Phase, attempts: &mut Seq, event: Event) -> Effects<Effect> {
-    let (next, effects) = match (mem::take(phase), event) {
+fn step(phase: &mut Phase, attempts: &mut Seq, event: Event) -> Option<Effect> {
+    match (&*phase, event) {
         (Phase::Idle, Event::Choose) => {
             let attempt = attempts.next();
-            (Phase::Choosing(attempt), Effects::one(Effect::Ask(attempt)))
+            *phase = Phase::Choosing(attempt);
+            Some(Effect::Ask(attempt))
         }
-        (Phase::Choosing(attempt), Event::Chosen(answered, path)) if attempt == answered => {
+        (Phase::Choosing(attempt), Event::Chosen(answered, path)) if *attempt == answered => {
+            *phase = Phase::Idle;
             match path {
-                Ok(None) => (Phase::Idle, Effects::none()),
-                Ok(Some(path)) => (
-                    Phase::Working,
-                    Effects::one(Effect::Work(Work::Link(path, None))),
-                ),
-                Err(reason) => (
-                    Phase::Idle,
-                    Effects::one(Effect::Refuse(t!("error.no-file-chooser", reason = reason))),
-                ),
+                Ok(path) => path.map(Effect::Link),
+                Err(reason) => Some(Effect::Refuse(t!("error.no-file-chooser", reason = reason))),
             }
         }
-        (Phase::Idle, Event::Run(work)) => (Phase::Working, Effects::one(Effect::Work(work))),
-        (Phase::Working, Event::Done(done)) => {
-            let effect = match done {
-                Ok(Some((path, names))) => Effects::one(Effect::Question(path, names)),
-                Ok(None) => Effects::none(),
-                Err(error) => Effects::one(Effect::Refuse(explain(&error, About::Sync))),
-            };
-            (Phase::Idle, effect)
-        }
-        (phase, _) => (phase, Effects::none()),
-    };
-    *phase = next;
-    effects
+        _ => None,
+    }
 }
 
 fn handle(nesso: &mut Nesso, event: Event, tx: &mut Tx) {
     let sync = &mut nesso.sync;
-    for effect in step(&mut sync.phase, &mut sync.attempts, event) {
-        match effect {
-            Effect::Ask(attempt) => {
-                nesso.refused = None;
-                let options = FileDialogOptions {
-                    directory: folder(nesso).map(Path::to_owned),
-                    ..FileDialogOptions::new()
-                };
-                tx.open_folder(options, move |nesso, path, tx| {
-                    let path = path.map_err(|error| error.to_string());
-                    handle(nesso, Event::Chosen(attempt, path), tx);
-                });
-            }
-            Effect::Work(work) => {
-                if matches!(nesso.phase, Document::Open(_))
-                    && details::finish_edit(nesso)
-                    && explorer::finish_rename(nesso)
-                {
-                    nesso.sync(work, tx);
-                } else {
-                    nesso.sync.phase = Phase::Idle;
-                }
-            }
-            Effect::Question(path, names) => {
-                nesso.question = Some(Question::SyncReplace { path, names });
-            }
-            Effect::Refuse(why) => nesso.refused = Some(why),
+    match step(&mut sync.phase, &mut sync.attempts, event) {
+        Some(Effect::Ask(attempt)) => {
+            nesso.refused = None;
+            let options = FileDialogOptions {
+                directory: folder(nesso).map(Path::to_owned),
+                ..FileDialogOptions::new()
+            };
+            tx.open_folder(options, move |nesso, path, tx| {
+                let path = path.map_err(|error| error.to_string());
+                handle(nesso, Event::Chosen(attempt, path), tx);
+            });
         }
+        Some(Effect::Link(path)) => work(nesso, Work::Link(path, None), tx),
+        Some(Effect::Refuse(why)) => nesso.refused = Some(why),
+        None => {}
     }
 }
 
 pub fn work(nesso: &mut Nesso, work: Work, tx: &mut Tx) {
-    handle(nesso, Event::Run(work), tx);
+    if matches!(nesso.sync.phase, Phase::Idle)
+        && matches!(nesso.phase, Document::Open(_))
+        && details::finish_edit(nesso)
+        && explorer::finish_rename(nesso)
+    {
+        nesso.sync(work, tx);
+    }
 }
 
 pub fn complete(nesso: &mut Nesso, done: Result, tx: &mut Tx) {
-    handle(nesso, Event::Done(done), tx);
+    match done {
+        Ok(Some((path, names))) => nesso.question = Some(Question::SyncReplace { path, names }),
+        Ok(None) => {}
+        Err(error) => nesso.refused = Some(explain(&error, About::Sync)),
+    }
     nesso.sync.receiving = Receive::Ready;
     tx.wake_at(tx.clock());
 }
@@ -297,7 +274,7 @@ pub fn poll(nesso: &mut Nesso, tx: &mut Tx) -> bool {
     tx.wake_at(tx.clock());
     if storage.changes() != before {
         nesso.done = None;
-        details::show_changes(nesso);
+        nesso.show_changes();
     }
     true
 }
@@ -578,4 +555,32 @@ pub fn view(nesso: &Nesso, theme: &'static Theme, _: &mut Vec<El>) -> El {
     let top = rows(theme, [status_row, share]).key("sync-folder-rows");
     let computers = rows(theme, [own].into_iter().chain(computers)).key("sync-computers");
     page.children([top, computers, rows(theme, actions).key("sync-actions")])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_current_folder_chooser_can_cancel_or_report_an_error() {
+        let mut phase = Phase::Idle;
+        let mut attempts = Seq::default();
+        for path in [Ok(None), Err("no dialog".into())] {
+            let Some(Effect::Ask(attempt)) = step(&mut phase, &mut attempts, Event::Choose) else {
+                panic!("the folder chooser opens");
+            };
+            let stale = Event::Chosen(attempts.next(), path.clone());
+            assert!(step(&mut phase, &mut attempts, stale).is_none());
+            assert!(matches!(phase, Phase::Choosing(it) if it == attempt));
+            let answer = Event::Chosen(attempt, path.clone());
+            match path {
+                Ok(_) => assert!(step(&mut phase, &mut attempts, answer).is_none()),
+                Err(reason) => assert!(matches!(
+                    step(&mut phase, &mut attempts, answer),
+                    Some(Effect::Refuse(message)) if message.contains(&reason)
+                )),
+            }
+            assert!(matches!(phase, Phase::Idle));
+        }
+    }
 }

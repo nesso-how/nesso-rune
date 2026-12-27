@@ -21,6 +21,8 @@ In a terminal, `nesso export json > all.json` exports everything, and `--project
 
 - **The records are written as in the document,** those of plugins too, with the declarations of their types. So nothing is lost, and there is no second format to keep up to date.
 - **The `@context` makes it JSON-LD,** where a record is a node with its fields right in it, so other programs can read it. They skip `nesso`, which is for Import alone.
+- **`"@id"` and `"@type"`** keep the JSON-LD names apart from record fields: a relation has a `type`, and a plugin can declare an `id` field.
+- **Names start with `nesso:/`**, so they don't promise a web address that would have to stay online as long as the files do.
 - **Every reference points to something in the file.** What would point outside is treated as if the rest had been deleted: an optional reference is left out, such as the group of a project exported alone, and a record that needs one is too.
 
 ## What goes in it

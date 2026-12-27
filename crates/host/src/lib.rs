@@ -1,6 +1,5 @@
-//! What Nesso does without a window. Today it saves the document to disk, runs commands and
-//! plugins, and imports from the previous Nesso; sync comes next. `ARCHITECTURE.md` describes the
-//! choices.
+//! What Nesso does without a window: saves the document to disk, runs commands and plugins,
+//! imports from the previous Nesso, and syncs. `ARCHITECTURE.md` describes the choices.
 
 mod agents;
 pub mod cli;
@@ -14,7 +13,7 @@ mod settings;
 pub mod storage;
 
 pub use commands::{
-    Caller, Command, Dialogs, Returns, Transaction, commands, name_limit, orphans, person, records,
+    Caller, Command, Dialogs, Returns, Transaction, name_limit, orphans, person, records,
 };
 pub use error::{Error, ErrorCode};
 pub use order::ordered;

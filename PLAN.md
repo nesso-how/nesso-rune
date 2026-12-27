@@ -66,38 +66,18 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 
 ## 3. Design
 
-### Levels
-
-| Level | Question | Contains |
-|---|---|---|
-| Plugin | What do you do with it? | maps, reading, review, import/export, themes |
-| Host | Where is it saved, who connects? | storage, network, commands, plugin runtime, sync |
-| Core | What is valid? | records, operations, undo, references, permissions |
-
-The backend is not a host: it can't read the data, so it can use neither the core's rules nor plugins.
-
 ### Data
-
-**Projects**
-
-- Whether a project is pinned is data, so it syncs.
 
 **Relation types**
 
 Always write "record type" in full: **relation types**, such as "causes", are content chosen by the person studying.
-
-A new arrow has no label until it gets a name. The current Nesso does this with a hidden default type.
 
 **Saving**
 
 Still to build, each with the part that needs it:
 
 - **When a plugin brings a new version of its type**, the document opens as it is, and the records are converted when the plugin is enabled, also those that sync keeps hidden, which today a new declaration deletes for good. If that fails, they stay as they were and only that plugin isn't enabled, which is what happens today whenever there are records.
-- **A lasting history** is designed with agents and sync. Until then the author of a change is only on its undo step, and who made the earlier changes won't be known. It also brings changes from the CLI with the window closed, which until then can only read, because undo steps are lost when the document closes.
-
-**What is not data**
-
-The open project, selection, open note, zoom, and panels are **app state**: they stay out of undo and sync, and change through commands.
+- **A lasting history** is designed with agents and sync. It keeps the author of each change and lets the CLI edit with the window closed (see [the current limit](ARCHITECTURE.md#agents-and-the-cli)). Who made the earlier changes won't be known.
 
 ### Commands
 
@@ -107,13 +87,9 @@ Still to build:
 
 ### Plugins
 
-Bundled plugins use the same API as everyone else's, with no private access. What they lack is added to the API for all plugins.
-
 Each plugin's details are decided when that plugin is designed. The API can change until others start writing plugins, when this app replaces the current Nesso.
 
 **API**
-
-Agents and sync will write operations in the same shape as `apply`.
 
 - There is no `watch`.
 - View state, such as the current card of a review, stays in the plugin. For an animation the plugin uses a timer, which also causes a redraw.
@@ -159,7 +135,7 @@ How they work is in [the README of Maps](plugins/maps/README.md); still to build
 The first components are there (see "Components" in [docs/plugins.md](docs/plugins.md)). What remains:
 
 - We offer those that Maps and Review use, and add one when a plugin needs it, because each has to be kept for a long time. Before others start writing plugins there are at least a text field, a checkbox, and a menu: a plugin can draw other controls by itself, but not a text field, which has to keep its cursor and text.
-- **Types** for an editor or `tsc` wait (see "Agents"). When they come, they are generated with the documentation from a single definition of the API, so that nobody keeps a second copy by hand. TSX is the form of the examples and of new plugins because of them: they tell an agent what each function and component takes, and find mistakes before the code runs.
+- **Types** for an editor or `tsc`, and generated API documentation, wait until the documentation is wrong too often: errors already say what is accepted. When they come, both are generated from a single definition of the API, so that nobody keeps a second copy by hand. TSX is the form of the examples and of new plugins because of them: they tell an agent what each function and component takes, and find mistakes before the code runs.
 
 **Languages**
 
@@ -193,7 +169,7 @@ A normal `npm publish` from the author's account, with no registry or package ma
 
 - **In the settings,** the page of the plugins gets a search in the list, and each plugin a page of its own, opened from its row: author, version, what it can read and write, and its README. It is what a person needs to decide whether to trust one.
 - **Only npm, not GitHub too:** a published version never changes there, and two sources would double installing, updating, and checking.
-- **To enter the list,** once, the author opens an issue that has only the name of the package, with a link that `nesso plugin check` gives already filled in, or through their agent, which first asks them. A workflow downloads the package, checks it, and reads its id: if nobody has it, it adds the line and closes the issue, otherwise it answers what to fix. New versions need nothing more. Once there is a backend, a "Publish" button in the app can add the line without a GitHub account: before, the key to write in the list would have to be in the app, where anyone could take it.
+- **To enter the list,** once, the author opens an issue that has only the name of the package, with a link that `nesso plugin check` gives already filled in, or through their agent, which first asks them. The command comes with publishing and checks the package before it is published. A workflow downloads the package, checks it, and reads its id: if nobody has it, it adds the line and closes the issue, otherwise it answers what to fix. New versions need nothing more. Once there is a backend, a "Publish" button in the app can add the line without a GitHub account: before, the key to write in the list would have to be in the app, where anyone could take it.
 - **The list, and not a keyword on npm,** because there an id could belong to two plugins, those of the current Nesso would show up, and we couldn't take away a harmful one. It is in a repo of its own, so the workflow can't change the code of Nesso. An issue can come from anyone: the workflow takes only a package name from it, and never runs the plugin's code where it can write.
 - **We don't approve plugins:** every one would wait for us, and the sandbox already limits what it can do. The page of a plugin says so.
 - **When a plugin goes away,** its records stay in the document, as for one that is off. If its author takes it off npm, it goes on working from the copy on the computer, and its page says that it gets no more updates. If it is harmful, we don't remove its line but mark it as blocked, with the reason: Nesso turns the plugin off and tells the person why.
@@ -204,11 +180,9 @@ A normal `npm publish` from the author's account, with no registry or package ma
 
 ### Interface
 
-The navbar stays as in the current Nesso. A plugin adds nothing to the Explorer, and extends the window in three places:
+The navbar stays as in the current Nesso. A plugin adds nothing to the Explorer. The API describes [views and sections](docs/plugins.md#views-and-sections) and [where commands appear](docs/plugins.md#files-and-questions).
 
-- **View:** fills the central content. With several, each has a tab in the navbar. A view's controls live in the view.
-- **Section:** a block in the right panel. Still to build is reordering and hiding them, once there are at least two.
-- **Commands:** in the "…" menu of the navbar.
+**Sections:** still to build is reordering and hiding them, once there are at least two.
 
 **Shortcuts** also go in `settings.json`, which will be included in the backup.
 
@@ -264,21 +238,19 @@ The CLI, scripts, and the two permissions, read or read and edit, are in `ARCHIT
 
 **Trying a plugin on a copy** of the document, in a window of its own, when the person asks: `nesso plugin dev` loads it on the real one. The agent proposes it when a mistake would cost more, such as with a plugin that changes or deletes many concepts.
 
-**Scenes** can't yet drag, double click, write in a field, use the color picker, look at what a command returns, expect that one is refused, choose what day it is, try a view as it is drawn for a picture, or show a theme. Each comes when a plugin needs it.
+**Scenes** still need to look at what a command returns, expect that one is refused, choose what day it is, try a view as it is drawn for a picture, or show a theme. See the [limits on gestures](docs/plugins.md#scenes). Each comes when a plugin needs it.
 
-**`nesso plugin check`** checks the package before publishing, and comes with it.
-
-**The documentation of the API is written by hand,** once, and `nesso plugin spec` prints it: errors already say what is accepted, so generating it, or types for an editor, waits until it is wrong too often. If an agent can't write a plugin starting from `nesso help`, those texts get better.
+If an agent can't write a plugin starting from `nesso help`, those texts get better.
 
 ### Sync through a folder
 
-Nesso already [exchanges the document](ARCHITECTURE.md#shared-folder) through a folder that a service such as iCloud Drive or Dropbox shares. Cleanup remains.
+Cleanup remains for [shared folders](ARCHITECTURE.md#shared-folder).
 
 - **What is deleted stays in the document's file and in the shared folder,** unseen, until there is a real cleanup, which has to know that every computer has read it.
 
 ### Backend
 
-The server receives **encrypted** data and can't read it. The declarations of plugin record types are synced with their records. Search and plugins always run on the device. Losing every device requires a **recovery key**.
+The server receives **encrypted** data and can't read it, so it can use neither the core's rules nor plugins. The declarations of plugin record types are synced with their records. Search and plugins always run on the device. Losing every device requires a **recovery key**.
 
 **Proposal:**
 
@@ -317,13 +289,11 @@ Still to add:
 fixtures/            sample documents for tests
 ```
 
-Storage, plugins, and sync start as modules of the host and become crates only if needed. There is one `AGENTS.md`, in the root. References: `anomalyco/rune`, and OpenCode Rune in `anomalyco/opencode` under `packages/desktop`.
+Storage, plugins, and sync become crates only if needed. References: `anomalyco/rune`, and OpenCode Rune in `anomalyco/opencode` under `packages/desktop`.
 
 ### Tests
 
-An image can't show a lost record, and a test can't say whether a view looks right: hence the rules in `AGENTS.md`.
-
-To be reviewed during development if it proves unsustainable.
+Review the testing rules in [AGENTS.md](AGENTS.md#tests) if they prove unsustainable.
 
 ### Still to add
 
@@ -364,5 +334,5 @@ Prefer configuration of existing tools over scripts of our own.
 
 Checked at every Rune update. A line goes away once its fix is in use here.
 
-- [psychoscript#320](https://github.com/anomalyco/psychoscript/issues/320): a slow regular expression can't be stopped, and built-in functions stop late. Until then a plugin can freeze the window (see "Risks").
+- [psychoscript#320](https://github.com/anomalyco/psychoscript/issues/320): [sandbox time limits](#risks).
 - [rune#11659](https://github.com/anomalyco/rune/issues/11659): the rename field of `Tree` has an accessible name in English only. Once fixed, pass it the translated text.

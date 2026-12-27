@@ -70,8 +70,8 @@ fn real_folder(macos: &str, elsewhere: &str) -> Result<PathBuf, Error> {
     }))
 }
 
-/// An open document, which nobody else can open. Changes are made in memory first, so only
-/// opening and closing wait for the disk.
+/// An open document, which nobody else can open. Edits change it in memory and enqueue writes.
+/// Calls that explicitly persist changes can wait for the disk.
 ///
 /// End with [`close`](Self::close). Dropping it writes the last changes without waiting for them,
 /// and loses the ones that already failed.

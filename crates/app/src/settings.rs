@@ -4,7 +4,7 @@ mod agents;
 mod plugins;
 
 use crate::{
-    backups, commands, details, explorer,
+    backups, commands, explorer,
     messages::{About, explain},
     news,
     plugins::{bundled, themes, use_theme},
@@ -173,7 +173,7 @@ fn apply(nesso: &mut Nesso, choices: Choices, tx: &mut Tx) {
         // Where there are no menus, there is nothing to translate.
         nesso.handle.set_menu(menu()).ok();
         nesso.enable_plugins(bundled());
-        details::show_changes(nesso);
+        nesso.show_changes();
     }
 }
 

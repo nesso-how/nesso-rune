@@ -8,8 +8,7 @@ struct Plugin(Folder);
 impl Plugin {
     /// Its command, `plan test`, answers this.
     fn new(name: &str, answer: &str) -> Self {
-        let plugin = Self(Folder::new(name));
-        fs::create_dir_all(&plugin.0.0).unwrap();
+        let plugin = Self(Folder::made(name));
         plugin.write(&["concept"], answer);
         plugin
     }
@@ -32,8 +31,7 @@ impl Plugin {
 
 /// Where claude can edit.
 fn start(name: &str) -> (Folder, Window) {
-    let folder = Folder::new(name);
-    fs::create_dir_all(&folder.0).unwrap();
+    let folder = Folder::made(name);
     fs::write(
         folder.0.join("settings.json"),
         r#"{ "agents": { "claude": "edit" } }"#,

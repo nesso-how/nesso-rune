@@ -19,7 +19,7 @@ done | awk '
   END { exit failed }
 '
 
-# CI has only the last commit, so there is nothing to compare with.
+# The line-growth check needs the last simplification commit in local history.
 last=$(git log -1 --format=%H --grep='^refactor: simplify the repo')
 if [ -n "$last" ]; then
   git diff --numstat "$last" -- '*.rs' | awk '

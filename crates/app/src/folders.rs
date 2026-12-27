@@ -4,7 +4,7 @@
 use crate::{
     agents::{Effect, Event, Phase, answer, attempt, run, step},
     backups::in_home,
-    commands, details,
+    commands,
     messages::{About, explain},
     plugins::icon,
     settings,
@@ -45,7 +45,7 @@ pub fn load(nesso: &mut Nesso, command: Waiting, plugin: Candidate, tx: &mut Tx)
     match loaded {
         Ok(false) if storage.changes() != before_load => {
             nesso.done = None;
-            details::show_changes(nesso);
+            nesso.show_changes();
         }
         Ok(false) => {}
         Ok(true) => {
@@ -61,7 +61,7 @@ pub fn load(nesso: &mut Nesso, command: Waiting, plugin: Candidate, tx: &mut Tx)
                 nesso.refused = refusal(nesso, &id);
             }
             nesso.folders.files.insert(id, Ok(files));
-            details::show_changes(nesso);
+            nesso.show_changes();
         }
         Err(command) => {
             let id = plugin.id.clone();

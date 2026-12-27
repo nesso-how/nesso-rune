@@ -195,7 +195,7 @@ fn an_agent_runs_the_commands_of_plugins_as_itself() {
             agent: "claude".into(),
             asked,
         };
-        request.answer(&caller, &plugins, &mut storage).unwrap();
+        request.run(&caller, &plugins, &mut storage).unwrap();
         let step = storage.document().next_undo().unwrap();
         assert_eq!((&step.author, &*step.command), (&author, "tally.test"));
     }

@@ -76,7 +76,7 @@ impl Details {
         }
     }
 
-    pub fn show(&mut self, document: &Document, open: Option<&str>) {
+    pub fn show(&mut self, document: &Document, open: Option<&str>, keep_drafts: bool) {
         self.concepts = match open {
             Some(_) => linked(document, "project", open, "concept"),
             None => ordered(document, "concept"),
@@ -115,6 +115,7 @@ impl Details {
             let [before, now] = [&self.subjects, &subjects].map(|all| all.iter().map(|it| &it.id));
             before.eq(now)
         };
+        let before = self.subject().filter(|_| same && keep_drafts).cloned();
         self.subjects = subjects;
         self.on_view &= same;
         self.connections
@@ -128,6 +129,11 @@ impl Details {
             .and_then(|it| original_texts(it, document.computer()));
         self.note.set_originals(originals);
         for (field, edit) in [("name", &mut self.name), ("note", &mut self.note.edit)] {
+            if let Some(before) = &before
+                && before.text(field).unwrap_or_default() != edit.text
+            {
+                continue;
+            }
             let text = subject.as_ref().and_then(|record| record.text(field));
             let text = text.unwrap_or_default();
             // While it is the same, a field keeps its cursor and its own undo.
@@ -241,29 +247,6 @@ pub fn finish_edit(nesso: &mut Nesso) -> bool {
     save(nesso)
 }
 
-/// Shows what someone else changed. What the person wrote and isn't saved yet stays in its field.
-pub fn show_changes(nesso: &mut Nesso) {
-    let details = &nesso.details;
-    let before = details.subject().cloned();
-    let unsaved = |field, edit: &TextEdit| {
-        let saved = before.as_ref()?.text(field).unwrap_or_default();
-        (edit.text != saved).then(|| edit.clone())
-    };
-    let (name, note) = (
-        unsaved("name", &details.name),
-        unsaved("note", &details.note.edit),
-    );
-    nesso.show();
-    let details = &mut nesso.details;
-    if before.map(|it| it.id.clone()) == details.subject().map(|it| it.id.clone()) {
-        for (field, edit) in [(&mut details.name, name), (&mut details.note.edit, note)] {
-            if let Some(edit) = edit {
-                *field = edit;
-            }
-        }
-    }
-}
-
 fn save(nesso: &mut Nesso) -> bool {
     let details = &nesso.details;
     let Some(subject) = details.subject().cloned() else {
@@ -281,7 +264,7 @@ fn save(nesso: &mut Nesso) -> bool {
         params.insert("note".into(), json!(note));
     }
     if params.is_empty() {
-        nesso.show_details();
+        nesso.show_details(false);
         return true;
     }
     params.insert("id".into(), json!(*subject.id));
@@ -328,7 +311,7 @@ pub fn go(nesso: &mut Nesso, project: Option<String>, selected: impl IntoIterato
     if finish_edit(nesso) {
         nesso.explorer.open = project;
         nesso.details.selected = selected.into_iter().collect();
-        nesso.show_details();
+        nesso.show_details(false);
     }
 }
 

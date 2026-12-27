@@ -41,8 +41,7 @@ impl Window {
 
 #[test]
 fn a_project_goes_to_a_file_and_comes_back_with_the_same_concepts() {
-    let folder = Folder::new("export");
-    fs::create_dir_all(&folder.0).unwrap();
+    let folder = Folder::made("export");
     let file = folder.0.join("Memory.json");
     let mut window = Window::scene("explorer");
     let concepts = window.names("concept").len();
