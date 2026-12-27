@@ -338,8 +338,9 @@ fn a_plugin_is_loaded_from_its_folder_once_the_person_agrees() {
             }
             command.join().unwrap()
         });
-        let error = answer.unwrap().unwrap_err();
-        assert!(error.contains(says), "{error}");
+        let error: Json = serde_json::from_str(&answer.unwrap().unwrap_err()).unwrap();
+        let message = error["error"]["message"].as_str().unwrap();
+        assert!(message.contains(says), "{message}");
     }
 
     for (id, says) in [("plan", Ok("forgotten")), ("plans", Err("there are: plan"))] {
