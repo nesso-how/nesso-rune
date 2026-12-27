@@ -123,16 +123,21 @@ pub fn change(folder: &Path, program: &Path, install: bool) -> Result<(), Error>
     Err(io::Error::other(why).into())
 }
 
-#[test]
-fn a_trial_never_goes_in_the_folder_of_the_system() {
-    let data = Path::new("trial").join("data");
-    let expected = cfg!(target_os = "macos").then(|| data.join("bin"));
-    assert_eq!(folder(&data), expected);
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_trial_never_goes_in_the_folder_of_the_system() {
+        let data = Path::new("trial").join("data");
+        let expected = cfg!(target_os = "macos").then(|| data.join("bin"));
+        assert_eq!(folder(&data), expected);
+    }
 }
 
 #[cfg(test)]
 #[cfg(unix)]
-mod tests {
+mod unix_tests {
     use super::*;
     use crate::storage::tests::Folder;
     use std::os::unix::fs::{PermissionsExt, symlink};

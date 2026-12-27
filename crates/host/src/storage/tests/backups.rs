@@ -699,25 +699,6 @@ fn a_copy_anywhere_is_a_whole_document() {
     storage.close_well();
 }
 
-#[cfg(windows)]
-#[test]
-fn a_copy_leaves_no_bytes_of_the_local_identity() {
-    let (folder, elsewhere) = (with_backups("saved"), Folder::new());
-    let storage = folder.open().unwrap();
-    storage.settle();
-    let path = folder.database().canonicalize().unwrap();
-    let path = path.to_str().unwrap().as_bytes();
-    let to = elsewhere.0.join("copy.db");
-    storage.save_copy(to.clone()).recv().unwrap().unwrap();
-    let bytes = fs::read(&to).unwrap();
-    assert!(!bytes.windows(path.len()).any(|part| part == path));
-    let db = database::connect(&to, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-    let identity: String = db
-        .query_row("SELECT file FROM document", [], |row| row.get(0))
-        .unwrap();
-    assert!(identity.is_empty());
-}
-
 #[test]
 fn a_copy_never_replaces_what_is_of_nesso_or_half_a_file() {
     let (folder, disk) = (with_backups("saved"), Folder::new());

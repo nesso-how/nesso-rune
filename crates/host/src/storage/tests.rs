@@ -76,7 +76,7 @@ impl Folder {
     }
 
     /// Every file with its content, except an empty `-wal`, which SQLite can leave and ignores.
-    pub(crate) fn files(&self) -> BTreeMap<PathBuf, Vec<u8>> {
+    pub(super) fn files(&self) -> BTreeMap<PathBuf, Vec<u8>> {
         let mut files = BTreeMap::new();
         let mut folders = vec![self.0.clone()];
         while let Some(folder) = folders.pop() {

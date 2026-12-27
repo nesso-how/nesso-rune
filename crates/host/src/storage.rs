@@ -31,14 +31,14 @@ use writer::{Clock, Message, Writer};
 /// one, so work on the app never opens a real document by mistake.
 pub fn data_folder() -> Result<PathBuf, Error> {
     // The current Nesso already uses `nesso`.
-    let real = || real_folder("nesso-rune", ".local/share");
+    let real = || real_folder("nesso-rune", ".local/share", "LOCALAPPDATA");
     chosen_folder().map_or_else(real, Ok)
 }
 
 /// Where the previous Nesso keeps its settings, unless `NESSO_DATA` names a folder: then it is
 /// `previous` in that one, so trying the import never finds real data by itself.
 pub fn previous_folder() -> Result<PathBuf, Error> {
-    let real = || real_folder("nesso", ".config");
+    let real = || real_folder("nesso", ".config", "APPDATA");
     chosen_folder().map_or_else(real, |folder| Ok(folder.join("previous")))
 }
 
@@ -48,7 +48,7 @@ pub(crate) fn chosen_folder() -> Option<PathBuf> {
 }
 
 /// A folder in the home or the Windows profile.
-fn real_folder(name: &str, linux: &str) -> Result<PathBuf, Error> {
+fn real_folder(name: &str, linux: &str, windows: &str) -> Result<PathBuf, Error> {
     if cfg!(debug_assertions) {
         let message = "A debug build doesn't open the real document; set NESSO_DATA to another folder, or use --scene";
         return Err(Error::new(ErrorCode::Disk, message));
@@ -58,11 +58,11 @@ fn real_folder(name: &str, linux: &str) -> Result<PathBuf, Error> {
         Error::new(ErrorCode::Disk, message)
     };
     if cfg!(windows) {
-        let local = env::var_os("LOCALAPPDATA").map(PathBuf::from);
-        let local = local
+        let profile = env::var_os(windows).map(PathBuf::from);
+        let profile = profile
             .filter(|path| path.is_absolute())
             .ok_or_else(no_home)?;
-        return Ok(local.join(name));
+        return Ok(profile.join(name));
     }
     let home = env::home_dir().ok_or_else(no_home)?;
     let base = if cfg!(target_os = "macos") {

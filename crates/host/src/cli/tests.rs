@@ -84,27 +84,6 @@ fn who_finds_the_document_in_use_waits_for_it() {
     assert!(start.elapsed() >= delay);
 }
 
-#[cfg(windows)]
-#[test]
-fn without_a_connection_a_command_leaves_the_open_document_alone() {
-    let terminal = Terminal::new();
-    let storage = terminal.0.open().unwrap();
-    listen(&terminal.0.0, Vec::new, |_, _| unreachable!()).unwrap();
-    storage.settle();
-    let before = terminal.0.files();
-    let args = ["concept", "create", "--name", "Lost", "--as", "claude"];
-    let error = terminal.run(&args).unwrap_err();
-    assert_eq!(error.code, ErrorCode::InUse);
-    assert!(
-        storage
-            .document()
-            .list("concept", &Default::default())
-            .unwrap()
-            .is_empty()
-    );
-    assert_eq!(terminal.0.files(), before);
-}
-
 #[test]
 fn with_the_window_closed_an_agent_only_reads() {
     let terminal = Terminal::new();
@@ -145,6 +124,7 @@ fn asking_what_a_closed_window_shows_leaves_no_trace() {
     let before = files();
     let error = terminal.run(&["window", "--as", "reader"]).unwrap_err();
     assert_eq!((error.code, files()), (ErrorCode::WindowClosed, before));
+    assert!(error.message.contains("Nesso is closed"), "{error}");
 }
 
 #[test]

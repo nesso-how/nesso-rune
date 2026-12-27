@@ -218,22 +218,7 @@ fn add(db: &Connection, place: &Path, date: i64) -> Result<(), Error> {
 
 /// Copies the document to a file that isn't there, and waits until it is whole and on disk.
 fn copy(db: &Connection, to: &Path) -> Result<Document, Error> {
-    #[cfg(unix)]
     database::copy(db, text(to)?)?;
-    #[cfg(windows)]
-    {
-        // VACUUM first copies the local path and computer name. Clear them in the data folder,
-        // before writing anything to the folder the person chose.
-        let folder = db.path().and_then(|path| Path::new(path).parent());
-        let folder = folder.ok_or_else(|| disk("the document has no folder"))?;
-        let part = clear_part(folder)?;
-        let copied = database::copy(db, text(&part)?).and_then(|()| {
-            fs::copy(&part, to)?;
-            Ok(())
-        });
-        fs::remove_file(part).ok();
-        copied?;
-    }
     let copy = check(to)?;
     sync(to)?;
     Ok(copy)

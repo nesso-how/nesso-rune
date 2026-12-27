@@ -178,6 +178,7 @@ pub fn file_identity(path: &Path) -> io::Result<Option<String>> {
 
 #[cfg(windows)]
 pub fn file_identity(path: &Path) -> io::Result<Option<String>> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
     let made = fs::metadata(path)?.created();
     Ok((|| {
         let made = made.ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos();
@@ -186,8 +187,9 @@ pub fn file_identity(path: &Path) -> io::Result<Option<String>> {
             return None;
         }
         let path = path.canonicalize().ok()?;
-        let path = path.to_str()?;
-        Some(format!("{made}\0{computer}\0{path}"))
+        let mut identity = DefaultHasher::new();
+        (made, computer, path).hash(&mut identity);
+        Some(format!("{:016x}", identity.finish()))
     })())
 }
 
@@ -207,8 +209,6 @@ pub fn copy(db: &Connection, to: &str) -> Result<(), Error> {
     let copy = connect(to.as_ref(), OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     // Without a journal, which could outlive a crash and be applied to the next copy.
     copy.pragma_update(None, "journal_mode", "OFF")?;
-    #[cfg(windows)]
-    copy.pragma_update(None, "secure_delete", true)?;
     copy.execute("UPDATE document SET file = ''", [])?;
     Ok(())
 }

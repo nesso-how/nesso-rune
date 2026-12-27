@@ -4,6 +4,7 @@ use crate::storage::tests::Folder;
 use crate::{Agreed, Sources};
 use nesso_core::Types;
 use rune_psychoscript::ScriptOptions;
+use std::process::{Child, Command, Stdio};
 
 const CREATE: &[&str] = &["concept", "create", "--name", "Sleep", "--as"];
 const NAMES: &str = "nesso.list('concept').map((it) => it.fields.name)";
@@ -61,13 +62,73 @@ fn meanwhile(terminal: &Terminal, args: &[&str], window: impl FnOnce()) -> Resul
 }
 
 #[test]
+#[ignore = "run in another process by the socket test"]
+fn owns_a_socket() {
+    let path = std::env::var_os("NESSO_TEST_SOCKET").unwrap();
+    let _listener = UnixListener::bind(path).unwrap();
+    println!("\nsocket is listening");
+    // Keep the socket until the parent kills us, or exits and closes the pipe.
+    io::stdin().read_line(&mut String::new()).unwrap();
+}
+
+fn socket_owner(socket: &Path) -> Child {
+    let mut owner = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--ignored",
+            "--exact",
+            "--nocapture",
+            "cli::socket::tests::owns_a_socket",
+        ])
+        .env("NESSO_TEST_SOCKET", socket)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let ready = BufReader::new(owner.stdout.take().unwrap())
+        .lines()
+        .any(|line| line.unwrap() == "socket is listening");
+    assert!(ready);
+    owner
+}
+
+#[cfg(windows)]
+#[test]
+fn connecting_requires_write_access_to_the_socket() {
+    let folder = Folder::new();
+    // Deny writing to files that inherit this ACE, including for the test account.
+    let acl = Command::new("icacls")
+        .arg(&folder.0)
+        .args(["/deny", "*S-1-1-0:(OI)(IO)(WD)"])
+        .output()
+        .unwrap();
+    assert!(acl.status.success(), "{acl:?}");
+    let socket = path(&folder.0);
+    let mut owner = socket_owner(&socket);
+    let connection = UnixStream::connect(&socket);
+    owner.kill().unwrap();
+    owner.wait().unwrap();
+    let error = connection.unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{error}");
+}
+
+#[test]
 fn a_change_is_made_in_the_window_and_answered_once_saved() {
     let terminal = Terminal::new();
-    // One that is gone leaves its socket.
-    drop(UnixListener::bind(path(&terminal.0.0)).unwrap());
+    // A window that crashes leaves its socket.
+    let socket = path(&terminal.0.0);
+    let mut previous = socket_owner(&socket);
+    let connected = UnixStream::connect(&socket);
+    previous.kill().unwrap();
+    previous.wait().unwrap();
+    assert!(connected.is_ok(), "{connected:?}");
+    drop(connected);
+    assert!(fs::symlink_metadata(&socket).is_ok());
     let mut window = Window::new(&terminal);
-    let mode = fs::metadata(path(&terminal.0.0)).unwrap().permissions();
-    assert_eq!(mode.mode() & 0o777, 0o600);
+    #[cfg(unix)]
+    {
+        let mode = fs::metadata(&socket).unwrap().permissions();
+        assert_eq!(mode.mode() & 0o777, 0o600);
+    }
 
     for args in [
         &["tally", "test", "--as", "claude"][..],
@@ -120,10 +181,13 @@ fn the_terminal_reads_and_prints_the_files_of_a_command() {
         assert_eq!(answer, Ok(Ok("\"One\"\n--as two!".into())));
     }
     // It never gets to the window.
-    let missing = ["copy", "file", "--of", "/none.txt"];
-    let error = terminal.answer(&missing, "", copy).unwrap_err();
+    let missing = terminal.0.0.join("missing.txt");
+    let args = ["copy", "file", "--of", missing.to_str().unwrap()];
+    let error = terminal.answer(&args, "", copy).unwrap_err();
     assert!(
-        error.message.starts_with("Can't read /none.txt: "),
+        error
+            .message
+            .starts_with(&format!("Can't read {}: ", missing.display())),
         "{error}"
     );
 }
@@ -255,11 +319,13 @@ fn a_plugin_is_loaded_from_its_folder_once_the_person_agrees() {
 
     // Those refused before they get to the window. The names are of an agent in the settings, and of
     // the one that asks.
+    let missing = folder.0.join("missing");
+    let not_there = format!("Can't use {}: ", missing.display());
     for (at, id, agent, says) in [
         (at, "tally", "claude", "already has a plugin called tally"),
         (at, "reader", "claude", "is the name of an agent"),
         (at, "gpt", "gpt", "is the name of an agent"),
-        ("/none", "plan", "claude", "Can't use /none: "),
+        (missing.to_str().unwrap(), "plan", "claude", &not_there),
     ] {
         write(&folder, &plugin(id, CODE));
         let dev = ["plugin", "dev", at, "--as", agent];

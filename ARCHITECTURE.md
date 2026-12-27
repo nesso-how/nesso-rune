@@ -93,7 +93,7 @@ Whoever changes a document does it with a command, apart from importing, through
 - The record's fields come from the core's declarations, so the two can't drift apart.
 - The commands of a `Storage::transaction` all pass or none does, even if the caller ignores an error, and nothing goes to disk before the last one.
 - A command never asks for confirmation; the interface does, before running it.
-- **New ids** come from SQLite's random numbers, seeded by the system, which avoids a dependency. The caller can also choose the id, to know it beforehand.
+- **New ids** come from the system's randomness through `rune-rand`. The caller can also choose the id, to know it beforehand.
 - **Order:** a move normally changes one record, with a number between its neighbors. The others are numbered again only when none is left there.
 - **`delete-orphans`**, which also deletes the concepts that are in no other project, is off unless given, so forgetting it loses nothing.
 - **A relation's `type` is a name:** it reuses the type with that name, whatever the spaces around it and the case, or creates it. The id of a new one is made from the name in lowercase, by scripts too, so the same type made on two computers is one record; it is random if a type that has another name now took that id. No command renames or deletes a type. Giving a name needs permission to read relation types, or the answer would tell which ones exist.
@@ -157,7 +157,7 @@ Errors are like the core's, with more codes, all in the host's `ErrorCode`. They
 - **The host reads the folder by itself,** and not with Rune's `Sources::from_dir`, which never ends if two links go round. It also stops at a size that no plugin has, for who passes their home by mistake. The folder is read off the UI thread, and what was read is kept, so a change of language or a switch doesn't read it again.
 - **Records of an old format** block the new one, as in any document. The error has the agent ask the person before deleting them. Once the new format is declared, undo and redo lose the steps up to the last one that touched those records, also the person's own older ones: a step can't be skipped.
 
-**Between the terminal and the window** on Unix there is a socket, `nesso.sock`, in the data folder and open only to its user. The terminal sends its arguments as a line of JSON, and gets `{ "ok": text }` or `{ "error": text }`. On Windows there is no connection yet; document commands cannot open a document the window owns.
+**Between the terminal and the window** there is a local socket, `nesso.sock`, in the data folder. The terminal sends its arguments as a line of JSON, and gets `{ "ok": text }` or `{ "error": text }`. On Unix the socket is open only to its owner. Windows checks write access to the socket using permissions inherited from its folder. The default is inside the user's private profile; a `NESSO_DATA` folder must be on a local NTFS volume and writable only by trusted accounts, because anyone allowed to write to the socket can send commands as an agent. The Windows socket path must fit in 107 UTF-8 bytes.
 
 - Whoever has the lock makes the socket, so there is never one of two windows. One left by a crash answers nobody, and the next window replaces it.
 - Before a change the window sends a space. So if the connection ends with nothing at all, nothing was done and the terminal tries again by itself, or stops if its agent has no permission yet; after a space it can't know, and says to check first.
@@ -207,7 +207,7 @@ Settings, from a trial that killed the process, filled the disk, and pulled it o
 
 ### Files
 
-The data folder is `nesso-rune`, in `~/Library/Application Support` on macOS, `%LOCALAPPDATA%` on Windows, and `~/.local/share` on Linux: the current Nesso already uses `nesso`. The Windows default inherits the profile's permissions. `NESSO_DATA` names another one, for example to try something without touching real data. A debug build opens only that one, and otherwise says to set it: agents run such builds all the time, and must not reach the real document by mistake. `data_folder` gives the answer to whoever opens the document. `previous_folder` does the same for the backups to import: with `NESSO_DATA` it is `previous` inside that folder, so trying the import never finds real ones by itself.
+The data folder is `nesso-rune`, in `~/Library/Application Support` on macOS, `%LOCALAPPDATA%` on Windows, and `~/.local/share` on Linux: the current Nesso already uses `nesso`. `NESSO_DATA` names another one, for example to try something without touching real data. A debug build opens only that one, and otherwise says to set it: agents run such builds all the time, and must not reach the real document by mistake. `data_folder` gives the answer to whoever opens the document. `previous_folder` does the same for the backups to import: on Windows the old app uses `%APPDATA%\nesso`. With `NESSO_DATA` the import looks in `previous` inside that folder, so trying it never finds real backups by itself.
 
 ```
 nesso.db                                      the document
@@ -219,7 +219,7 @@ nesso-unreadable-2026-12-22T101500Z.db        set aside, with the files SQLite k
 nesso-unreadable-2026-12-22T101500Z-backups/  set aside by starting from empty
 window.json                                   what the window remembers
 settings.json                                 what the person chose
-nesso.sock                                    where the open window takes commands (Unix)
+nesso.sock                                    where the open window takes commands
 nesso.lock                                    holds the folder lock (Windows)
 ```
 
@@ -245,7 +245,7 @@ The last three are about the [shared folder](#shared-folder). All records share 
 | `marks` | `[[computer, time, [names of fields]], …]`: a field that isn't there has the latest mark of `changed`, so a record never edited has none |
 | `note` | `[versions, replaced, accepted]`: the text by computer, `[time, text, [[computer, time, text], …]]` with its originals; a time by computer; and by computer `[time, a time by computer]` |
 
-**Which computer** a document is open on is a random id, in `computer`. Two with one id could write different things with the same mark, and nobody could tell them apart. Before writing, Nesso compares the local identity in `file` with the file it opened and takes a new id if they differ. On Unix this is the file number and creation time, which stay the same on a move within one disk. On Windows it is the creation time, computer name, and canonical database path, so moving the data folder or renaming the computer also gives a new id. Saving, SQLite's `VACUUM`, and a crash leave the identity as it was.
+**Which computer** a document is open on is a random id, in `computer`. Two with one id could write different things with the same mark, and nobody could tell them apart. Before writing, Nesso compares the local identity in `file` with the file it opened and takes a new id if they differ. On Unix this is the file number and creation time, which stay the same on a move within one disk. On Windows it is a hash of the creation time, computer name, and canonical database path, so the file does not store the name or path. Moving the data folder, renaming the computer, or changing the hash implementation in Rust also gives a new id. Saving, SQLite's `VACUUM`, and a crash leave the identity as it was.
 
 The identity stays local, and a copy made by Nesso has `file` empty. If the identity is unknown, the document takes a new id at every opening. Alone that only costs a row in `computers`; with a shared folder it costs [more](#shared-folder). This check cannot see contents overwritten by an older copy, a Windows replacement at the same path that keeps the creation time, or a whole disk put back as it was: that only [the shared folder](#shared-folder) can show.
 

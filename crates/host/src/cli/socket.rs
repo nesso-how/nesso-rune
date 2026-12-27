@@ -7,33 +7,27 @@
 use super::{Asked, Candidate, Request, denied, failure, refuse};
 use crate::{
     Choices, Error, ErrorCode, Plugins, Sources,
-    agents::{Access, caller, read_only},
+    agents::{Access, access, agents, caller, read_only},
     plugins::is_off,
     storage::Storage,
 };
 use nesso_core::Document;
 use serde_json::{Value as Json, json};
-use std::{
-    io,
-    path::Path,
-    sync::mpsc::{Receiver, Sender},
+#[cfg(unix)]
+use std::os::unix::{
+    fs::PermissionsExt,
+    net::{UnixListener, UnixStream},
 };
-
-#[cfg(unix)]
-use crate::agents::{access, agents};
-#[cfg(unix)]
 use std::{
     fs,
-    io::{BufRead, BufReader, Read, Write},
-    os::unix::{
-        fs::PermissionsExt,
-        net::{UnixListener, UnixStream},
-    },
-    path::PathBuf,
-    sync::mpsc::channel,
+    io::{self, BufRead, BufReader, Read, Write},
+    path::{Path, PathBuf},
+    sync::mpsc::{Receiver, Sender, channel},
     thread,
     time::Duration,
 };
+#[cfg(windows)]
+use uds_windows::{UnixListener, UnixStream};
 
 /// What to print, as an answer or as an error.
 pub type Answer = Result<String, String>;
@@ -41,13 +35,11 @@ pub type Answer = Result<String, String>;
 /// What to answer, once this says that the changes are on disk.
 type Reply = (Answer, Option<Receiver<Result<(), Error>>>);
 
-#[cfg(unix)]
 fn path(folder: &Path) -> PathBuf {
     folder.join("nesso.sock")
 }
 
 /// The answer of the open window. None if there isn't one, or it closed before doing anything.
-#[cfg(unix)]
 pub fn ask(folder: &Path, request: &Request) -> Result<Option<Answer>, Error> {
     let Ok(mut stream) = UnixStream::connect(path(folder)) else {
         return Ok(None);
@@ -74,15 +66,9 @@ pub fn ask(folder: &Path, request: &Request) -> Result<Option<Answer>, Error> {
     }
 }
 
-#[cfg(windows)]
-pub fn ask(_: &Path, _: &Request) -> Result<Option<Answer>, Error> {
-    Ok(None)
-}
-
 /// Takes what terminals ask, for the process that has the document open. `arrived` gets it from
 /// other threads, with what its agent can do now. No plugin in a folder can have the id of one of
 /// `bundled`, themes included.
-#[cfg(unix)]
 pub fn listen(
     folder: &Path,
     bundled: fn() -> Vec<Sources>,
@@ -95,6 +81,7 @@ pub fn listen(
         _ => {}
     }
     let listener = UnixListener::bind(&path)?;
+    #[cfg(unix)]
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
     let folder = folder.to_owned();
     let accept = move || {
@@ -114,16 +101,6 @@ pub fn listen(
     Ok(())
 }
 
-#[cfg(windows)]
-pub fn listen(
-    _: &Path,
-    _: fn() -> Vec<Sources>,
-    _: impl Fn(Waiting, Option<Access>) + Clone + Send + 'static,
-) -> io::Result<()> {
-    Ok(())
-}
-
-#[cfg(unix)]
 fn serve(
     stream: UnixStream,
     folder: &Path,
@@ -232,7 +209,6 @@ pub struct Waiting {
     request: Request,
     /// The plugin to load, read once.
     candidate: Option<Box<Candidate>>,
-    #[cfg(unix)]
     stream: UnixStream,
     reply: Sender<Reply>,
 }
@@ -422,7 +398,6 @@ impl Waiting {
 
     /// Tells the terminal that a change may be made from now on. False if it isn't waiting any
     /// more: nobody would know of the change. It never blocks.
-    #[cfg(unix)]
     fn start(&mut self) -> bool {
         // It sends nothing after the request, so there is something to read only at the end.
         let waits = |error: io::Error| error.kind() == io::ErrorKind::WouldBlock;
@@ -430,13 +405,7 @@ impl Waiting {
             && self.stream.read(&mut [0]).is_err_and(waits)
             && self.stream.write_all(b" ").is_ok()
     }
-
-    #[cfg(windows)]
-    fn start(&mut self) -> bool {
-        false
-    }
 }
 
 #[cfg(test)]
-#[cfg(unix)]
 mod tests;
