@@ -3,7 +3,7 @@
 use super::*;
 use crate::commands::{Caller, person};
 use nesso_core::{Field, FieldKind, Visit};
-use serde_json::json;
+use serde_json::{Value as Json, json};
 use std::{collections::BTreeMap, sync::mpsc::RecvTimeoutError};
 
 /// Two that share a document.
@@ -30,6 +30,28 @@ fn sql(machine: &mut Machine, sql: &'static str) {
     machine
         .storage()
         .run_on_writer(move |db| db.execute_batch(sql).unwrap());
+}
+
+#[test]
+fn a_failed_save_does_not_run_on_disk_work() {
+    let mut machine = Machine::new();
+    sql(
+        &mut machine,
+        "CREATE TRIGGER stop BEFORE INSERT ON records
+         BEGIN SELECT RAISE(FAIL, 'cannot save records'); END;",
+    );
+    machine.apply(vec![concept(id('a'), "unsaved")]);
+    let storage = machine.storage();
+    let result = storage.on_disk(|db| {
+        db.execute("UPDATE link SET number = 42", [])?;
+        Ok(())
+    });
+    assert!(result.is_err());
+    let number: i64 = storage.run_on_writer(|db| {
+        db.query_row("SELECT number FROM link", [], |row| row.get(0))
+            .unwrap()
+    });
+    assert_ne!(number, 42);
 }
 
 #[track_caller]
@@ -1074,6 +1096,85 @@ fn a_type_is_not_declared_anew_halfway() {
     );
     settle(&mut all);
     assert!(all.iter().all(|it| it.document().get(&id('9')).is_some()));
+}
+
+#[test]
+fn history_does_not_report_steps_invalidated_by_an_arrival() {
+    for redo in [false, true] {
+        let mut all = pair();
+        all[1].part = 1;
+        all[1].reopen();
+        all[1].apply(vec![rename(id('a'), "local")]);
+        let command = if redo {
+            all[1].storage().undo().unwrap();
+            "history.redo"
+        } else {
+            "history.undo"
+        };
+        all[0].wait(MINUTE);
+        all[0].apply(vec![rename(id('a'), "remote"), rename(id('b'), "first")]);
+        all[0].wait(MINUTE);
+        copy(&all[0], &all[1]);
+        all[1].wait(MINUTE);
+        assert!(all[1].receive());
+        assert_eq!(name(&all[1], 'b').as_deref(), Some("first"));
+        let document = all[1].document();
+        let step = if redo {
+            document.next_redo()
+        } else {
+            document.next_undo()
+        };
+        assert!(step.is_some());
+
+        let answer = all[1].storage().run(command, json!({}), &person()).unwrap();
+
+        assert_eq!(name(&all[1], 'a').as_deref(), Some("remote"));
+        assert_eq!(answer, Json::Null);
+    }
+}
+
+#[test]
+fn a_plugin_refused_after_an_arrival_leaves_its_declarations_unchanged() {
+    use crate::{Plugins, Sources};
+    use rune_psychoscript::ScriptOptions;
+
+    let mut all = pair();
+    let empty = RecordType {
+        version: 1,
+        fields: BTreeMap::new(),
+        key: Vec::new(),
+    };
+    for machine in &mut all {
+        let storage = machine.storage();
+        storage.declare("test.empty".into(), empty.clone()).unwrap();
+        storage.declare("test.z".into(), empty.clone()).unwrap();
+    }
+    all[0].apply(vec![
+        concept(id('9'), "first"),
+        create("test.z", id('8'), Fields::new()),
+    ]);
+    all[0].wait(MINUTE);
+    copy(&all[0], &all[1]);
+    all[1].part = 1;
+    all[1].reopen();
+    all[1].wait(MINUTE);
+    assert!(all[1].receive());
+    assert_eq!(name(&all[1], '9').as_deref(), Some("first"));
+    assert!(all[1].document().get(&id('8')).is_none());
+
+    let package = r#"{"name":"nesso-plugin-test","nesso":{
+        "id":"test","api":"0.1","label":"Test",
+        "types":{"empty":{"version":2},"z":{"version":2}}
+    }}"#;
+    let files = Sources::single("module.exports = {};").with("package.json", package);
+    let mut plugins = Plugins::new(ScriptOptions::new(), |_, _, _, _| {}, "en", || NOW);
+    let storage = all[1].storage();
+    let error = plugins.enable(files, storage).unwrap_err();
+    assert_eq!(
+        error.code,
+        ErrorCode::Core(nesso_core::ErrorCode::RecordTypeInUse)
+    );
+    assert_eq!(storage.document().record_type("test.empty"), Ok(&empty));
 }
 
 #[test]

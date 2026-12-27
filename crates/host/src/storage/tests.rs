@@ -126,7 +126,7 @@ impl Storage {
         run: impl FnOnce(&Connection) -> T + Send + 'static,
     ) -> T {
         let (answer, result) = channel();
-        let run = move |db: &Connection| answer.send(run(db)).unwrap();
+        let run = move |db: &Connection, _| answer.send(run(db)).unwrap();
         self.send(Message::Do(Box::new(run)));
         result.recv().unwrap()
     }
@@ -409,7 +409,8 @@ fn a_transaction_is_written_only_when_complete() {
         queue.send(Message::Save(answer)).unwrap();
         saved.recv().unwrap().unwrap();
         let (answer, found) = channel();
-        let read = move |db: &Connection| answer.send(names(&database::read(db).unwrap())).unwrap();
+        let read =
+            move |db: &Connection, _| answer.send(names(&database::read(db).unwrap())).unwrap();
         queue.send(Message::Do(Box::new(read))).unwrap();
         found.recv().unwrap()
     };

@@ -26,11 +26,13 @@ pub enum Message {
     Copy(PathBuf, Sender<Result<(), Error>>),
     /// Before going back to a backup.
     Keep(Sender<Result<(), Error>>),
-    /// Runs this once all that is waiting has been written, if it could be.
-    Do(Box<dyn FnOnce(&Connection) + Send>),
+    /// Runs this with the result of saving everything that was waiting.
+    Do(AfterSave),
     /// Ends, whoever else could still send something.
     Close,
 }
+
+type AfterSave = Box<dyn FnOnce(&Connection, Result<(), Error>) + Send>;
 
 /// What isn't going well with saving. Everything else goes on.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -93,7 +95,7 @@ impl Writer {
                 self.report(|problems| problems.save = error);
             }
             for run in runs {
-                run(&self.db);
+                run(&self.db, saved.clone());
             }
             for answer in askers {
                 // Nobody is left to tell if the caller has stopped waiting.

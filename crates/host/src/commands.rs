@@ -268,6 +268,7 @@ impl Storage {
 
     /// Undoes or redoes. Only a person can do it to the changes of others.
     fn travel(&mut self, undo: bool, author: &Author) -> Result<Json, Error> {
+        self.finish_arriving();
         let document = self.document();
         let step = if undo {
             document.next_undo()
