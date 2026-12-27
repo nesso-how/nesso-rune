@@ -40,7 +40,13 @@ pub fn load(nesso: &mut Nesso, command: Waiting, plugin: Candidate, tx: &mut Tx)
         return;
     };
     let plugins = Rc::get_mut(&mut nesso.plugins).expect("shared only while a command runs");
-    match command.load(&plugin, &nesso.settings.choices, plugins, storage) {
+    let before_load = storage.changes();
+    let loaded = command.load(&plugin, &nesso.settings.choices, plugins, storage);
+    match loaded {
+        Ok(false) if storage.changes() != before_load => {
+            nesso.done = None;
+            details::show_changes(nesso);
+        }
         Ok(false) => {}
         Ok(true) => {
             let Candidate { id, files, .. } = plugin;

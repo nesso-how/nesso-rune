@@ -358,6 +358,7 @@ impl Plugins {
         let impersonal = types.keys().filter(|name| !personal.contains(*name));
         all.extend(impersonal.cloned());
         drop(all);
+        storage.finish_arriving();
         for (name, declared) in &types {
             storage.document().check_declaration(name, declared)?;
         }

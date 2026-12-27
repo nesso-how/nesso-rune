@@ -163,7 +163,7 @@ impl Storage {
     /// Takes in the rest of a file of which there is a part. Before any change, because a deletion
     /// says up to when its author had seen each computer: of half a file nobody can say it, and what
     /// hangs from a deleted record and wasn't here yet would go with it.
-    pub(super) fn finish_arriving(&mut self) {
+    pub(crate) fn finish_arriving(&mut self) {
         while self
             .exchange
             .as_ref()

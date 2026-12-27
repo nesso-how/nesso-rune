@@ -271,13 +271,13 @@ pub fn on_disk<T: Send + 'static>(
     run: impl FnOnce(&Connection) -> Result<T, Error> + Send + 'static,
 ) -> Result<T, Error> {
     let (answer, result) = channel();
-    let run = move |db: &Connection| drop(answer.send(run(db)));
+    let run = move |db: &Connection, saved: Result<(), Error>| {
+        drop(answer.send(saved.and_then(|()| run(db))));
+    };
     let closed = || disk("the document was closed");
-    let (asked, saved) = channel();
-    let messages = [Message::Save(asked), Message::Do(Box::new(run))];
-    let sent = messages.into_iter().try_for_each(|it| writer.send(it));
-    sent.map_err(|_| closed())?;
-    saved.recv().map_err(|_| closed())??;
+    writer
+        .send(Message::Do(Box::new(run)))
+        .map_err(|_| closed())?;
     result.recv().map_err(|_| closed())?
 }
 
