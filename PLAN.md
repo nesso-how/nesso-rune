@@ -59,7 +59,7 @@ On Windows 11, version 24H2 or later, with a test document:
 - Switch between light and dark and resize the window as small as it goes. Check that the title bar and its buttons stay usable, including after moving to a display with a different scale.
 - Open Settings with Ctrl+, and visit General, Plugins, Backups, Sync, Agents, and About. Pick a backup folder with spaces and accents in its name using the file picker. Check how the path is shown.
 - Copy and paste `è` and `日本` into a note, and try typing Japanese with the system input method. Run an agent command while Nesso is open and again after closing it.
-- Before the first Windows release, have someone download and double-click unsigned Setup and check the warning on a real Windows 11 PC. From Agents, install the terminal command and try it in a new terminal started from the desktop. With a saved test note, try a signed update and uninstall.
+- Before the first Windows release, have someone download and double-click unsigned Setup and check the warning on a real Windows 11 PC. From Agents, install the terminal command and try it in a new terminal started from the desktop. Open Nesso with `NESSO_DATA` unset and save a test note. Verify that `C:\Users\<name>\Nesso\nesso.db` holds the note before the signed update, after the update, and after uninstalling. The automated test sets `NESSO_DATA` itself, so it does not check the default.
 
 ### Technical trials
 
