@@ -81,7 +81,9 @@ try {
     $note = 'import nesso from "nesso"; nesso.list("concept")[0].fields.note;'
     Run-Note 'import nesso from "nesso"; nesso.run("concept.create", {name:"Windows smoke",note:"Survives an update"});' | Out-Null
     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
-    foreach ($path in $data, "$data/nesso.db", "$data/settings.json", "$data/nesso.sock") {
+    Wait-For 'first backup' { Get-ChildItem "$data/backups/nesso-*.db" -ErrorAction SilentlyContinue }
+    $backup = (Get-ChildItem "$data/backups/nesso-*.db" | Select-Object -First 1).FullName
+    foreach ($path in $data, "$data/nesso.db", "$data/settings.json", "$data/nesso.sock", $backup) {
         $acl = Get-Acl $path
         $rules = $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
         if (!$rules.Count -or @($rules | Where-Object { $_.IdentityReference -ne $sid }).Count -or
@@ -130,6 +132,9 @@ try {
     if ((Run-Note $note) -cne 'Survives an update') { throw 'Note not found in v2' }
     $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\dev.nesso.next'
     Wait-For 'updated app registration' { (Get-ItemPropertyValue $entry DisplayVersion) -eq $v2 }
+    $updates = "$env:LOCALAPPDATA/dev.nesso.next/updates/test-$env:NESSO_TEST_UPDATE_PORT"
+    $state = Get-Content "$updates/updater-store.json" -Raw | ConvertFrom-Json
+    if ($state.last_sequence.last_sequence -ne 2) { throw 'Update sequence was not kept outside the program' }
     Write-Output "The signed update replaced $v1 with $v2, reopened the window, and kept the note."
 
     & $nesso --uninstall --quiet
