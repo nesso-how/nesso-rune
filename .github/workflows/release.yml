@@ -27,7 +27,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(cargo metadata --format-version 1 --no-deps --locked | jq -r '.packages[] | select(.name == "nesso-app").version')
-          released=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+          released=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft == false) | .tag_name')
           if ! grep -qxF "v$version" <<<"$released"; then
             echo "new=v$version" >>"$GITHUB_OUTPUT"
           fi
@@ -35,8 +35,6 @@ jobs:
     needs: version
     if: needs.version.outputs.new || github.event_name == 'workflow_dispatch'
     runs-on: macos-15
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v6
       - uses: Swatinem/rust-cache@v2
@@ -100,8 +98,7 @@ jobs:
               "darwin-aarch64": { url: "\($url)/\($archive)", $sha256, $size },
               "macos-arm64-dmg": { url: "\($url)/nesso-macos-aarch64.dmg" }
             } }' >latest.json
-      - if: '!needs.version.outputs.new'
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7
         with:
           name: nesso-macos
           path: |
@@ -109,13 +106,79 @@ jobs:
             target/bundle/*.tar.zst
             target/bundle/latest.json
           if-no-files-found: error
-      # It stays a draft until every file is there, so nobody finds a release without `latest.json`.
-      # Its notes are the news that the app shows, then the pull requests.
-      - if: needs.version.outputs.new
+  windows:
+    needs: version
+    if: needs.version.outputs.new || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Rune's bundler and update signer
+        run: |
+          revision=$(sed -n 's/^rune = .*rev = "\([0-9a-f]*\)".*/\1/p' Cargo.toml)
+          cargo install --locked --git https://github.com/anomalyco/rune --rev "$revision" rune-cli
+          cargo install --locked --git https://github.com/anomalyco/rune --rev "$revision" rune-update --features manifest-sign --bin rune-update-sign
+      - name: Build unsigned Setup and update ZIP
+        run: |
+          cargo build --locked --release -p nesso-app
+          rune bundle -p nesso-app --bin-path target/release/nesso.exe --icon crates/app/icon.ico --format win-setup,win-zip
+      - name: Sign the Windows update manifest
+        working-directory: target/bundle
+        env:
+          NESSO_UPDATE_SEED: ${{ secrets.NESSO_UPDATE_SEED }}
+        run: |
+          version=$(jq -er .version nesso.bundle.json)
+          [[ $version =~ ^([0-9]{1,6})\.([0-9]{1,6})\.([0-9]{1,6})$ ]]
+          sequence=$(( 10#${BASH_REMATCH[1]} * 1000000000000 + 10#${BASH_REMATCH[2]} * 1000000 + 10#${BASH_REMATCH[3]} ))
+          zip=nesso-windows-x86_64.zip
+          rune-update-sign manifest --app nesso-next --artifact desktop --channel stable \
+            --version "$version" --sequence "$sequence" --key-env NESSO_UPDATE_SEED \
+            --target "windows-x86_64=$zip@https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$zip" \
+            --out latest-windows.json
+      - run: target/release/nesso.exe --verify-windows-update target/bundle/latest-windows.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nesso-windows
+          path: |
+            target/bundle/nesso-windows-x86_64-setup.exe
+            target/bundle/nesso-windows-x86_64.zip
+            target/bundle/latest-windows.json
+          if-no-files-found: error
+  publish:
+    needs: [version, macos, windows]
+    if: needs.version.outputs.new
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: nesso-*
+          merge-multiple: true
+          path: release
+      # Both feeds and their files must be uploaded before the release is visible.
+      - name: Publish both platforms together
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.new }}
         run: |
-          news=$(awk '/^### / { n++; next } n == 1' crates/app/news/en.md)
-          cd target/bundle
-          gh release create "$TAG" *.dmg *.tar.zst latest.json --target "$GITHUB_SHA" --title "$TAG" --notes "$news" --generate-notes
+          awk '/^### / { n++; next } n == 1' crates/app/news/en.md > "$RUNNER_TEMP/notes.md"
+          cat >> "$RUNNER_TEMP/notes.md" <<'EOF'
+
+          **Windows Setup** requires Windows 11 x64, version 24H2 or later. It is unsigned:
+          Windows shows a warning, and Smart App Control can block it.
+          EOF
+          cd release
+          files=(*.dmg *.tar.zst latest.json nesso-windows-x86_64-setup.exe nesso-windows-x86_64.zip latest-windows.json)
+          for file in "${files[@]}"; do test -s "$file"; done
+          if draft=$(gh release view "$TAG" --json isDraft,targetCommitish); then
+            jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' <<< "$draft"
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            gh release create "$TAG" "${files[@]}" --draft --target "$GITHUB_SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes
+          fi
+          gh release edit "$TAG" --draft=false
