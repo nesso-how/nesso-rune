@@ -1,8 +1,6 @@
 name: Windows and macOS
 
 on:
-  push:
-    branches: [feat/windows-window]
   schedule:
     - cron: '23 3 * * *'
   workflow_dispatch:
@@ -41,22 +39,12 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: rustup toolchain install
-      - if: github.event_name == 'push'
-        run: .github/workflows/windows-console-probe.ps1
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'push' }}
-          cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo build --locked -p nesso-app
       - timeout-minutes: 2
         run: .github/workflows/windows-smoke.ps1
-      - if: ${{ !cancelled() && github.event_name == 'push' && hashFiles('target/debug/nesso.exe') != '' }}
-        run: .github/workflows/windows-visual.ps1
-      - if: ${{ !cancelled() && github.event_name == 'push' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: windows-visual
-          path: ${{ runner.temp }}/nesso-visual/
       - if: ${{ !cancelled() }}
         timeout-minutes: 15
         env:
@@ -65,7 +53,7 @@ jobs:
 
   macos:
     needs: changed
-    if: needs.changed.outputs.run == 'true' && github.event_name != 'push'
+    if: needs.changed.outputs.run == 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v6
