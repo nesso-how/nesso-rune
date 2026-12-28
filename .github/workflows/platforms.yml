@@ -31,13 +31,25 @@ jobs:
     needs: changed
     if: needs.changed.outputs.run == 'true'
     runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      RUST_BACKTRACE: 1
     steps:
       - uses: actions/checkout@v6
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo test --locked -p nesso-core -p nesso-host
+      - run: cargo build --locked -p nesso-app
+      - timeout-minutes: 2
+        run: .github/workflows/windows-smoke.ps1
+      - if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        env:
+          RUST_TEST_THREADS: 2
+        run: cargo test --locked --workspace --no-fail-fast
 
   macos:
     needs: changed

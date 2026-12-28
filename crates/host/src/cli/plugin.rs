@@ -2,7 +2,7 @@
 
 use super::{Answer, help, params, refuse};
 use crate::{
-    Error, Sources,
+    Error, Sources, display_path,
     plugins::{Manifest, SCENES, function, has_id, read_folder},
 };
 use serde_json::{Value as Json, json};
@@ -53,10 +53,10 @@ pub fn answer(
             .trim_end()
             .into())),
         ["new", folder] if !folder.starts_with('-') => {
-            create(folder.as_ref(), bundled.into_iter().chain(themes))?;
-            Ok(Ok(format!(
-                "Written. Try it with: nesso plugin test {folder:?}"
-            )))
+            let folder = Path::new(folder);
+            create(folder, bundled.into_iter().chain(themes))?;
+            let command = test_command(folder);
+            Ok(Ok(format!("Written. Try it with: {command}")))
         }
         ["test", folder, ..] if !folder.starts_with('-') => {
             test(folder.as_ref(), &words[2..], bundled, try_scene)
@@ -67,9 +67,29 @@ pub fn answer(
     }
 }
 
+/// What to paste into the terminal after `plugin new`.
+fn test_command(folder: &Path) -> String {
+    let folder = display_path(folder);
+    if !cfg!(windows) {
+        return format!("nesso plugin test {folder:?}");
+    }
+    // A final backslash would escape the closing quote in native argument parsing.
+    let folder = folder.trim_end_matches('\\');
+    format!("nesso plugin test \"{folder}\"")
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn plugin_test_commands_can_be_pasted_into_windows_shells() {
+    assert_eq!(
+        test_command(Path::new(r"\\?\C:\My plugins\reading-list\")),
+        r#"nesso plugin test "C:\My plugins\reading-list""#
+    );
+}
+
 /// Writes a plugin that works, with the name of the folder as its id.
 fn create(folder: &Path, others: impl IntoIterator<Item = Sources>) -> Result<(), Error> {
-    let at = folder.display();
+    let at = display_path(folder);
     let full = absolute(folder).unwrap_or_default();
     let id = full.file_name().unwrap_or_default().to_string_lossy();
     let files = TEMPLATE.map(|(path, text)| (path, text.replace("my-plugin", &id)));
@@ -110,9 +130,13 @@ pub fn full_path(folder: &str) -> Result<String, Error> {
         .ok()
         .and_then(|full| full.into_os_string().into_string().ok());
     full.ok_or_else(|| {
-        refuse(&format!(
-            "Can't tell the full path of {folder:?}; pass that"
-        ))
+        let folder = display_path(Path::new(folder));
+        let folder = if cfg!(windows) {
+            format!("\"{folder}\"")
+        } else {
+            format!("{folder:?}")
+        };
+        refuse(&format!("Can't tell the full path of {folder}; pass that"))
     })
 }
 
@@ -139,7 +163,7 @@ fn test(
         }
     }
 
-    let at = folder.display();
+    let at = display_path(folder);
     let files = read_folder(folder)?;
     let manifest = Manifest::of(&files, "en")?;
     if manifest.theme.is_some() {
@@ -176,7 +200,7 @@ fn test(
     }
     if let Some(images) = &images {
         let made = fs::create_dir_all(images);
-        let problem = |error| refuse(&format!("Can't use {}: {error}", images.display()));
+        let problem = |error| refuse(&format!("Can't use {}: {error}", display_path(images)));
         made.map_err(problem)?;
     }
     let trial = Trial {

@@ -7,7 +7,7 @@ use crate::{
     window::{Nesso, Phase as Document, now},
 };
 use nesso_host::{
-    Error,
+    Error, display_path,
     storage::{Backup, backup_folder, backups},
 };
 use nesso_ui::components::button::{Button, ButtonVariant};
@@ -21,7 +21,7 @@ use rune::machine::Effects;
 use rune::{El, FileDialogOptions, FileDialogResult, Tx, col, text};
 use std::{
     env, mem,
-    path::{Path, PathBuf},
+    path::{MAIN_SEPARATOR, Path, PathBuf},
 };
 
 #[derive(Default)]
@@ -245,10 +245,15 @@ pub fn restore_key(backup: &Backup) -> String {
 
 /// The home as `~`, or it would take the room of what comes after.
 pub fn in_home(path: &Path) -> String {
+    let shown = display_path(path);
+    #[cfg(windows)]
+    let path = Path::new(shown.as_ref());
     let home = env::home_dir();
-    match home.and_then(|home| Some(path.strip_prefix(home).ok()?.display().to_string())) {
-        Some(rest) => format!("~/{rest}"),
-        None => path.display().to_string(),
+    #[cfg(windows)]
+    let home = home.map(|path| PathBuf::from(display_path(&path).into_owned()));
+    match home.and_then(|home| path.strip_prefix(home).ok()) {
+        Some(rest) => format!("~{MAIN_SEPARATOR}{}", display_path(rest)),
+        None => shown.into_owned(),
     }
 }
 

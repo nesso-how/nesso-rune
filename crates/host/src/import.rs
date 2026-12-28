@@ -3,6 +3,7 @@
 use crate::{
     Caller, Error, ErrorCode,
     commands::{create, membership, new_id, relation_type},
+    display_path,
     relation_types::{READY_MADE, in_language},
     storage::Storage,
 };
@@ -87,7 +88,7 @@ pub fn latest(folder: &Path) -> Result<Option<PathBuf>, Error> {
             }
             let message = format!(
                 "The backup folder {} can't be found; connect its disk, or choose a backup file",
-                backups.display()
+                display_path(&backups)
             );
             return Err(Error::new(ErrorCode::Disk, message));
         }

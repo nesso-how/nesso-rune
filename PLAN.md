@@ -53,13 +53,20 @@ With two Macs:
 - With both Macs already holding notes, try each choice in the shared-folder question. Check that using the folder leaves a backup, and that adding both keeps both sets of concepts.
 - Go back to a backup while linked and see the other Mac go back too. Remove the other Mac from Sync, then use it again and see it reappear. Try Send again when the other Mac has an unreadable sync file.
 
+On Windows 11, version 24H2 or later, with a test document:
+
+- Double-click `nesso.exe` in File Explorer. Only Nesso's window should appear. Run `.\nesso.exe help` from PowerShell and Command Prompt; it should print there. Run `.\nesso.exe` without a command; the prompt should come back when you close the window. Try Ctrl+C on a command still running.
+- Switch between light and dark and resize the window as small as it goes. Check that the title bar and its buttons stay usable, including after moving to a display with a different scale.
+- Open Settings with Ctrl+, and visit General, Plugins, Backups, Sync, Agents, and About. Pick a backup folder with spaces and accents in its name using the file picker. Check how the path is shown and that there are no buttons for installing the terminal command or checking for updates.
+- Copy and paste `è` and `日本` into a note, and try typing Japanese with the system input method. Run an agent command while Nesso is open and again after closing it.
+
 ### Technical trials
 
 Each one opens the milestone that needs its answer. If it fails, we stop and revisit the decision behind it.
 
 - **CLI** (3). An agent creates, tests, and fixes a plugin without help.
 - **PDF** (6). Try `reader-rune-view` from `anomalyco/darkline` (MIT or Apache 2.0): a viewer that embeds in Rune, with text selection. It uses a different Rune revision from ours. Succeeds if a saved passage is found again after reopening.
-- **Windows** (5). Next are the window and `nesso` in the terminal, then installing and updating, to design once those work. A program with a window doesn't normally write to the terminal: check whether `nesso` needs a small second executable. The ids that plugins make wait for [PsychoScript to use the system's randomness on Windows](https://github.com/anomalyco/psychoscript/issues/540). The maintainer has no Windows computer, so before publishing there someone else has to try the app by hand.
+- **Windows release** (5). Design per-user installation, adding `nesso.exe` to PATH, signing, and updates. The installer and download page must state the requirement: Windows 11 x64, version 24H2 or later. The ids that plugins make wait for [PsychoScript to use the system's randomness on Windows](https://github.com/anomalyco/psychoscript/issues/540). The maintainer has no Windows computer, so before publishing there someone else has to try the app by hand.
 - **Linux** (5). Check that commands run on a machine without a display. Other users may also be able to read the data folder, which on macOS they can't: create it readable only by its owner. Rune has no native menus, so right-clicking in a note opens nothing until we show its menu with ours, through `Menu::from_popup_menu`.
 - **`nesso` in the terminal** (5). On Windows and Linux the settings don't install it yet: how depends on how the app gets there, and an AppImage, for example, runs from a folder that changes each time. On macOS, an app just downloaded and never moved also runs from such a folder, under `/AppTranslocation/`, and a link to it would soon lead nowhere: refuse to install it from there.
 - **Mobile** (8). Rune and the engine of the plugins support iOS and Android. Compile the core and the host for both: succeeds if they need only small changes, so that what is left is the interface, with one screen at a time and touch instead of hover, right click, and shortcuts. Check also what Apple allows for plugins by others, which are code that the app downloads.

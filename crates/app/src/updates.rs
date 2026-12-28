@@ -40,6 +40,9 @@ impl Default for Updates {
 
 impl Updates {
     pub fn start(nesso: &Nesso) -> Self {
+        if cfg!(windows) {
+            return Self::default();
+        }
         let handle = &nesso.handle;
         let mut config = UpdaterConfig::new("Nesso Next", VERSION);
         config.bundle_id = "dev.nesso.next".into();
@@ -226,6 +229,7 @@ pub fn rows(nesso: &Nesso, theme: &'static Theme) -> Vec<El> {
     );
     let (said, button) = offer(view).unwrap_or_else(|| {
         let said = match view {
+            View::Disabled if cfg!(windows) => t!("updates.none-windows").into(),
             View::Disabled => t!("updates.none").into(),
             View::Checking => t!("updates.checking").into(),
             View::Downloading(version) => t!("updates.downloading", version = version),

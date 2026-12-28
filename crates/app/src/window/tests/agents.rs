@@ -93,6 +93,7 @@ fn asks(window: &Window) -> bool {
 }
 
 /// Runs a command that makes the window ask, and gives this answer.
+#[track_caller]
 fn say(window: &mut Window, folder: &Folder, args: &[&str], answer: &str) -> Answer {
     let command = terminal(folder, args);
     let start = Instant::now();
@@ -102,9 +103,10 @@ fn say(window: &mut Window, folder: &Folder, args: &[&str], answer: &str) -> Ans
         window.frame();
     }
     window.click(answer);
-    let answer = window.answer_to(command);
-    assert!(!asks(window));
-    answer
+    assert!(!asks(window), "{answer:?} didn't dismiss the request");
+    let reply = window.answer_to(command);
+    assert!(!asks(window), "the request returned after {answer:?}");
+    reply
 }
 
 #[test]

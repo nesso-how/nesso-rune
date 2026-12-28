@@ -13,17 +13,24 @@ impl Window {
 fn a_panel_is_hidden_and_shown_at_the_same_place() {
     let mut window = Window::scene("concept");
     // As on macOS, and on systems with their buttons at the right.
+    let trailing = window.ui.chrome_insets().trailing.max(90.0);
     window
         .ui
-        .set_chrome_insets(ChromeInsets::new(70.0, 90.0, 40.0));
+        .set_chrome_insets(ChromeInsets::new(70.0, trailing, 40.0));
     window.update(|nesso| nesso.sidebar.set_width(200.0));
     for (panel, inside) in [("the Explorer", "New group"), ("the details", "More")] {
         let [hide, show] = ["Hide", "Show"].map(|act| format!("{act} {panel}"));
         assert!(window.shows(inside, BUTTONS));
         let at = window.find(&hide, BUTTONS);
-        assert!((70.0..810.0).contains(&at.0));
+        assert!((70.0..900.0 - trailing).contains(&at.0));
         window.click(&hide);
-        assert!(!window.shows(inside, BUTTONS) && !window.shows(&hide, BUTTONS));
+        assert!(
+            !window.shows(inside, BUTTONS) && !window.shows(&hide, BUTTONS),
+            "{panel} at {at:?}: open panels {:?}, {inside:?} at {:?}, {hide:?} at {:?}",
+            window.panels(),
+            find(&window.ui.accessibility_json(), inside, BUTTONS),
+            find(&window.ui.accessibility_json(), &hide, BUTTONS),
+        );
         // Once the panel has finished moving.
         window.frame();
         assert_eq!(window.find(&show, BUTTONS), at);

@@ -4,6 +4,7 @@ use super::{ALIVE, Message, Storage, database};
 use crate::{
     Error, ErrorCode,
     commands::new_id,
+    display_path,
     error::{disk, in_use},
     settings,
 };
@@ -132,7 +133,7 @@ fn remember(folder: &Path, place: Json) -> Result<(), Error> {
 }
 
 fn no_folder(chosen: &Path) -> Error {
-    Error::because(ErrorCode::NoBackupFolder, chosen.display(), |path| {
+    Error::because(ErrorCode::NoBackupFolder, display_path(chosen), |path| {
         format!(
             "The folder for the backups, {path}, isn't there; connect its disk, or choose another \
              in the settings"
@@ -494,7 +495,10 @@ pub fn moves(folder: &Path, now: i64, backups: bool) -> Result<Vec<(PathBuf, Pat
     for (from, to) in files.into_iter().chain(backups) {
         let (from, to) = (folder.join(from), folder.join(to));
         if to.try_exists()? {
-            let message = format!("{} already exists; try again in a second", to.display());
+            let message = format!(
+                "{} already exists; try again in a second",
+                display_path(&to)
+            );
             return Err(Error::new(ErrorCode::Disk, message));
         }
         if from.try_exists()? {
@@ -534,7 +538,7 @@ fn waiting(copy: &Path) -> Result<Vec<String>, Error> {
 /// SQLite and `settings.json` take a path only as text.
 pub fn text(path: &Path) -> Result<&str, Error> {
     path.to_str().ok_or_else(|| {
-        let message = format!("{} isn't valid Unicode; rename it", path.display());
+        let message = format!("{} isn't valid Unicode; rename it", display_path(path));
         Error::new(ErrorCode::Disk, message)
     })
 }

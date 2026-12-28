@@ -14,7 +14,7 @@ use super::{
     backup::{has, text},
     database::{Change, new_computer},
 };
-use crate::{Error, ErrorCode};
+use crate::{Error, ErrorCode, display_path};
 use exchange::{Arrival, Event, Exchange, Writes, computer_name, link, on_disk};
 use file::{Group, Unreadable};
 use folder::{Found, look};
@@ -478,7 +478,7 @@ fn wait(
 }
 
 fn no_folder(folder: &Path) -> Error {
-    Error::because(ErrorCode::NoSharedFolder, folder.display(), |path| {
+    Error::because(ErrorCode::NoSharedFolder, display_path(folder), |path| {
         format!("The shared folder, {path}, isn't there; connect its disk, or choose another")
     })
 }

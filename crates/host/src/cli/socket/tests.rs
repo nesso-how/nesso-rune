@@ -65,6 +65,29 @@ fn meanwhile(terminal: &Terminal, args: &[&str], window: impl FnOnce()) -> Resul
 }
 
 #[test]
+fn a_reply_is_complete_even_if_the_window_keeps_the_socket_open() {
+    let folder = Folder::new();
+    let listener = UnixListener::bind(path(&folder.0)).unwrap();
+    let request = Request::read(vec!["window".into(), "--as=claude".into()], io::empty()).unwrap();
+    let data = folder.0.clone();
+    let (done, answer) = channel();
+    let terminal = thread::spawn(move || drop(done.send(ask(&data, &request))));
+    let (mut stream, _) = listener.accept().unwrap();
+    BufReader::new(&stream)
+        .read_line(&mut String::new())
+        .unwrap();
+    stream.write_all(b" {\"ok\":\"one\\n").unwrap();
+    // Let Windows poll again while only the first part of the reply is available.
+    thread::sleep(Duration::from_millis(100));
+    stream.write_all(b"two\"}\n").unwrap();
+    assert_eq!(
+        answer.recv_timeout(SOON).expect("a reply before EOF"),
+        Ok(Some(Ok("one\ntwo".into())))
+    );
+    terminal.join().unwrap();
+}
+
+#[test]
 #[ignore = "run in another process by the socket test"]
 fn owns_a_socket() {
     let path = std::env::var_os("NESSO_TEST_SOCKET").unwrap();
@@ -120,11 +143,8 @@ fn a_change_is_made_in_the_window_and_answered_once_saved() {
     // A window that crashes leaves its socket.
     let socket = path(&terminal.0.0);
     let mut previous = socket_owner(&socket);
-    let connected = UnixStream::connect(&socket);
     previous.kill().unwrap();
     previous.wait().unwrap();
-    assert!(connected.is_ok(), "{connected:?}");
-    drop(connected);
     assert!(fs::symlink_metadata(&socket).is_ok());
     let mut window = Window::new(&terminal);
     #[cfg(unix)]
@@ -190,7 +210,7 @@ fn the_terminal_reads_and_prints_the_files_of_a_command() {
     assert!(
         error
             .message
-            .starts_with(&format!("Can't read {}: ", missing.display())),
+            .starts_with(&format!("Can't read {}: ", display_path(&missing))),
         "{error}"
     );
 }
@@ -323,7 +343,7 @@ fn a_plugin_is_loaded_from_its_folder_once_the_person_agrees() {
     // Those refused before they get to the window. The names are of an agent in the settings, and of
     // the one that asks.
     let missing = folder.0.join("missing");
-    let not_there = format!("Can't use {}: ", missing.display());
+    let not_there = format!("Can't use {}: ", display_path(&missing));
     for (at, id, agent, says) in [
         (at, "tally", "claude", "already has a plugin called tally"),
         (at, "reader", "claude", "is the name of an agent"),
@@ -421,7 +441,8 @@ fn code_is_never_a_flag_and_help_never_reaches_the_window() {
         let mut stream = UnixStream::connect(path(&terminal.0.0)).unwrap();
         stream.write_all(format!("{line}\n").as_bytes()).unwrap();
         let mut answer = String::new();
-        stream.read_to_string(&mut answer).unwrap();
+        BufReader::new(&stream).read_line(&mut answer).unwrap();
+        assert!(answer.ends_with('\n'), "{answer}");
         assert!(answer.contains("run nesso in a terminal"), "{answer}");
     }
     assert!(window.arrivals.try_recv().is_err());

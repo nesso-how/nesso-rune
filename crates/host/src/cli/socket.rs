@@ -1,13 +1,14 @@
 //! How a command typed in a terminal reaches the open window: through a socket in the data folder.
 //!
-//! The terminal sends its arguments as a line of JSON, and the window answers `{ "ok": text }` or
-//! `{ "error": text }`. Before a change it sends a space. So if the connection ends with nothing at
-//! all, nothing was done, and the terminal can try again.
+//! The terminal sends its arguments as a line of JSON, and the window answers with one line too.
+//! Before a change it sends a space. So if the connection ends with nothing at all, nothing was
+//! done, and the terminal can try again.
 
 use super::{Asked, Candidate, Request, denied, failure, refuse};
 use crate::{
     Choices, Error, ErrorCode, Plugins, Sources,
     agents::{Access, access, agents, caller, read_only},
+    display_path,
     plugins::is_off,
     storage::Storage,
 };
@@ -48,7 +49,21 @@ pub fn ask(folder: &Path, request: &Request) -> Result<Option<Answer>, Error> {
     // A window that closes can end this with an error too: what arrived says how far it was.
     stream
         .write_all(format!("{}\n", json!(request.args())).as_bytes())
-        .and_then(|()| stream.read_to_end(&mut answer))
+        .and_then(|()| {
+            // A blocking Windows read can miss a peer closing before it sends the reply.
+            if cfg!(windows) {
+                stream.set_nonblocking(true)?;
+            }
+            let mut reader = BufReader::new(&stream);
+            loop {
+                match reader.read_until(b'\n', &mut answer) {
+                    Err(error) if cfg!(windows) && error.kind() == io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(10));
+                    }
+                    result => return result,
+                }
+            }
+        })
         .ok();
     if answer.is_empty() {
         return Ok(None);
@@ -169,7 +184,9 @@ fn serve(
         Err(text) => json!({ "error": text }),
     };
     stream.set_nonblocking(false)?;
-    (&stream).write_all(answer.to_string().as_bytes())
+    let mut answer = answer.to_string();
+    answer.push('\n');
+    (&stream).write_all(answer.as_bytes())
 }
 
 /// What a command about a plugin in a folder is for.
@@ -260,7 +277,7 @@ impl Waiting {
         let answer = result.map(|()| {
             format!(
                 "The open Nesso now has {id} as it is in {}. After a change, run this again",
-                agreed.folder.display()
+                display_path(&agreed.folder)
             )
         });
         self.reply(answer, None);

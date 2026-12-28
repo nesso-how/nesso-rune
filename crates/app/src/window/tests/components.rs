@@ -154,7 +154,7 @@ fn a_column_with_a_largest_width_is_in_the_middle() {
 
 #[test]
 fn the_plugin_of_the_guide_works() {
-    let guide = include_str!("../../../../../docs/plugins.md");
+    let guide = include_str!("../../../../../docs/plugins.md").replace("\r\n", "\n");
     let block = |language: &str| {
         let (_, rest) = guide.split_once(&format!("```{language}\n")).unwrap();
         rest.split_once("```").unwrap().0

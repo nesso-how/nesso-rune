@@ -49,7 +49,34 @@ fn a_choice_that_fails_or_is_given_up_leaves_the_page_ready() {
 
 #[test]
 fn the_home_is_written_short() {
-    let home = env::home_dir().unwrap();
-    assert_eq!(in_home(&home.join("Documents")), "~/Documents");
-    assert_eq!(in_home(Path::new("/Volumes/Archive")), "/Volumes/Archive");
+    let folder = env::home_dir().unwrap().join("Documents");
+    let short = format!("~{MAIN_SEPARATOR}Documents");
+    assert_eq!(in_home(&folder), short);
+    let missing = Error {
+        code: nesso_host::ErrorCode::NoPluginFolder,
+        message: String::new(),
+        reason: Some(display_path(&folder).into_owned()),
+    };
+    assert!(explain(&missing, About::Document).contains(&short));
+    assert_eq!(
+        in_home(Path::new("/Volumes/Archive")),
+        format!("{MAIN_SEPARATOR}Volumes{MAIN_SEPARATOR}Archive")
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_paths_are_written_without_the_verbatim_prefix() {
+    assert_eq!(
+        display_path(Path::new(r"\\?\C:\Documents\Library")),
+        r"C:\Documents\Library"
+    );
+    assert_eq!(
+        display_path(Path::new(r"\\?\UNC\server\share\Library")),
+        r"\\server\share\Library"
+    );
+    assert_eq!(
+        display_path(Path::new("C:/Documents/Library")),
+        r"C:\Documents\Library"
+    );
 }

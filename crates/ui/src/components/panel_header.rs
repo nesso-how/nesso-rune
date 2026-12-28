@@ -5,6 +5,7 @@ use crate::{Theme, icons};
 
 /// The window's title bar is as tall as the headers, which take its place.
 pub const HEIGHT: f32 = 40.0;
+const END_PADDING: f32 = 14.0;
 
 /// A header's title that goes back to what it names.
 pub fn back<M>(theme: &Theme, label: &str, on_press: impl IntoPressHandler<M>) -> El {
@@ -44,7 +45,7 @@ pub fn panel_header(theme: &Theme, title: El, actions: impl IntoIterator<Item = 
         .w_full()
         .h(HEIGHT)
         .pl(20.0)
-        .pr(14.0)
+        .pr(END_PADDING)
         .gap(12.0)
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.c.border_base)
@@ -72,4 +73,16 @@ pub fn window_header(
                 .shrink()
                 .min_w(0.0),
         )
+        .children((cfg!(windows) && end > 0.0).then(|| {
+            // The separator takes no space from the title or actions.
+            el().key("caption-divider")
+                .size(1.0, 18.0)
+                .fill(theme.c.border_muted)
+                .pin(
+                    None,
+                    Some((HEIGHT - 18.0) / 2.0),
+                    Some(end + (END_PADDING - 1.0) / 2.0),
+                    None,
+                )
+        }))
 }
