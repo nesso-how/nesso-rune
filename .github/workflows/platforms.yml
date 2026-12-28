@@ -1,8 +1,6 @@
 name: Windows and macOS
 
 on:
-  push:
-    branches: [feat/windows-install]
   schedule:
     - cron: '23 3 * * *'
   workflow_dispatch:
@@ -43,7 +41,7 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
-          cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo build --locked -p nesso-app
       - name: Install Rune's bundler and update signer
         shell: bash
@@ -61,7 +59,7 @@ jobs:
         with:
           name: windows-settings
           path: nesso-settings.png
-      - if: ${{ !cancelled() && github.event_name != 'push' }}
+      - if: ${{ !cancelled() }}
         timeout-minutes: 15
         env:
           RUST_TEST_THREADS: 2
@@ -69,7 +67,7 @@ jobs:
 
   macos:
     needs: changed
-    if: needs.changed.outputs.run == 'true' && github.event_name != 'push'
+    if: needs.changed.outputs.run == 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v6

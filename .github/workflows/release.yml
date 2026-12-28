@@ -168,5 +168,6 @@ jobs:
           news=$(awk '/^### / { n++; next } n == 1' crates/app/news/en.md)
           warning='**Windows Setup** requires Windows 11 x64 24H2 or later. It is unsigned: Windows shows a warning, and Smart App Control can block it.'
           cd release
-          gh release create "$TAG" *.dmg *.tar.zst latest.json nesso-windows-x86_64-setup.exe nesso-windows-x86_64.zip latest-windows.json \
+          gh release create "$TAG" nesso-macos-aarch64.dmg nesso-macos-aarch64.tar.zst latest.json \
+            nesso-windows-x86_64-setup.exe nesso-windows-x86_64.zip latest-windows.json \
             --target "$GITHUB_SHA" --title "$TAG" --notes "$news"$'\n\n'"$warning" --generate-notes
