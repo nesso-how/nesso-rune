@@ -64,7 +64,7 @@ pub fn ask(folder: &Path, request: &Request) -> Result<Option<Answer>, Error> {
         .write_all(format!("{}\n", json!(request.args())).as_bytes())
         .and_then(|()| {
             studying!(folder, "terminal: recv through EOF");
-            study::Reading(&mut stream, folder).read_to_end(&mut answer)
+            study::Reading::new(&mut stream, folder)?.read_to_end(&mut answer)
         });
     studying!(
         folder,
@@ -211,8 +211,9 @@ fn serve(
     let blocking = stream.set_nonblocking(false);
     studying!(folder, "worker: set blocking returned {blocking:?}");
     blocking?;
-    studying!(folder, "worker: send reply");
-    let wrote = stream.as_ref().write_all(answer.to_string().as_bytes());
+    let answer = answer.to_string();
+    studying!(folder, "worker: send {} reply bytes", answer.len());
+    let wrote = stream.as_ref().write_all(answer.as_bytes());
     studying!(folder, "worker: send reply returned {wrote:?}");
     wrote?;
     // The terminal reads through EOF. End the reply even if the window still holds the stream.

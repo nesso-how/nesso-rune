@@ -56,12 +56,43 @@ fn dump() {
     }
 }
 
-pub(super) struct Reading<'a>(pub &'a mut UnixStream, pub &'a Path);
+pub(super) struct Reading<'a> {
+    stream: &'a mut UnixStream,
+    folder: &'a Path,
+    nonblocking: bool,
+}
+
+impl<'a> Reading<'a> {
+    pub(super) fn new(stream: &'a mut UnixStream, folder: &'a Path) -> io::Result<Self> {
+        let nonblocking = std::env::var_os("NESSO_SOCKET_STUDY_NONBLOCKING").is_some();
+        if nonblocking {
+            stream.set_nonblocking(true)?;
+        }
+        Ok(Self {
+            stream,
+            folder,
+            nonblocking,
+        })
+    }
+}
 
 impl Read for Reading<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let result = self.0.read(buf);
-        mark(self.1, format_args!("terminal: recv returned {result:?}"));
-        result
+        loop {
+            let result = self.stream.read(buf);
+            if self.nonblocking
+                && result
+                    .as_ref()
+                    .is_err_and(|error| error.kind() == io::ErrorKind::WouldBlock)
+            {
+                thread::sleep(Duration::from_millis(10));
+                continue;
+            }
+            mark(
+                self.folder,
+                format_args!("terminal: recv returned {result:?}"),
+            );
+            return result;
+        }
     }
 }

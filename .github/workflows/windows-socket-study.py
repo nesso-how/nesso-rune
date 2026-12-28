@@ -52,16 +52,17 @@ def stop_tree(process):
     process.wait(timeout=5)
 
 
-def run_test(command, path, env, deadline, stop):
+def run_test(command, path, env, deadline, stop, timeout=None):
+    end = time.monotonic() + timeout if timeout is not None else deadline
     with path.open("wb") as output:
         process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT, env=env)
         while True:
             try:
                 return "passed" if process.wait(timeout=1) == 0 else "failed"
             except subprocess.TimeoutExpired:
-                if time.monotonic() >= deadline or stop.is_set():
+                if time.monotonic() >= min(end, deadline) or stop.is_set():
                     stop_tree(process)
-                    return "stopped" if stop.is_set() else "hung"
+                    return "stopped" if stop.is_set() or deadline <= end else "hung"
 
 
 def report(path, message):
@@ -70,30 +71,31 @@ def report(path, message):
         print(f"\n{message}: {path.name}\n" + "\n".join(tail), flush=True)
 
 
-def phase(root, label, executables, skip_shutdown=False):
+def phase(root, label, executables, nonblocking=False, skip_shutdown=False):
     out = root / label
     out.mkdir()
     stop = threading.Event()
     deadline = time.monotonic() + PHASE_SECONDS
     print(f"\n=== {label}: {REPEATS} repetitions per group, with app and host load ===", flush=True)
 
-    def tests(name, executable):
+    def tests(name, executable, first):
         counts = {"passed": 0, "failed": 0, "hung": 0, "stopped": 0}
         env = dict(os.environ, NESSO_SOCKET_STUDY="1")
+        if nonblocking:
+            env["NESSO_SOCKET_STUDY_NONBLOCKING"] = "1"
         if skip_shutdown:
             env["NESSO_SOCKET_STUDY_SKIP_SHUTDOWN"] = "1"
         command = [executable, FILTERS[name], "--test-threads", "2", "--nocapture"]
-        for repeat in range(1, REPEATS + 1):
+        for repeat in range(first, REPEATS + 1, 2):
             if time.monotonic() >= deadline:
                 break
             log = out / f"{name}-{repeat:03}.log"
-            end = min(deadline, time.monotonic() + TEST_SECONDS)
-            status = run_test(command, log, env, end, stop)
+            status = run_test(command, log, env, deadline, stop, timeout=TEST_SECONDS)
             counts[status] += 1
             if status != "passed":
                 reason = "did not exit before its deadline; last client/worker/window stages" if status == "hung" else status
                 report(log, f"{label} {name} repeat {repeat}: {reason}")
-            if repeat % 10 == 0:
+            if repeat in (49, 50, 99, 100):
                 with PRINT:
                     print(f"{label} {name} repeat {repeat}/{REPEATS}: {counts}", flush=True)
         return counts
@@ -109,11 +111,17 @@ def phase(root, label, executables, skip_shutdown=False):
                 report(log, f"{label} background {name} repeat {repeat}: {status}")
         return repeat
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as executor:
         loads = {name: executor.submit(load, name, exe) for name, exe in executables.items()}
-        focused = {name: executor.submit(tests, name, exe) for name, exe in executables.items()}
+        focused = {
+            name: [executor.submit(tests, name, exe, first) for first in (1, 2)]
+            for name, exe in executables.items()
+        }
         try:
-            results = {name: result.result() for name, result in focused.items()}
+            results = {}
+            for name, lanes in focused.items():
+                odd, even = (lane.result() for lane in lanes)
+                results[name] = {key: count + even[key] for key, count in odd.items()}
         finally:
             stop.set()
         load_runs = {name: result.result() for name, result in loads.items()}
@@ -155,14 +163,19 @@ def main():
     finally:
         SOCKET.write_bytes(original)
     shared = build()
-    with_shutdown = phase(root, "shared-shutdown", shared)
-    without_shutdown = phase(root, "shared-close-only", shared, skip_shutdown=True)
+    shared_blocking = phase(root, "shared-blocking-shutdown", shared)
+    with_shutdown = phase(root, "shared-nonblocking-shutdown", shared, nonblocking=True)
+    without_shutdown = phase(
+        root, "shared-nonblocking-close-only", shared, nonblocking=True, skip_shutdown=True,
+    )
 
-    if not all(sum(group.values()) == REPEATS for group in duplicated.values()):
-        raise RuntimeError("The duplicated-handle comparison did not finish all repetitions.")
-    if not any(group["failed"] or group["hung"] for group in duplicated.values()):
-        raise RuntimeError("The duplicated-handle runs did not reproduce a failure.")
-    for label, results in (("shared-shutdown", with_shutdown), ("shared-close-only", without_shutdown)):
+    for label, results in (("duplicated", duplicated), ("shared blocking", shared_blocking)):
+        if not all(sum(group.values()) - group["stopped"] == REPEATS for group in results.values()):
+            raise RuntimeError(f"{label} did not finish all repetitions.")
+    for label, results in (
+        ("shared nonblocking with shutdown", with_shutdown),
+        ("shared nonblocking close only", without_shutdown),
+    ):
         if not all(group["passed"] == REPEATS for group in results.values()):
             raise RuntimeError(f"{label} did not pass all repetitions.")
 

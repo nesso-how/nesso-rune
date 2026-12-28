@@ -418,7 +418,10 @@ fn code_is_never_a_flag_and_help_never_reaches_the_window() {
         let mut stream = UnixStream::connect(path(&terminal.0.0)).unwrap();
         stream.write_all(format!("{line}\n").as_bytes()).unwrap();
         let mut answer = String::new();
-        stream.read_to_string(&mut answer).unwrap();
+        study::Reading::new(&mut stream, &terminal.0.0)
+            .unwrap()
+            .read_to_string(&mut answer)
+            .unwrap();
         assert!(answer.contains("run nesso in a terminal"), "{answer}");
     }
     assert!(window.arrivals.try_recv().is_err());
