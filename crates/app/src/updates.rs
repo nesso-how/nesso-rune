@@ -259,8 +259,7 @@ pub fn rows(nesso: &Nesso, theme: &'static Theme) -> Vec<El> {
     let button = button
         .variant(ButtonVariant::Outline)
         .aria_disabled(is_busy)
-        .build(theme)
-        .key("settings-update");
+        .build(theme);
     if *view == View::Disabled {
         return vec![setting_with(theme, name, &said, rune::el())];
     }

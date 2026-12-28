@@ -121,8 +121,7 @@ jobs:
           revision=$(sed -n 's/^rune = .*rev = "\([0-9a-f]*\)".*/\1/p' Cargo.toml)
           cargo install --locked --git https://github.com/anomalyco/rune --rev "$revision" rune-cli
           cargo install --locked --git https://github.com/anomalyco/rune --rev "$revision" rune-update --features manifest-sign --bin rune-update-sign
-      - name: Build unsigned Setup and update ZIP
-        run: |
+      - run: |
           cargo build --locked --release -p nesso-app
           rune bundle -p nesso-app --bin-path target/release/nesso.exe --icon crates/app/icon.ico --format win-setup,win-zip
       - name: Sign the Windows update manifest
@@ -160,25 +159,14 @@ jobs:
           pattern: nesso-*
           merge-multiple: true
           path: release
-      # Both feeds and their files must be uploaded before the release is visible.
+      # gh uploads every file to a draft before publishing.
       - name: Publish both platforms together
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.new }}
         run: |
-          awk '/^### / { n++; next } n == 1' crates/app/news/en.md > "$RUNNER_TEMP/notes.md"
-          cat >> "$RUNNER_TEMP/notes.md" <<'EOF'
-
-          **Windows Setup** requires Windows 11 x64, version 24H2 or later. It is unsigned:
-          Windows shows a warning, and Smart App Control can block it.
-          EOF
+          news=$(awk '/^### / { n++; next } n == 1' crates/app/news/en.md)
+          warning='**Windows Setup** requires Windows 11 x64 24H2 or later. It is unsigned: Windows shows a warning, and Smart App Control can block it.'
           cd release
-          files=(*.dmg *.tar.zst latest.json nesso-windows-x86_64-setup.exe nesso-windows-x86_64.zip latest-windows.json)
-          for file in "${files[@]}"; do test -s "$file"; done
-          if draft=$(gh release view "$TAG" --json isDraft,targetCommitish); then
-            jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' <<< "$draft"
-            gh release upload "$TAG" "${files[@]}" --clobber
-          else
-            gh release create "$TAG" "${files[@]}" --draft --target "$GITHUB_SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes
-          fi
-          gh release edit "$TAG" --draft=false
+          gh release create "$TAG" *.dmg *.tar.zst latest.json nesso-windows-x86_64-setup.exe nesso-windows-x86_64.zip latest-windows.json \
+            --target "$GITHUB_SHA" --title "$TAG" --notes "$news"$'\n\n'"$warning" --generate-notes

@@ -10,12 +10,12 @@ use rune_core::{
 };
 use std::{io, os::windows::ffi::OsStrExt, path::Path};
 
-const PATH: &str = "Path";
 const SZ: u32 = 1;
 const EXPAND_SZ: u32 = 2;
+const SEPARATOR: u16 = b';' as u16;
 
 fn read_path(key: &RegKey) -> io::Result<(u32, Vec<u16>)> {
-    let value = match key.get_value(PATH) {
+    let value = match key.get_value("Path") {
         Err(why) if why == HResult::from_win32(2) => return Ok((EXPAND_SZ, Vec::new())),
         value => value.map_err(reg_error)?,
     };
@@ -38,8 +38,8 @@ fn reg_error(why: HResult) -> io::Error {
 }
 
 fn entries(path: &[u16]) -> impl Iterator<Item = &[u16]> {
-    path.split(|&unit| unit == b';' as u16)
-        .take(if path.is_empty() { 0 } else { usize::MAX })
+    path.split(|&unit| unit == SEPARATOR)
+        .filter(|_| !path.is_empty())
 }
 
 pub fn read(folder: &Path) -> Result<Link, Error> {
@@ -68,8 +68,7 @@ pub fn change(folder: &Path, install: bool) -> Result<(), Error> {
             parts.remove(index);
         }
         (true, None) => {
-            if entry.contains(&(b';' as u16)) || (ty == EXPAND_SZ && entry.contains(&(b'%' as u16)))
-            {
+            if entry.contains(&SEPARATOR) || (ty == EXPAND_SZ && entry.contains(&(b'%' as u16))) {
                 return Err(io::Error::other(
                     "Install Nesso in a folder without ; or % to add it to Path",
                 )
@@ -79,13 +78,13 @@ pub fn change(folder: &Path, install: bool) -> Result<(), Error> {
         }
         _ => return Ok(()),
     }
-    let next = parts.join(&[b';' as u16][..]);
-    let bytes: Vec<_> = next
+    let bytes: Vec<_> = parts
+        .join(&[SEPARATOR][..])
         .into_iter()
         .chain([0])
         .flat_map(u16::to_le_bytes)
         .collect();
-    key.set_bytes(PATH, ty, &bytes).map_err(reg_error)?;
+    key.set_bytes("Path", ty, &bytes).map_err(reg_error)?;
     let environment: Vec<_> = "Environment".encode_utf16().chain([0]).collect();
     // SAFETY: HWND_BROADCAST, WM_SETTINGCHANGE, and a live NUL-terminated setting name.
     unsafe {

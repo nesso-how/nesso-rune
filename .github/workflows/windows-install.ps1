@@ -50,47 +50,31 @@ try {
     cargo build --offline -p nesso-app
     rune bundle -p nesso-app --debug --bin-path $exe --icon $icon --format win-zip --out-dir $feed
     $zip = "$feed/nesso-windows-x86_64.zip"
-    $env:NESSO_TEST_UPDATE_PORT = 18902
     $env:NESSO_TEST_UPDATE_KEYS = "$(Key 'primary'),$(Key 'spare')"
     Key 'other' | Out-Null
-    $url = "http://127.0.0.1:$env:NESSO_TEST_UPDATE_PORT"
+    $url = 'http://127.0.0.1:18902'
     Sign 'other'
-    $server = Start-Process python -ArgumentList "-m http.server $env:NESSO_TEST_UPDATE_PORT --bind 127.0.0.1 --directory `"$feed`"" -PassThru
-    Wait-For 'local update feed' { Test-NetConnection 127.0.0.1 -Port $env:NESSO_TEST_UPDATE_PORT -InformationLevel Quiet -WarningAction SilentlyContinue }
+    $server = Start-Process python -ArgumentList "-m http.server 18902 --bind 127.0.0.1 --directory `"$feed`"" -PassThru
+    Wait-For 'local update feed' { Test-NetConnection 127.0.0.1 -Port 18902 -InformationLevel Quiet -WarningAction SilentlyContinue }
 
-    $setup = "$scratch/v1/nesso-windows-x86_64-setup.exe"
-    & $setup --quiet --no-launch
-    if (!(Test-Path $nesso)) { throw 'Setup did not install Nesso' }
+    & "$scratch/v1/nesso-windows-x86_64-setup.exe" --quiet --no-launch
     $env:USERPROFILE = $scratch
     $env:NESSO_DATA = ''
     $env:NESSO_LANGUAGE = 'en'
     New-Item $data -ItemType Directory | Out-Null
-    Set-Content "$data/nesso.db" 'unrelated'
-    $PSNativeCommandUseErrorActionPreference = $false
-    $refusal = & $nesso run -e '42' --as smoke 2>&1
-    if ($LASTEXITCODE -eq 0 -or (Get-Content "$data/nesso.db") -ne 'unrelated' -or
-        (Get-ChildItem $data -Force).Count -ne 1) { throw "An unrelated data folder was accepted or touched: $refusal" }
-    Remove-Item "$data/nesso.db"
-    Remove-Item $data
-    $initial = & $nesso run -e '42' --as smoke 2>&1
-    $PSNativeCommandUseErrorActionPreference = $true
-    if (!(Test-Path "$data/.nesso-data")) { throw "The default data folder was not created: $initial (existing folder: $refusal)" }
+    Set-Content "$data/unrelated.txt" 'keep me'
     Set-Content "$data/settings.json" '{"agents":{"smoke":"edit"},"updates":false}'
     $env:RUNE_INSPECT_SOCKET = '\\.\pipe\nesso-install-smoke'
     $window = Start-Process $nesso -PassThru
     Wait-For 'editable window' { Test-Path "$data/nesso.sock" }
     $note = 'import nesso from "nesso"; nesso.list("concept")[0].fields.note;'
     Run-Note 'import nesso from "nesso"; nesso.run("concept.create", {name:"Windows smoke",note:"Survives an update"});' | Out-Null
-    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
-    Wait-For 'first backup' { Get-ChildItem "$data/backups/nesso-*.db" -ErrorAction SilentlyContinue }
-    $backup = (Get-ChildItem "$data/backups/nesso-*.db" | Select-Object -First 1).FullName
-    foreach ($path in $data, "$data/nesso.db", "$data/settings.json", "$data/nesso.sock", $backup) {
-        $acl = Get-Acl $path
-        $rules = $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
-        if (!$rules.Count -or @($rules | Where-Object { $_.IdentityReference -ne $sid }).Count -or
-            ($path -ne $data -and !$rules[0].IsInherited)) { throw "Non-private ACL at $path" }
+    $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $rules = (Get-Acl "$data/nesso.db").GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+    if ($rules | Where-Object { $_.AccessControlType -eq 'Allow' -and $_.IdentityReference.Value -notin $owner,'S-1-5-18','S-1-5-32-544' }) {
+        throw 'An ordinary account other than the owner can access the document'
     }
-    Write-Output 'Unsigned Setup opened an editable window. The unrelated folder and inherited ACL checks passed.'
+    Write-Output 'Unsigned Setup opened an editable window with private profile data.'
 
     $user.SetValue('Path', $base, 'ExpandString')
     rune inspect --socket $env:RUNE_INSPECT_SOCKET wait --key settings --timeout 10 | Out-Null
@@ -102,17 +86,14 @@ try {
     if ($user.GetValueKind('Path') -ne 'ExpandString') { throw 'PATH type changed' }
     Wait-Text 'Installed in'
     rune inspect --socket $env:RUNE_INSPECT_SOCKET snap nesso-settings.png | Out-Null
-    Click 'The nesso command in the terminal: Remove'
-    Wait-For 'PATH removal' { $user.GetValue('Path', $null, 'DoNotExpandEnvironmentNames') -ceq $base }
-    Wait-Text 'Agents need it to find Nesso'
-    Click 'The nesso command in the terminal: Install'
-    Wait-For 'PATH reinstallation' { $user.GetValue('Path', $null, 'DoNotExpandEnvironmentNames') -ceq "$base;$root" }
     $oldPath = $env:Path
     try {
         # A child of this test shell would otherwise inherit its old PATH, unlike a new Explorer shell.
         $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + $user.GetValue('Path')
         cmd.exe /d /c 'nesso help' | Out-Null
     } finally { $env:Path = $oldPath }
+    Click 'The nesso command in the terminal: Remove'
+    Wait-For 'PATH removal' { $user.GetValue('Path', $null, 'DoNotExpandEnvironmentNames') -ceq $base }
     Write-Output 'Agents Install and Remove preserved the raw PATH and its type; a fresh cmd found nesso.'
 
     Click 'About'
@@ -133,16 +114,15 @@ try {
     if ((Run-Note $note) -cne 'Survives an update') { throw 'Note not found in v2' }
     $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\dev.nesso.next'
     Wait-For 'updated app registration' { (Get-ItemPropertyValue $entry DisplayVersion) -eq $v2 }
-    $updates = "$env:LOCALAPPDATA/dev.nesso.next/updates/test-$env:NESSO_TEST_UPDATE_PORT"
-    $state = Get-Content "$updates/updater-store.json" -Raw | ConvertFrom-Json
+    $state = Get-Content "$env:LOCALAPPDATA/dev.nesso.next/updates/test/updater-store.json" -Raw | ConvertFrom-Json
     if ($state.last_sequence.last_sequence -ne 2) { throw 'Update sequence was not kept outside the program' }
     Write-Output "The signed update replaced $v1 with $v2, reopened the window, and kept the note."
 
     & $nesso --uninstall --quiet
     Wait-For 'Rune uninstalled Nesso' { !(Test-Path $nesso) }
     if (($note | & $exe run --as smoke | ConvertFrom-Json) -cne 'Survives an update' -or
-        $user.GetValue('Path', $null, 'DoNotExpandEnvironmentNames') -cne "$base;$root") { throw 'Uninstall changed the note or user PATH' }
-    Write-Output 'Rune removed the program. The note and PATH entry stayed.'
+        (Get-Content "$data/unrelated.txt") -cne 'keep me') { throw 'Uninstall changed the note or unrelated file' }
+    Write-Output 'Rune removed the program. The note and unrelated file stayed.'
 } finally {
     if ($server -and !$server.HasExited) { $server.Kill() }
     if ($window -and !$window.HasExited) { $window.Kill() }

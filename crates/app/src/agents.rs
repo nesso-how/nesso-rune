@@ -181,15 +181,13 @@ impl Shown {
     }
 }
 
+#[cfg(windows)]
+fn command_folder(_: &Path) -> Option<PathBuf> {
+    crate::updates::windows::owned_install(&std::env::current_exe().ok()?)
+}
+
+#[cfg(not(windows))]
 fn command_folder(data: &Path) -> Option<PathBuf> {
-    #[cfg(windows)]
-    {
-        let _ = data;
-        std::env::current_exe()
-            .ok()
-            .and_then(|exe| crate::updates::windows::owned_install(&exe))
-    }
-    #[cfg(not(windows))]
     link::folder(data)
 }
 
@@ -211,14 +209,6 @@ pub fn show(nesso: &mut Nesso) {
 
 /// Installs the `nesso` command, or removes it.
 pub fn change_link(nesso: &mut Nesso, install: bool) {
-    if !nesso
-        .agents
-        .shown
-        .as_ref()
-        .is_some_and(|shown| shown.link.is_some())
-    {
-        return;
-    }
     if mem::replace(&mut nesso.agents.linking, true) {
         return;
     }

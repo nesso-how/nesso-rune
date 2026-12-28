@@ -3,13 +3,9 @@ use rune_update::{
     apply::parse_windows_apply_argv,
     config::UpdaterConfig,
     engine::UpdateEngine,
-    feed::{CheckCtx, Feed, FeedCandidate, FeedOutcome, StaticJsonFeed, compare_semver},
-    machine::Target,
-    model::{
-        BuildChannel, Checksum, InstallKind, PayloadFormat, TargetArch, TargetOs, TargetPlatform,
-        UpdateError,
-    },
-    platform::{Platform, Report},
+    feed::{CheckCtx, FeedOutcome, StaticJsonFeed},
+    model::{BuildChannel, Checksum, InstallKind, TargetArch, TargetOs, TargetPlatform},
+    platform::Platform,
     service::MakePlatform,
     store::{FileUpdateStore, MemoryUpdateStore, UpdateStore},
     transport::UreqTransport,
@@ -36,11 +32,6 @@ const TARGET: &str = "windows-x86_64";
 const FEED: &str =
     "https://github.com/nesso-how/nesso-rune/releases/latest/download/latest-windows.json";
 pub(super) const RELEASES: &str = "https://github.com/nesso-how/nesso-rune/releases";
-const WINDOWS: TargetPlatform = TargetPlatform {
-    os: TargetOs::Windows,
-    arch: TargetArch::X86_64,
-    install: InstallKind::WindowsBundle,
-};
 
 // Replace both placeholders with the public_key_hex values from Rune keygen.
 const PRIMARY: &str = "";
@@ -55,24 +46,14 @@ fn public_keys(primary: &str, spare: &str) -> Option<[[u8; 32]; 2]> {
     (primary != spare && primary != [0; 32] && spare != [0; 32]).then_some([primary, spare])
 }
 
-fn trust(keys: [[u8; 32]; 2]) -> TrustPolicy {
-    TrustPolicy {
-        signature_mode: SignatureMode::Required,
-        ed25519_public_keys: keys.into(),
-        windows_publisher: WindowsPublisherPolicy::Disabled,
-        enforce_monotonic_sequence: true,
-        ..TrustPolicy::default()
-    }
-}
-
 fn updates_dir() -> Option<PathBuf> {
     let local = PathBuf::from(env::var_os("LOCALAPPDATA")?);
     let dir = local
         .is_absolute()
         .then(|| local.join(ID).join("updates"))?;
     #[cfg(debug_assertions)]
-    if let Some(port) = test_port() {
-        return Some(dir.join(format!("test-{port}")));
+    if env::var_os("NESSO_TEST_UPDATE_KEYS").is_some() {
+        return Some(dir.join("test"));
     }
     Some(dir)
 }
@@ -81,69 +62,63 @@ fn product() -> ProductSpec {
     let mut spec =
         ProductSpec::new("Nesso Next", ID, EXE, VERSION).with_app_artifact(APP, ARTIFACT);
     spec.scheme.clear();
+    if let Some(home) = env::var_os("USERPROFILE").map(PathBuf::from) {
+        spec.protected_data_dirs.push(home.join("Nesso"));
+    }
     spec.protected_data_dirs.extend(
-        env::var_os("USERPROFILE")
-            .map(PathBuf::from)
-            .filter(|home| home.is_absolute())
-            .map(|home| home.join("Nesso")),
-    );
-    spec.protected_data_dirs.extend(
-        env::var_os("NESSO_DATA")
-            .filter(|data| !data.is_empty())
-            .and_then(|data| std::path::absolute(data).ok()),
+        nesso_host::storage::data_folder()
+            .ok()
+            .and_then(|p| std::path::absolute(p).ok()),
     );
     spec.protected_data_dirs.extend(updates_dir());
     spec
 }
 
-/// Looks up the exact registered Setup root. Call off the UI thread.
+/// Rune assumes ownership when Authenticode is disabled, so check the Setup registration first.
 pub(crate) fn owned_install(exe: &Path) -> Option<PathBuf> {
     let spec = product();
     let registered = installed_root(&spec)?;
-    let exe = exe.canonicalize().ok()?;
     let install = InstallLocation::resolve(&spec, Some(&registered)).ok()?;
     let root = install.root();
-    if !exe.file_name()?.eq_ignore_ascii_case(&spec.exe)
-        || !same_path(exe.parent()?, &root.canonicalize().ok()?)
-        || !has_receipt(&spec, root)
-    {
-        return None;
-    }
-    Some(root.to_owned())
+    let expected = root.canonicalize().ok()?.join(EXE);
+    (same_path(&exe.canonicalize().ok()?, &expected) && has_receipt(&spec, root))
+        .then(|| root.to_owned())
 }
 
 pub(crate) fn dispatch() {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.first().and_then(|arg| arg.to_str()) {
-        Some("--verify-windows-update") if args.len() == 2 && !cfg!(debug_assertions) => {
-            if let Err(why) = verify_manifest(Path::new(&args[1])) {
-                eprintln!("{why}");
-                process::exit(1);
+        Some("--verify-windows-update") if args.len() == 2 => {
+            match verify_manifest(Path::new(&args[1])) {
+                Ok(()) => process::exit(0),
+                Err(why) => {
+                    eprintln!("{why}");
+                    process::exit(1);
+                }
             }
-            process::exit(0);
         }
         Some("--apply-update") => process::exit(apply(&args).unwrap_or(1)),
         _ => win_install::run_if_asked_with_product(|| Some(product()), || None),
     }
 }
 
+// The supervisor swaps the paths it is given; only hand it Rune's persisted, verified stage.
 fn apply(args: &[std::ffi::OsString]) -> Option<i32> {
     let args = parse_windows_apply_argv(args)?;
     credentials()?;
-    let spec = product();
-    let root = owned_install(&args.root.join(&spec.exe))?;
+    let root = owned_install(&args.root.join(EXE))?;
     let updates = updates_dir()?;
     if !same_path(&args.root, &root)
         || !same_path(&args.updates, &updates)
-        || args.exe != spec.exe
+        || args.exe != EXE
         || args.version != VERSION
     {
         return None;
     }
-    let store = Arc::new(FileUpdateStore::new(updates.join("updater-store.json")));
+    let store = store(&updates);
     let staged = receipt::staged_dir_if_matches_channel(
         &root,
-        &spec.exe,
+        EXE,
         None,
         &args.version,
         &args.sha256,
@@ -154,7 +129,7 @@ fn apply(args: &[std::ffi::OsString]) -> Option<i32> {
         run_apply_args(
             &args,
             &SupervisorConfig {
-                product: Some(spec),
+                product: Some(product()),
                 store: Some(store),
                 ..SupervisorConfig::default()
             },
@@ -169,45 +144,30 @@ fn feed(url: &str) -> StaticJsonFeed {
         .with_preferred_targets(vec![TARGET.into()])
 }
 
-// Rune also accepts other archive formats and unsigned installer URLs. This feed is ZIP-only.
-struct ZipFeed(StaticJsonFeed);
-
-impl Feed for ZipFeed {
-    fn id(&self) -> &str {
-        self.0.id()
-    }
-
-    fn check(&self, ctx: &CheckCtx<'_>) -> Result<FeedOutcome, UpdateError> {
-        let outcome = self.0.check(ctx)?;
-        if let FeedOutcome::Available(candidate) = &outcome {
-            check_zip(candidate)?;
-        }
-        Ok(outcome)
+fn trust(keys: [[u8; 32]; 2]) -> TrustPolicy {
+    TrustPolicy {
+        signature_mode: SignatureMode::Required,
+        ed25519_public_keys: keys.into(),
+        windows_publisher: WindowsPublisherPolicy::Disabled,
+        enforce_monotonic_sequence: true,
+        ..TrustPolicy::default()
     }
 }
 
-fn check_zip(candidate: &FeedCandidate) -> Result<(), UpdateError> {
-    if compare_semver(&candidate.offer.version, "0.0.0").is_none()
-        || candidate.offer.payload.as_ref().is_none_or(|payload| {
-            payload.format != PayloadFormat::Zip || !matches!(payload.checksum, Checksum::Sha256(_))
-        })
-    {
-        return Err(UpdateError::verification(
-            "expected a versioned Windows x64 ZIP with a SHA-256 checksum",
-        ));
-    }
-    Ok(())
-}
-
-fn verify_manifest(path: &Path) -> Result<(), String> {
+// Rune's signing CLI makes manifests but cannot check them against the app's pins.
+fn verify_manifest(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let keys =
         public_keys(PRIMARY, SPARE).ok_or("configure two distinct Windows update public keys")?;
-    let body = fs::read_to_string(path).map_err(|why| why.to_string())?;
+    let body = fs::read_to_string(path)?;
     let feed = Arc::new(feed(FEED));
     let transport = Arc::new(UreqTransport::new());
     let ctx = CheckCtx {
         transport: transport.as_ref(),
-        platform: WINDOWS,
+        platform: TargetPlatform {
+            os: TargetOs::Windows,
+            arch: TargetArch::X86_64,
+            install: InstallKind::WindowsBundle,
+        },
         current_version: "",
         installed_sha256: None,
         build_channel: BuildChannel::Stable,
@@ -216,15 +176,11 @@ fn verify_manifest(path: &Path) -> Result<(), String> {
         preferred_targets: &[TARGET],
         cache: None,
     };
-    let result = feed
-        .parse_body(&body, &ctx, false)
-        .map_err(|why| why.to_string())?;
-    let FeedOutcome::Available(candidate) = result else {
+    let FeedOutcome::Available(candidate) = feed.parse_body(&body, &ctx, false)? else {
         return Err("manifest has no Windows x64 update".into());
     };
-    check_zip(&candidate).map_err(|why| why.to_string())?;
     if candidate.offer.version != VERSION {
-        return Err(format!("manifest version must match Nesso {VERSION}"));
+        return Err(format!("manifest version must match Nesso {VERSION}").into());
     }
     UpdateEngine::new(
         UpdaterConfig::new("Nesso Next", VERSION).with_trust(trust(keys)),
@@ -232,99 +188,49 @@ fn verify_manifest(path: &Path) -> Result<(), String> {
         transport,
         Arc::new(MemoryUpdateStore::default()),
     )
-    .verify_candidate(&candidate, None)
-    .map_err(|why| why.to_string())
+    .verify_candidate(&candidate, None)?;
+    Ok(())
+}
+
+fn store(dir: &Path) -> Arc<FileUpdateStore> {
+    Arc::new(FileUpdateStore::new(dir.join("updater-store.json")))
 }
 
 pub(super) fn platform(config: &UpdaterConfig) -> (MakePlatform, Option<Arc<dyn UpdateStore>>) {
     let Some(dir) = updates_dir() else {
         return (Box::new(|| None), None);
     };
-    let mut config = config.clone().with_updates_dir(&dir);
-    config.prewarm = false;
-    let store = Arc::new(FileUpdateStore::new(dir.join("updater-store.json")));
+    let config = config.clone().with_updates_dir(&dir);
+    let store = store(&dir);
     let shared = store.clone();
     let make = Box::new(move || {
         let (url, keys) = credentials()?;
-        config.trust = trust(keys);
-        let engine = Arc::new(UpdateEngine::new(
-            config,
-            Arc::new(ZipFeed(feed(&url))),
+        let root = owned_install(&env::current_exe().ok()?)?;
+        WindowsPlatform::build(
+            &root.join(EXE),
+            config.with_trust(trust(keys)),
+            Arc::new(feed(&url)),
             Arc::new(UreqTransport::new()),
-            shared,
-        ));
-        let exe = env::current_exe().ok()?;
-        if let Some(root) = owned_install(&exe)
-            && let Some(platform) = WindowsPlatform::with_engine(
-                &root.join(EXE),
-                engine.clone(),
-                None,
-                WindowsOptions {
-                    external_installer_url: Some(RELEASES.into()),
-                    ..WindowsOptions::default()
-                },
-            )
-        {
-            return Some(platform as Arc<dyn Platform>);
-        }
-        Some(Arc::new(Browser(engine)) as Arc<dyn Platform>)
+            Some(shared),
+            None,
+            WindowsOptions {
+                external_installer_url: Some(RELEASES.into()),
+                ..WindowsOptions::default()
+            },
+        )
+        .map(|platform| platform as Arc<dyn Platform>)
     });
     (make, Some(store))
 }
 
 fn credentials() -> Option<(String, [[u8; 32]; 2])> {
     #[cfg(debug_assertions)]
-    if let Some(port) = test_port() {
-        let keys = env::var("NESSO_TEST_UPDATE_KEYS").ok()?;
+    if let Ok(keys) = env::var("NESSO_TEST_UPDATE_KEYS") {
         let (primary, spare) = keys.split_once(',')?;
         return Some((
-            format!("http://127.0.0.1:{port}/latest-windows.json"),
+            "http://127.0.0.1:18902/latest-windows.json".into(),
             public_keys(primary, spare)?,
         ));
     }
     Some((FEED.into(), public_keys(PRIMARY, SPARE)?))
-}
-
-// Never construct Rune's Windows backend for a portable copy: unsigned mode assumes it owns its root.
-struct Browser(Arc<UpdateEngine>);
-
-impl Platform for Browser {
-    fn version(&self) -> &str {
-        VERSION
-    }
-
-    fn check(&self) -> Result<Option<Target>, String> {
-        match self
-            .0
-            .check_feed_required(WINDOWS, &[TARGET])
-            .map_err(|why| why.to_string())?
-        {
-            FeedOutcome::Available(candidate) => Ok(Some(Target::External {
-                version: candidate.offer.version,
-                url: RELEASES.into(),
-            })),
-            _ => Ok(None),
-        }
-    }
-
-    fn stage(&self, _: Report<'_>) -> Result<(), String> {
-        Err("Nesso must be installed with Setup before it can stage an update".into())
-    }
-
-    fn install(&self) -> Result<(), String> {
-        Err("Nesso must be installed with Setup before it can apply an update".into())
-    }
-
-    fn external(&self) -> bool {
-        true
-    }
-}
-
-#[cfg(debug_assertions)]
-fn test_port() -> Option<u16> {
-    env::var("NESSO_TEST_UPDATE_PORT")
-        .ok()?
-        .parse()
-        .ok()
-        .filter(|port| *port != 0)
 }
