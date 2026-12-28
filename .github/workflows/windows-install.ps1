@@ -120,12 +120,16 @@ try {
     Write-Output 'Rune rejected the update signed with an unrelated key.'
     $expectedHash = (Get-FileHash $exe).Hash
     Sign 'primary'
+    # SimpleHTTPServer's Last-Modified header only has second precision.
+    [IO.File]::SetLastWriteTimeUtc("$feed/latest-windows.json", [DateTime]::UtcNow.AddSeconds(2))
     Click 'Check now'
     Wait-Text "Nesso $v2 is ready"
     Click 'Restart'
     if (!$window.WaitForExit(30000)) { throw 'v1 did not close for the update' }
     Wait-For 'v2 replaced and reopened Nesso' { (Test-Path "$data/nesso.sock") -and (Test-Path $nesso) -and (Get-FileHash $nesso).Hash -eq $expectedHash }
     if ((Run-Note $note) -cne 'Survives an update') { throw 'Note not found in v2' }
+    $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\dev.nesso.next'
+    Wait-For 'updated app registration' { (Get-ItemPropertyValue $entry DisplayVersion) -eq $v2 }
     Write-Output "The signed update replaced $v1 with $v2, reopened the window, and kept the note."
 
     & $nesso --uninstall --quiet
