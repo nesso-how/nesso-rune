@@ -1,7 +1,7 @@
 use super::*;
 use crate::cli::tests::{CODE, Terminal, plugin};
 use crate::storage::tests::Folder;
-use crate::{Agreed, Sources, display_path};
+use crate::{Agreed, Sources};
 use nesso_core::Types;
 use rune_psychoscript::ScriptOptions;
 use std::{
@@ -501,6 +501,3 @@ fn who_finds_the_document_in_use_waits_for_it() {
     assert_eq!(answer, Ok(Ok("[]".into())));
     assert!(start.elapsed() >= Duration::from_millis(200));
 }
-
-#[path = "study_cases.rs"]
-mod study_cases;

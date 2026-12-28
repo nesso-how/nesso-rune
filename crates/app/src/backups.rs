@@ -21,7 +21,7 @@ use rune::machine::Effects;
 use rune::{El, FileDialogOptions, FileDialogResult, Tx, col, text};
 use std::{
     env, mem,
-    path::{Path, PathBuf},
+    path::{MAIN_SEPARATOR, Path, PathBuf},
 };
 
 #[derive(Default)]
@@ -252,7 +252,7 @@ pub fn in_home(path: &Path) -> String {
     #[cfg(windows)]
     let home = home.map(|path| PathBuf::from(display_path(&path).into_owned()));
     match home.and_then(|home| path.strip_prefix(home).ok()) {
-        Some(rest) => format!("~/{}", display_path(rest)),
+        Some(rest) => format!("~{MAIN_SEPARATOR}{}", display_path(rest)),
         None => shown.into_owned(),
     }
 }

@@ -740,6 +740,8 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
     cx.titlebar_height(HEIGHT * zoom);
     let dark = nesso.settings.choices.dark;
     let theme = theme(dark.unwrap_or(cx.system_dark()));
+    #[cfg(windows)]
+    cx.caption_color(theme.c.icon_muted);
     cx.help_look(tooltips(theme));
     let mut overlays = Vec::new();
     let system = cx.chrome_insets();

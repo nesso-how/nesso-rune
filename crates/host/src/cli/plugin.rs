@@ -53,10 +53,10 @@ pub fn answer(
             .trim_end()
             .into())),
         ["new", folder] if !folder.starts_with('-') => {
-            create(folder.as_ref(), bundled.into_iter().chain(themes))?;
-            Ok(Ok(format!(
-                "Written. Try it with: nesso plugin test {folder:?}"
-            )))
+            let folder = Path::new(folder);
+            create(folder, bundled.into_iter().chain(themes))?;
+            let command = test_command(folder);
+            Ok(Ok(format!("Written. Try it with: {command}")))
         }
         ["test", folder, ..] if !folder.starts_with('-') => {
             test(folder.as_ref(), &words[2..], bundled, try_scene)
@@ -65,6 +65,39 @@ pub fn answer(
             "plugin has spec, new FOLDER, test FOLDER, and dev FOLDER; see nesso help plugin",
         )),
     }
+}
+
+/// What to paste into the terminal after `plugin new`.
+fn test_command(folder: &Path) -> String {
+    let folder = display_path(folder);
+    if !cfg!(windows) {
+        return format!("nesso plugin test {folder:?}");
+    }
+    // PowerShell and cmd expand different characters even within double quotes.
+    if folder.contains(['$', '`', '%', '!', '"', '“', '”', '„', '‟']) {
+        return format!("nesso plugin test .\nRun it from this folder:\n{folder}");
+    }
+    // A final backslash would escape the closing quote in native argument parsing.
+    let end = if folder.ends_with('\\') { "." } else { "" };
+    format!("nesso plugin test \"{folder}{end}\"")
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn plugin_test_commands_can_be_pasted_into_windows_shells() {
+    let command = |folder| test_command(Path::new(folder));
+    assert_eq!(
+        command(r"\\?\C:\My plugins\reading-list"),
+        r#"nesso plugin test "C:\My plugins\reading-list""#
+    );
+    assert_eq!(
+        command(r"C:\My plugins\reading-list\"),
+        r#"nesso plugin test "C:\My plugins\reading-list\.""#
+    );
+    assert_eq!(
+        command(r"C:\$notes\reading-list"),
+        "nesso plugin test .\nRun it from this folder:\nC:\\$notes\\reading-list"
+    );
 }
 
 /// Writes a plugin that works, with the name of the folder as its id.
@@ -110,9 +143,13 @@ pub fn full_path(folder: &str) -> Result<String, Error> {
         .ok()
         .and_then(|full| full.into_os_string().into_string().ok());
     full.ok_or_else(|| {
-        refuse(&format!(
-            "Can't tell the full path of {folder:?}; pass that"
-        ))
+        let folder = display_path(Path::new(folder));
+        let folder = if cfg!(windows) {
+            format!("\"{folder}\"")
+        } else {
+            format!("{folder:?}")
+        };
+        refuse(&format!("Can't tell the full path of {folder}; pass that"))
     })
 }
 

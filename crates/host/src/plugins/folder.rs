@@ -90,10 +90,14 @@ impl Agreed {
         }
         if !Self::wanted(&self.folder, &manifest).is_within(self) {
             let folder = display_path(&self.folder);
-            let problem = format!(
-                "The plugin {id} now wants to do more than the person agreed to; ask them with \
-                 nesso plugin dev {folder:?}"
-            );
+            // CLI errors are JSON: keep the Windows command free of JSON escapes.
+            let ask = if cfg!(windows) {
+                format!("ask again from {folder} with nesso plugin dev .")
+            } else {
+                format!("ask them with nesso plugin dev {folder:?}")
+            };
+            let problem =
+                format!("The plugin {id} now wants to do more than the person agreed to; {ask}");
             return Err(Error::because(ErrorCode::PluginWantsMore, id, |_| problem));
         }
         Ok(manifest)

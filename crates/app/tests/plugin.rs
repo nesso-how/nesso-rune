@@ -360,6 +360,8 @@ fn a_plugin_that_the_person_agreed_to_is_known_with_the_window_closed() {
     let check = ["habits", "check", "--concept", id, "--as", "claude"];
     let (ok, text) = folder.nesso(&check);
     assert!(!ok && text.contains("plugin-wants-more"), "{text}");
+    #[cfg(windows)]
+    assert!(text.contains("with nesso plugin dev .\""), "{text}");
 
     #[cfg(unix)]
     {

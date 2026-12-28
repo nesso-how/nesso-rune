@@ -32,6 +32,20 @@ try {
         (Get-Content err.txt -Raw) -notmatch 'window-closed') { throw 'cmd error stream or exit code failed.' }
     Write-Output 'PowerShell and cmd: UTF-8 input and output, pipe, files, separate streams, exit 0 and 1.'
 
+    $hint = & $nesso plugin new '.\My plugins\reading-list'
+    if ($LASTEXITCODE -ne 0 -or $hint -cne 'Written. Try it with: nesso plugin test ".\My plugins\reading-list"') {
+        throw "Expected a pasteable command with native path separators: $hint"
+    }
+    $command = $hint.Substring('Written. Try it with: '.Length)
+    $answer = Invoke-Expression $command
+    if ($LASTEXITCODE -ne 0 -or !(($answer | ConvertFrom-Json).ok)) { throw "PowerShell plugin test failed: $answer" }
+    Set-Content plugin-test.cmd '@echo off', $command
+    $answer = cmd.exe /d /c plugin-test.cmd
+    if ($LASTEXITCODE -ne 0 -or !(($answer | ConvertFrom-Json).ok)) {
+        throw "cmd plugin test failed: $answer"
+    }
+    Write-Output 'The generated plugin command worked in both shells with a Windows path containing spaces.'
+
     $shell = Start-Process (Join-Path $PSHOME 'pwsh.exe') -ArgumentList "-NoProfile -File `"$PSCommandPath`" -WindowShell" -PassThru
     try {
         $window = $null
