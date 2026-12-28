@@ -85,7 +85,8 @@ fn a_new_plugin_works_without_touching_the_document() {
     assert!(ok, "{text}");
     let (ok, text) = folder.nesso(&["plugin", "test", "habits", "--images", "images"]);
     assert!(ok, "{text}");
-    let images = ["light", "dark"].map(|theme| format!("images/start.{theme}.png"));
+    let images =
+        ["light", "dark"].map(|theme| Path::new("images").join(format!("start.{theme}.png")));
     let expected = json!([{ "scene": "start", "ok": true, "images": images }]);
     assert_eq!(serde_json::from_str::<Json>(&text).unwrap(), expected);
     let images = images.map(|image| fs::read(folder.0.join(image)).unwrap());

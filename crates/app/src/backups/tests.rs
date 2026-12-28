@@ -53,3 +53,16 @@ fn the_home_is_written_short() {
     assert_eq!(in_home(&home.join("Documents")), "~/Documents");
     assert_eq!(in_home(Path::new("/Volumes/Archive")), "/Volumes/Archive");
 }
+
+#[cfg(windows)]
+#[test]
+fn windows_paths_are_written_without_the_verbatim_prefix() {
+    assert_eq!(
+        windows_path(Path::new(r"\\?\C:\Documents\Library")),
+        "C:/Documents/Library"
+    );
+    assert_eq!(
+        windows_path(Path::new(r"\\?\UNC\server\share\Library")),
+        "//server/share/Library"
+    );
+}

@@ -136,6 +136,8 @@ fn main() -> ExitCode {
             });
         });
     }
+    #[cfg(all(windows, target_env = "msvc"))]
+    rune::set_app_icon_resource(1);
     app.run();
     ExitCode::SUCCESS
 }

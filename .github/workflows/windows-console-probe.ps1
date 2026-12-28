@@ -165,3 +165,4 @@ if (!$driver.WaitForExit(30000)) {
 }
 if (Test-Path $log) { Get-Content $log }
 if ($driver.ExitCode) { throw "Probe driver failed with $($driver.ExitCode)." }
+exit 0

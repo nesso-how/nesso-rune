@@ -33,17 +33,20 @@ jobs:
     needs: changed
     if: needs.changed.outputs.run == 'true'
     runs-on: windows-latest
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - uses: actions/checkout@v6
       - run: rustup toolchain install
       - if: github.event_name == 'push'
         run: .github/workflows/windows-console-probe.ps1
       - uses: Swatinem/rust-cache@v2
-        if: github.event_name != 'push'
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - if: github.event_name != 'push'
-        run: cargo test --locked -p nesso-core -p nesso-host
+          save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'push' }}
+          cache-on-failure: true
+      - run: cargo test --locked --workspace
+      - run: .github/workflows/windows-smoke.ps1
 
   macos:
     needs: changed
