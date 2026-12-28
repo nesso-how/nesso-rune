@@ -67,13 +67,14 @@ try {
     New-Item $data -ItemType Directory | Out-Null
     Set-Content "$data/nesso.db" 'unrelated'
     $PSNativeCommandUseErrorActionPreference = $false
-    & $nesso run -e '42' --as smoke 2>$null | Out-Null
+    $refusal = & $nesso run -e '42' --as smoke 2>&1
     if ($LASTEXITCODE -eq 0 -or (Get-Content "$data/nesso.db") -ne 'unrelated' -or
-        (Get-ChildItem $data -Force).Count -ne 1) { throw 'An unrelated data folder was accepted or touched' }
+        (Get-ChildItem $data -Force).Count -ne 1) { throw "An unrelated data folder was accepted or touched: $refusal" }
     Remove-Item "$data/nesso.db"
     Remove-Item $data
-    & $nesso run -e '42' --as smoke 2>$null | Out-Null
+    $initial = & $nesso run -e '42' --as smoke 2>&1
     $PSNativeCommandUseErrorActionPreference = $true
+    if (!(Test-Path "$data/.nesso-data")) { throw "The default data folder was not created: $initial (existing folder: $refusal)" }
     Set-Content "$data/settings.json" '{"agents":{"smoke":"edit"},"updates":false}'
     $env:RUNE_INSPECT_SOCKET = '\\.\pipe\nesso-install-smoke'
     $window = Start-Process $nesso -PassThru

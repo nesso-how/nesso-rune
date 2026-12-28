@@ -37,8 +37,11 @@ pub fn data_folder() -> Result<PathBuf, Error> {
     }
     #[cfg(all(windows, debug_assertions))]
     if let Some(profile) = env::var_os("USERPROFILE").map(PathBuf::from)
-        && profile == env::temp_dir().join("nesso-install-smoke")
         && env::var_os("NESSO_TEST_UPDATE_PORT").is_some()
+        && let Ok(temp_profile) = env::temp_dir().join("nesso-install-smoke").canonicalize()
+        && profile
+            .canonicalize()
+            .is_ok_and(|path| path == temp_profile)
     {
         return default_windows::open(profile.join("Nesso"));
     }

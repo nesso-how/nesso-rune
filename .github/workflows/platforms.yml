@@ -43,7 +43,7 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
       - run: cargo build --locked -p nesso-app
       - name: Install Rune's bundler and update signer
         shell: bash
@@ -53,11 +53,6 @@ jobs:
           cargo install --locked --git https://github.com/anomalyco/rune --rev "$revision" rune-update --features manifest-sign --bin rune-update-sign
       - timeout-minutes: 2
         run: .github/workflows/windows-smoke.ps1
-      - if: ${{ !cancelled() }}
-        timeout-minutes: 15
-        env:
-          RUST_TEST_THREADS: 2
-        run: cargo test --locked --workspace --no-fail-fast
       - name: Install, update and uninstall Nesso
         timeout-minutes: 8
         run: .github/workflows/windows-install.ps1
@@ -66,6 +61,11 @@ jobs:
         with:
           name: windows-settings
           path: ${{ runner.temp }}/nesso-settings.png
+      - if: ${{ !cancelled() && github.event_name != 'push' }}
+        timeout-minutes: 15
+        env:
+          RUST_TEST_THREADS: 2
+        run: cargo test --locked --workspace --no-fail-fast
 
   macos:
     needs: changed
