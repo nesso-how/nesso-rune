@@ -1,0 +1,31 @@
+name: Windows socket study
+
+on:
+  push:
+    branches: [feat/windows-window]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 55
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      RUST_BACKTRACE: 1
+    steps:
+      - uses: actions/checkout@v6
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: v0-rust-windows
+          add-job-id-key: false
+          save-if: false
+      - run: python .github/workflows/windows-socket-study.py
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-socket-study
+          path: ${{ runner.temp }}/nesso-socket-study/
