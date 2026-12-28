@@ -49,11 +49,15 @@ fn a_choice_that_fails_or_is_given_up_leaves_the_page_ready() {
 
 #[test]
 fn the_home_is_written_short() {
-    let home = env::home_dir().unwrap();
-    assert_eq!(
-        in_home(&home.join("Documents")),
-        format!("~{MAIN_SEPARATOR}Documents")
-    );
+    let folder = env::home_dir().unwrap().join("Documents");
+    let short = format!("~{MAIN_SEPARATOR}Documents");
+    assert_eq!(in_home(&folder), short);
+    let missing = Error {
+        code: nesso_host::ErrorCode::NoPluginFolder,
+        message: String::new(),
+        reason: Some(display_path(&folder).into_owned()),
+    };
+    assert!(explain(&missing, About::Document).contains(&short));
     assert_eq!(
         in_home(Path::new("/Volumes/Archive")),
         format!("{MAIN_SEPARATOR}Volumes{MAIN_SEPARATOR}Archive")

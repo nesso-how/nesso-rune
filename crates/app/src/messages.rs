@@ -2,7 +2,7 @@
 
 use crate::{
     agents,
-    backups::restore_key,
+    backups::{in_home, restore_key},
     details,
     explorer::{self, name},
     folders, news, settings, sync, updates,
@@ -25,7 +25,10 @@ use nesso_ui::{
 };
 use rune::{El, Tx, row};
 use serde_json::json;
-use std::{collections::BTreeSet, path::PathBuf};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+};
 
 /// The key of the button that replaces the document with an empty one.
 const START: &str = "start-from-empty";
@@ -494,7 +497,10 @@ pub fn explain(error: &Error, about: About) -> String {
             return t!("error.no-backup-folder", folder = folder);
         }
         (ErrorCode::NoPluginFolder, _, Some(folder)) => {
-            return t!("error.no-plugin-folder", folder = folder);
+            return t!(
+                "error.no-plugin-folder",
+                folder = in_home(Path::new(folder))
+            );
         }
         (ErrorCode::PluginWantsMore, _, Some(id)) => {
             return t!("error.plugin-wants-more", id = id);
