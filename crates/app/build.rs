@@ -16,7 +16,7 @@ fn main() -> Result<(), String> {
                 "nesso.exe",
                 env!("CARGO_PKG_VERSION"),
             )
-            .names("Nesso Next", "Nesso Next", "Nesso"),
+            .names("Nesso Next (Windows 11 x64 24H2+)", "Nesso Next", "Nesso"),
         )?;
     }
     Ok(())

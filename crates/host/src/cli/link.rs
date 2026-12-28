@@ -1,6 +1,9 @@
 //! The link that makes `nesso` a command of the terminal, since an app keeps its program inside its
 //! own folder. What isn't a link to Nesso is never touched.
 
+#[cfg(windows)]
+pub mod windows;
+
 use crate::{
     Error,
     storage::{chosen_folder, data_folder},

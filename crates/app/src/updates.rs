@@ -1,5 +1,8 @@
 //! New versions of the app, which `rune-update` looks for, downloads, checks, and puts in place.
 
+#[cfg(windows)]
+pub(crate) mod windows;
+
 use crate::{
     news::VERSION,
     settings::choose,
@@ -13,7 +16,9 @@ use nesso_ui::{Theme, t};
 use rune::{El, QuitReason, Tx};
 use rune_update::config::UpdaterConfig;
 use rune_update::machine::View;
-use rune_update::service::{Answer, MakePlatform, QuitDecision, Ticket, UpdaterService};
+#[cfg(not(windows))]
+use rune_update::service::MakePlatform;
+use rune_update::service::{Answer, QuitDecision, Ticket, UpdaterService};
 use serde_json::{Value as Json, json};
 use std::{mem, sync::Arc, time::Duration};
 
@@ -40,9 +45,6 @@ impl Default for Updates {
 
 impl Updates {
     pub fn start(nesso: &Nesso) -> Self {
-        if cfg!(windows) {
-            return Self::default();
-        }
         let handle = &nesso.handle;
         let mut config = UpdaterConfig::new("Nesso Next", VERSION);
         config.bundle_id = "dev.nesso.next".into();
@@ -51,7 +53,10 @@ impl Updates {
         config.check_interval = Duration::from_secs(60 * 60);
         // The CLI has the same program, and a command must not be stopped halfway.
         config.excluded_sibling_binaries = vec!["nesso".into()];
-        let make = platform(config.clone());
+        #[cfg(windows)]
+        let (make, store) = windows::platform(&config);
+        #[cfg(not(windows))]
+        let (make, store) = (platform(config.clone()), None);
         let quitting = handle.clone();
         let quit = move |_, answer: Box<dyn FnOnce(QuitDecision) + Send>| {
             quitting.request_quit_then(QuitReason::Update, |is_closed| {
@@ -65,7 +70,7 @@ impl Updates {
         let handle = handle.clone();
         let wake = move || handle.update(poll);
         let (quit, wake) = (Arc::new(quit), Arc::new(wake));
-        let service = UpdaterService::start(&config, make, None, None, Some(quit), Some(wake));
+        let service = UpdaterService::start(&config, make, store, None, Some(quit), Some(wake));
         Self {
             service: Some(service),
             view: View::Starting,
@@ -138,7 +143,7 @@ fn platform(mut config: UpdaterConfig) -> MakePlatform {
 }
 
 /// There are no releases for it yet.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn platform(_: UpdaterConfig) -> MakePlatform {
     Box::new(|| None)
 }
@@ -191,6 +196,12 @@ fn check(nesso: &mut Nesso, tx: &mut Tx) {
 
 /// Closes the app as quitting does, so what is written is saved first.
 fn restart(nesso: &mut Nesso, tx: &mut Tx) {
+    #[cfg(windows)]
+    if matches!(nesso.updates.view, View::DownloadRequired(_)) {
+        tx.open_url(windows::RELEASES)
+            .expect("the release page URL is fixed");
+        return;
+    }
     if let Some(service) = &mut nesso.updates.service {
         nesso.updates.restart = Some(service.install());
     }
@@ -248,7 +259,8 @@ pub fn rows(nesso: &Nesso, theme: &'static Theme) -> Vec<El> {
     let button = button
         .variant(ButtonVariant::Outline)
         .aria_disabled(is_busy)
-        .build(theme);
+        .build(theme)
+        .key("settings-update");
     if *view == View::Disabled {
         return vec![setting_with(theme, name, &said, rune::el())];
     }

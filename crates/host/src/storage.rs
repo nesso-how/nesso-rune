@@ -2,6 +2,8 @@
 
 mod backup;
 mod database;
+#[cfg(windows)]
+mod default_windows;
 pub(crate) mod json;
 mod sync;
 mod writer;
@@ -30,9 +32,21 @@ use writer::{Clock, Message, Writer};
 /// Where the document is, unless `NESSO_DATA` names another folder. A debug build has only that
 /// one, so work on the app never opens a real document by mistake.
 pub fn data_folder() -> Result<PathBuf, Error> {
-    // The current Nesso already uses `nesso`.
-    let real = || real_folder("nesso-rune", ".local/share", "LOCALAPPDATA");
-    chosen_folder().map_or_else(real, Ok)
+    if let Some(folder) = chosen_folder() {
+        return Ok(folder);
+    }
+    #[cfg(all(windows, debug_assertions))]
+    if let Some(profile) = env::var_os("USERPROFILE").map(PathBuf::from)
+        && profile == env::temp_dir().join("nesso-install-smoke")
+        && env::var_os("NESSO_TEST_UPDATE_PORT").is_some()
+    {
+        return default_windows::open(profile.join("Nesso"));
+    }
+    #[cfg(windows)]
+    return default_windows::open(real_folder("Nesso", "", "USERPROFILE")?);
+    // The current Nesso already uses `nesso` on macOS and Linux.
+    #[cfg(not(windows))]
+    real_folder("nesso-rune", ".local/share", "LOCALAPPDATA")
 }
 
 /// Where the previous Nesso keeps its settings, unless `NESSO_DATA` names a folder: then it is
