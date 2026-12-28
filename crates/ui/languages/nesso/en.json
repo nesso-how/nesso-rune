@@ -286,7 +286,7 @@
   "updates.failed": "Nesso couldn't get a new version; check the connection, then try again ({{reason}})",
   "updates.not-installed": "The new version couldn't be installed ({{reason}}), so you still have the one from before",
   "updates.none": "This copy doesn't update itself: it isn't one of those published for macOS",
-  "updates.none-windows": "Automatic updates aren't available on Windows yet",
+  "updates.none-windows": "Automatic updates aren't available in this copy of Nesso",
   "news": "What's new",
   "news.what": "What changed in each version",
   "news.show": "Show",

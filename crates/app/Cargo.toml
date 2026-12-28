@@ -31,5 +31,8 @@ rune-psychoscript.workspace = true
 rune-update = { workspace = true, features = ["in-app", "net", "tar-zst"] }
 serde_json = "1"
 
+[target.'cfg(windows)'.dependencies]
+rune-update = { workspace = true, features = ["ed25519", "win-install"] }
+
 [build-dependencies]
 rune-update = { workspace = true, features = ["win-resources"] }

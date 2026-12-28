@@ -169,13 +169,26 @@ pub struct Shown {
 
 impl Shown {
     pub fn read(folder: &Path) -> Self {
-        let link = link::folder(folder).map(|bin| {
-            let link = link::program().and_then(|program| link::read(&bin, &program));
-            (bin, link)
+        let link = command_folder(folder).map(|bin| {
+            #[cfg(windows)]
+            let status = link::windows::read(&bin);
+            #[cfg(not(windows))]
+            let status = link::program().and_then(|program| link::read(&bin, &program));
+            (bin, status)
         });
         let agents = agents(folder);
         Self { link, agents }
     }
+}
+
+#[cfg(windows)]
+fn command_folder(_: &Path) -> Option<PathBuf> {
+    crate::updates::windows::owned_install(&std::env::current_exe().ok()?)
+}
+
+#[cfg(not(windows))]
+fn command_folder(data: &Path) -> Option<PathBuf> {
+    link::folder(data)
 }
 
 /// Reads again what the settings show, if they are open.
@@ -196,14 +209,20 @@ pub fn show(nesso: &mut Nesso) {
 
 /// Installs the `nesso` command, or removes it.
 pub fn change_link(nesso: &mut Nesso, install: bool) {
-    let Some(folder) = link::folder(&nesso.data_folder()) else {
-        return;
-    };
     if mem::replace(&mut nesso.agents.linking, true) {
         return;
     }
     nesso.refused = None;
-    let change = move || link::change(&folder, &link::program()?, install);
+    let data = nesso.data_folder();
+    let change = move || {
+        let Some(folder) = command_folder(&data) else {
+            return Ok(());
+        };
+        #[cfg(windows)]
+        return link::windows::change(&folder, install);
+        #[cfg(not(windows))]
+        link::change(&folder, &link::program()?, install)
+    };
     nesso.work("nesso command", change, |nesso, changed, _| {
         nesso.agents.linking = false;
         if let Err(error) = changed {

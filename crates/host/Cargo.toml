@@ -18,6 +18,7 @@ rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"
 serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 
 [target.'cfg(windows)'.dependencies]
+rune-core.workspace = true
 uds_windows = "1.2.1"
 
 [dev-dependencies]

@@ -159,6 +159,8 @@ Errors are like the core's, with more codes, all in the host's `ErrorCode`. They
 
 **On Windows**, Nesso supports Windows 11 x64, version 24H2 or later. Older x64 versions are untested and may work, but show a console when launched from File Explorer. One MSVC executable, `nesso.exe`, serves the window and terminal. It keeps the console subsystem so a shell waits for it (also without arguments) and Ctrl+C reaches it. The `detached` manifest policy lets it open without a console from File Explorer.
 
+Settings → Agents adds the registered Setup folder to the current user's `Path`. It keeps the registry type and the other entries as written, then tells Windows that the environment changed. Remove it there before uninstalling: Rune Setup doesn't manage `Path`, and has no hook that runs after a successful uninstall.
+
 **Between the terminal and the window** there is a local socket, `nesso.sock`, in the data folder. The terminal sends its arguments as a line of JSON and gets a line of `{ "ok": text }` or `{ "error": text }`, so it needn't wait for the socket to close. At EOF it still accepts complete JSON from an older window. Unix restricts the socket to its owner. On Windows it inherits the folder's permissions, private by default. A custom `NESSO_DATA` must be on local NTFS and readable and writable only by trusted accounts: reads expose the document and backups, and writing to the socket allows agent commands. The Windows socket path must fit in 107 UTF-8 bytes.
 
 - Windows reads the reply without blocking the socket: a blocking read can miss a window closing before it answers.
@@ -210,7 +212,9 @@ Settings, from a trial that killed the process, filled the disk, and pulled it o
 
 ### Files
 
-The data folder is `nesso-rune`, in `~/Library/Application Support` on macOS, `%LOCALAPPDATA%` on Windows, and `~/.local/share` on Linux: the current Nesso already uses `nesso`. `NESSO_DATA` names another one, for example to try something without touching real data. A debug build opens only that one, and otherwise says to set it: agents run such builds all the time, and must not reach the real document by mistake. `data_folder` gives the answer to whoever opens the document. `previous_folder` does the same for the backups to import: on Windows the old app uses `%APPDATA%\nesso`. With `NESSO_DATA` the import looks in `previous` inside that folder, so trying it never finds real backups by itself.
+The data folder is `nesso-rune`, in `~/Library/Application Support` on macOS and `~/.local/share` on Linux: the current Nesso already uses `nesso`. Windows uses `%USERPROFILE%\Nesso`, outside the install and the AppData a Store app loses on uninstall, with no migration. New folders inherit the profile's permissions for the user, SYSTEM, and administrators. In an existing folder, Nesso uses its own files and leaves unrelated files alone.
+
+`NESSO_DATA` names another data folder, for example to try something without touching real data. Debug builds require it so they never open the real document by default. `previous_folder` finds backups to import: on Windows the old app uses `%APPDATA%\nesso`. With `NESSO_DATA` the import looks in `previous` inside that folder.
 
 ```
 nesso.db                                      the document
@@ -408,7 +412,7 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 
 `crates/app` is the program, `nesso`. Without arguments, or with Rune's, such as `--scene`, it opens the window; otherwise it is the CLI, which would be no lighter as a program of its own, since running plugins requires Rune. `NESSO_DATA=/some/folder cargo run -p nesso-app` opens it on another document.
 
-`rune bundle -p nesso-app` makes the app to install, `target/bundle/Nesso Next.app`. The name, the id, and the green icon, set in `crates/app/Cargo.toml`, keep it apart from the current Nesso, so both can be installed. It is signed only for the computer that makes it. The one of a release is built by `.github/workflows/release.yml`, only for Apple silicon, and approved by Apple. It ignores `--scene` and opens the real document, so agents don't open it.
+`rune bundle -p nesso-app` makes the Mac app to install, `target/bundle/Nesso Next.app`. The name, the id, and the green icon keep it apart from the current Nesso, so both can be installed. A local Mac build is signed only for the computer that makes it. `.github/workflows/release.yml` builds the Apple silicon app for approval by Apple and Rune's unsigned per-user Setup for Windows. The draft becomes visible only after both platforms and their feeds are ready. Release builds ignore `--scene`, so agents don't open them.
 
 | Rule | Checked by |
 |---|---|
@@ -419,10 +423,12 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 
 `rune-update` looks for a new version, downloads it, checks it, and puts it in place of the app. `updates.rs` only connects it to the window.
 
-- **Apple's signature is the only proof of who made an update.** Before opening it, the app wants it signed by our team, approved by Apple, with its own id, and with the version that `latest.json` promises, newer than its own. So `latest.json` has no signature, and there is no key of ours to keep: whoever changed it could at most hide a new version.
-- **Only a copy signed by our team updates itself.** One made on a computer never looks for updates, or a release would take the place of what is being tried.
+- **On macOS, Apple's signature is the proof.** The app must be signed by our team, approved by Apple, with its own id and a newer version matching `latest.json`. Only a copy signed by our team can replace itself.
+- **On Windows, Ed25519 is the proof.** `latest-windows.json` signs the ZIP's version, sequence and digest. The signing step checks that the secret seed matches the primary pin and that there is a distinct spare pin. The spare seed stays offline. The sequence follows the app version and is kept outside the install folder. Only a registered Rune Setup copy with its receipt offers in-app updates. If replacement is blocked, it can offer the official download page. A bad signature is an error.
 - **Only the window updates, never a command.** A command must not use the network without being asked, nor find another version under it halfway. "Restart" isn't a command either: it would let an agent close the window while the person writes.
 - **"Restart" quits as the person would.** The update starts only once the document is saved and closed (`Phase::Closed`). If saving fails, the app stays open and the update waits. If the update can't start, the document opens again.
+- **Close Nesso before running Setup or its uninstaller by hand.** Rune may stop a running copy after waiting for it to close. An update replaces the whole program folder, and uninstall removes it. Any document or backups saved inside that folder go with it.
+- **Windows Setup has no window of its own.** It installs and opens Nesso. If it fails after a double-click in Explorer, it shows no error. The Windows version requirement is on the release page and in the README.
 - **The news** are in `crates/app/news`, one file for each language, and a test wants every version in all of them. The app shows them, and a release takes its notes from there. A toast offers them once, when `window.json` has another version: it doesn't open them, because who has just restarted wants to go on with what they were doing.
 - **Commands go on while the app is replaced.** They run the same program, which `rune-update` would otherwise stop.
 - **An update can come with a document it can't open,** until this app replaces the current Nesso.

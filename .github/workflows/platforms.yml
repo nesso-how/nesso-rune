@@ -31,7 +31,7 @@ jobs:
     needs: changed
     if: needs.changed.outputs.run == 'true'
     runs-on: windows-latest
-    timeout-minutes: 35
+    timeout-minutes: 55
     env:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_DEV_DEBUG: 0
@@ -43,8 +43,22 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo build --locked -p nesso-app
+      - name: Install Rune's bundler and update signer
+        shell: bash
+        run: |
+          revision=$(sed -n 's/^rune = .*rev = "\([0-9a-f]*\)".*/\1/p' Cargo.toml)
+          cargo install --locked --git https://github.com/anomalyco/rune --rev "$revision" rune-cli
+          cargo install --locked --git https://github.com/anomalyco/rune --rev "$revision" rune-update --features manifest-sign --bin rune-update-sign
       - timeout-minutes: 2
         run: .github/workflows/windows-smoke.ps1
+      - name: Install, update and uninstall Nesso
+        timeout-minutes: 8
+        run: .github/workflows/windows-install.ps1
+      - if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-settings
+          path: nesso-settings.png
       - if: ${{ !cancelled() }}
         timeout-minutes: 15
         env:

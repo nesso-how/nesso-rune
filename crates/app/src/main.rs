@@ -71,6 +71,8 @@ fn main() -> ExitCode {
     // First, because the new version starts as a helper that puts itself in place of this one.
     #[cfg(target_os = "macos")]
     rune_update::macos::run_if_asked(|| None);
+    #[cfg(windows)]
+    updates::windows::dispatch();
     if let Some(args) = cli::args() {
         return cli::run(args);
     }

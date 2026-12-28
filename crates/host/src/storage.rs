@@ -30,7 +30,10 @@ use writer::{Clock, Message, Writer};
 /// Where the document is, unless `NESSO_DATA` names another folder. A debug build has only that
 /// one, so work on the app never opens a real document by mistake.
 pub fn data_folder() -> Result<PathBuf, Error> {
-    // The current Nesso already uses `nesso`.
+    #[cfg(windows)]
+    let real = || real_folder("Nesso", "", "USERPROFILE");
+    // The current Nesso already uses `nesso` on macOS and Linux.
+    #[cfg(not(windows))]
     let real = || real_folder("nesso-rune", ".local/share", "LOCALAPPDATA");
     chosen_folder().map_or_else(real, Ok)
 }
