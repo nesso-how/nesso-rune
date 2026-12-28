@@ -60,7 +60,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: windows-settings
-          path: ${{ runner.temp }}/nesso-settings.png
+          path: nesso-settings.png
       - if: ${{ !cancelled() && github.event_name != 'push' }}
         timeout-minutes: 15
         env:

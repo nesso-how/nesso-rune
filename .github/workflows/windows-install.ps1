@@ -101,7 +101,7 @@ try {
     Wait-For 'PATH installation' { $user.GetValue('Path', $null, 'DoNotExpandEnvironmentNames') -ceq "$base;$root" }
     if ($user.GetValueKind('Path') -ne 'ExpandString') { throw 'PATH type changed' }
     Wait-Text 'Installed in'
-    rune inspect --socket $env:RUNE_INSPECT_SOCKET snap "$env:RUNNER_TEMP/nesso-settings.png" | Out-Null
+    rune inspect --socket $env:RUNE_INSPECT_SOCKET snap nesso-settings.png | Out-Null
     Click 'The nesso command in the terminal: Remove'
     Wait-For 'PATH removal' { $user.GetValue('Path', $null, 'DoNotExpandEnvironmentNames') -ceq $base }
     Wait-Text 'Agents need it to find Nesso'
