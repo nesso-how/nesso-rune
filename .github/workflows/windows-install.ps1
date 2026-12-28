@@ -26,7 +26,7 @@ function Wait-Text($text) { rune inspect --socket $env:RUNE_INSPECT_SOCKET wait 
 function Run-Note($code) { $code | & $nesso run --as smoke | ConvertFrom-Json }
 
 $scratch = Join-Path ([IO.Path]::GetTempPath()) 'nesso-install-smoke'
-$data = "$scratch/Nesso"
+$data = Join-Path $env:USERPROFILE 'Nesso'
 $feed = "$scratch/feed"
 $manifest = 'crates/app/Cargo.toml'
 $cargo = Get-Content $manifest -Raw
@@ -57,9 +57,8 @@ try {
     $server = Start-Process python -ArgumentList "-m http.server 18902 --bind 127.0.0.1 --directory `"$feed`"" -PassThru
     Wait-For 'local update feed' { Test-NetConnection 127.0.0.1 -Port 18902 -InformationLevel Quiet -WarningAction SilentlyContinue }
 
+    $env:NESSO_DATA = $data
     & "$scratch/v1/nesso-windows-x86_64-setup.exe" --quiet --no-launch
-    $env:USERPROFILE = $scratch
-    $env:NESSO_DATA = ''
     $env:NESSO_LANGUAGE = 'en'
     New-Item $data -ItemType Directory | Out-Null
     Set-Content "$data/unrelated.txt" 'keep me'

@@ -1,25 +1,22 @@
 use crate::news::VERSION;
 use rune_update::{
-    apply::parse_windows_apply_argv,
     config::UpdaterConfig,
-    engine::UpdateEngine,
-    feed::{CheckCtx, FeedOutcome, StaticJsonFeed},
-    model::{BuildChannel, Checksum, InstallKind, TargetArch, TargetOs, TargetPlatform},
+    feed::StaticJsonFeed,
+    model::Checksum,
     platform::Platform,
     service::MakePlatform,
-    store::{FileUpdateStore, MemoryUpdateStore, UpdateStore},
+    store::{FileUpdateStore, UpdateStore},
     transport::UreqTransport,
     trust::{SignatureMode, TrustPolicy, WindowsPublisherPolicy},
     win_install::{self, InstallLocation, ProductSpec, has_receipt, installed_root, same_path},
     windows::{
-        WindowsOptions, WindowsPlatform, receipt,
-        supervisor::{SupervisorConfig, run_apply_args},
+        WindowsOptions, WindowsPlatform,
+        supervisor::{SupervisorConfig, run_if_asked_with},
     },
 };
 use std::{
-    env, fs,
+    env,
     path::{Path, PathBuf},
-    process,
     sync::Arc,
 };
 
@@ -62,9 +59,6 @@ fn product() -> ProductSpec {
     let mut spec =
         ProductSpec::new("Nesso Next", ID, EXE, VERSION).with_app_artifact(APP, ARTIFACT);
     spec.scheme.clear();
-    if let Some(home) = env::var_os("USERPROFILE").map(PathBuf::from) {
-        spec.protected_data_dirs.push(home.join("Nesso"));
-    }
     spec.protected_data_dirs.extend(
         nesso_host::storage::data_folder()
             .ok()
@@ -86,55 +80,12 @@ pub(crate) fn owned_install(exe: &Path) -> Option<PathBuf> {
 }
 
 pub(crate) fn dispatch() {
-    let args: Vec<_> = env::args_os().skip(1).collect();
-    match args.first().and_then(|arg| arg.to_str()) {
-        Some("--verify-windows-update") if args.len() == 2 => {
-            match verify_manifest(Path::new(&args[1])) {
-                Ok(()) => process::exit(0),
-                Err(why) => {
-                    eprintln!("{why}");
-                    process::exit(1);
-                }
-            }
-        }
-        Some("--apply-update") => process::exit(apply(&args).unwrap_or(1)),
-        _ => win_install::run_if_asked_with_product(|| Some(product()), || None),
-    }
-}
-
-// The supervisor swaps the paths it is given; only hand it Rune's persisted, verified stage.
-fn apply(args: &[std::ffi::OsString]) -> Option<i32> {
-    let args = parse_windows_apply_argv(args)?;
-    credentials()?;
-    let root = owned_install(&args.root.join(EXE))?;
-    let updates = updates_dir()?;
-    if !same_path(&args.root, &root)
-        || !same_path(&args.updates, &updates)
-        || args.exe != EXE
-        || args.version != VERSION
-    {
-        return None;
-    }
-    let store = store(&updates);
-    let staged = receipt::staged_dir_if_matches_channel(
-        &root,
-        EXE,
-        None,
-        &args.version,
-        &args.sha256,
-        Some(CHANNEL),
-        store.as_ref(),
-    )?;
-    same_path(&staged, &args.staged).then(|| {
-        run_apply_args(
-            &args,
-            &SupervisorConfig {
-                product: Some(product()),
-                store: Some(store),
-                ..SupervisorConfig::default()
-            },
-        )
-    })
+    run_if_asked_with(|| SupervisorConfig {
+        product: Some(product()),
+        store: updates_dir().as_deref().map(store),
+        ..SupervisorConfig::default()
+    });
+    win_install::run_if_asked_with_product(|| Some(product()), || None);
 }
 
 fn feed(url: &str) -> StaticJsonFeed {
@@ -154,45 +105,7 @@ fn trust(keys: [[u8; 32]; 2]) -> TrustPolicy {
     }
 }
 
-// Rune's signing CLI makes manifests but cannot check them against the app's pins.
-fn verify_manifest(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let keys =
-        public_keys(PRIMARY, SPARE).ok_or("configure two distinct Windows update public keys")?;
-    let body = fs::read_to_string(path)?;
-    let feed = Arc::new(feed(FEED));
-    let transport = Arc::new(UreqTransport::new());
-    let ctx = CheckCtx {
-        transport: transport.as_ref(),
-        platform: TargetPlatform {
-            os: TargetOs::Windows,
-            arch: TargetArch::X86_64,
-            install: InstallKind::WindowsBundle,
-        },
-        current_version: "",
-        installed_sha256: None,
-        build_channel: BuildChannel::Stable,
-        feed_channel: CHANNEL,
-        rollout_bucket: 0,
-        preferred_targets: &[TARGET],
-        cache: None,
-    };
-    let FeedOutcome::Available(candidate) = feed.parse_body(&body, &ctx, false)? else {
-        return Err("manifest has no Windows x64 update".into());
-    };
-    if candidate.offer.version != VERSION {
-        return Err(format!("manifest version must match Nesso {VERSION}").into());
-    }
-    UpdateEngine::new(
-        UpdaterConfig::new("Nesso Next", VERSION).with_trust(trust(keys)),
-        feed,
-        transport,
-        Arc::new(MemoryUpdateStore::default()),
-    )
-    .verify_candidate(&candidate, None)?;
-    Ok(())
-}
-
-fn store(dir: &Path) -> Arc<FileUpdateStore> {
+fn store(dir: &Path) -> Arc<dyn UpdateStore> {
     Arc::new(FileUpdateStore::new(dir.join("updater-store.json")))
 }
 

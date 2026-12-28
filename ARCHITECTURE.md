@@ -214,7 +214,7 @@ Settings, from a trial that killed the process, filled the disk, and pulled it o
 
 The data folder is `nesso-rune`, in `~/Library/Application Support` on macOS and `~/.local/share` on Linux: the current Nesso already uses `nesso`. Windows uses `%USERPROFILE%\Nesso`, outside the install and the AppData a Store app loses on uninstall, with no migration. New folders inherit the profile's permissions for the user, SYSTEM, and administrators. In an existing folder, Nesso uses its own files and leaves unrelated files alone.
 
-`NESSO_DATA` names another data folder, for example to try something without touching real data. A debug build normally requires it: agents run such builds all the time and must not reach the real document by mistake. The Windows installation test can instead use a fake profile under the runner's temp directory. `previous_folder` finds backups to import: on Windows the old app uses `%APPDATA%\nesso`. With `NESSO_DATA` the import looks in `previous` inside that folder.
+`NESSO_DATA` names another data folder, for example to try something without touching real data. Debug builds require it so they never open the real document by default. `previous_folder` finds backups to import: on Windows the old app uses `%APPDATA%\nesso`. With `NESSO_DATA` the import looks in `previous` inside that folder.
 
 ```
 nesso.db                                      the document
@@ -424,7 +424,7 @@ cargo run -p nesso-ui --example gallery -- --scene tree --settle --snap tree.png
 `rune-update` looks for a new version, downloads it, checks it, and puts it in place of the app. `updates.rs` only connects it to the window.
 
 - **On macOS, Apple's signature is the proof.** The app must be signed by our team, approved by Apple, with its own id and a newer version matching `latest.json`. Only a copy signed by our team can replace itself.
-- **On Windows, Ed25519 is the proof.** `latest-windows.json` signs the ZIP's version, sequence and digest. Publication checks the app's two pins; the primary seed is a signing secret and the spare stays offline. The sequence follows the app version and is kept outside the install folder. Only a registered Rune Setup copy with its receipt can update. If replacement is blocked, it can offer the official download page. A bad signature is an error.
+- **On Windows, Ed25519 is the proof.** `latest-windows.json` signs the ZIP's version, sequence and digest. The signing step checks that the secret seed matches the primary pin and that there is a distinct spare pin. The spare seed stays offline. The sequence follows the app version and is kept outside the install folder. Only a registered Rune Setup copy with its receipt offers in-app updates. If replacement is blocked, it can offer the official download page. A bad signature is an error.
 - **Only the window updates, never a command.** A command must not use the network without being asked, nor find another version under it halfway. "Restart" isn't a command either: it would let an agent close the window while the person writes.
 - **"Restart" quits as the person would.** The update starts only once the document is saved and closed (`Phase::Closed`). If saving fails, the app stays open and the update waits. If the update can't start, the document opens again.
 - **Close Nesso before running Setup or its uninstaller by hand.** Rune may stop a running copy after waiting for it to close. Ordinary uninstall leaves the document in place.

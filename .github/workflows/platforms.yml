@@ -1,6 +1,8 @@
 name: Windows and macOS
 
 on:
+  push:
+    branches: [feat/windows-install]
   schedule:
     - cron: '23 3 * * *'
   workflow_dispatch:
@@ -67,7 +69,7 @@ jobs:
 
   macos:
     needs: changed
-    if: needs.changed.outputs.run == 'true'
+    if: needs.changed.outputs.run == 'true' && github.event_name != 'push'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v6
