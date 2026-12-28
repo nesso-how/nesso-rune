@@ -8,6 +8,7 @@ use super::{Asked, Candidate, Request, denied, failure, refuse};
 use crate::{
     Choices, Error, ErrorCode, Plugins, Sources,
     agents::{Access, access, agents, caller, read_only},
+    display_path,
     plugins::is_off,
     storage::Storage,
 };
@@ -260,7 +261,7 @@ impl Waiting {
         let answer = result.map(|()| {
             format!(
                 "The open Nesso now has {id} as it is in {}. After a change, run this again",
-                agreed.folder.display()
+                display_path(&agreed.folder)
             )
         });
         self.reply(answer, None);

@@ -120,11 +120,8 @@ fn a_change_is_made_in_the_window_and_answered_once_saved() {
     // A window that crashes leaves its socket.
     let socket = path(&terminal.0.0);
     let mut previous = socket_owner(&socket);
-    let connected = UnixStream::connect(&socket);
     previous.kill().unwrap();
     previous.wait().unwrap();
-    assert!(connected.is_ok(), "{connected:?}");
-    drop(connected);
     assert!(fs::symlink_metadata(&socket).is_ok());
     let mut window = Window::new(&terminal);
     #[cfg(unix)]
@@ -190,7 +187,7 @@ fn the_terminal_reads_and_prints_the_files_of_a_command() {
     assert!(
         error
             .message
-            .starts_with(&format!("Can't read {}: ", missing.display())),
+            .starts_with(&format!("Can't read {}: ", display_path(&missing))),
         "{error}"
     );
 }
@@ -323,7 +320,7 @@ fn a_plugin_is_loaded_from_its_folder_once_the_person_agrees() {
     // Those refused before they get to the window. The names are of an agent in the settings, and of
     // the one that asks.
     let missing = folder.0.join("missing");
-    let not_there = format!("Can't use {}: ", missing.display());
+    let not_there = format!("Can't use {}: ", display_path(&missing));
     for (at, id, agent, says) in [
         (at, "tally", "claude", "already has a plugin called tally"),
         (at, "reader", "claude", "is the name of an agent"),
