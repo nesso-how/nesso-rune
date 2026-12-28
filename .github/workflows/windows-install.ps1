@@ -13,7 +13,7 @@ function Click($label) {
     $button = $tree.tree.elements | Where-Object { !$_.inert -and $_.label -eq $label -and $_.role -in 'button','listitem' } | Select-Object -First 1
     if (!$button) { throw "No button '$label' in the real window" }
     $x, $y, $w, $h = $button.rect
-    @{type='click'; x=$x+$w/2; y=$y+$h/2} | ConvertTo-Json -Compress | rune inspect --socket $env:RUNE_INSPECT_SOCKET input --stdin | Out-Null
+    @{type='click'; x=$x+$w/2; y=$y+$h/2} | ConvertTo-Json -Compress | rune inspect --socket $env:RUNE_INSPECT_SOCKET input --stdin @args | Out-Null
 }
 function Key($name) {
     (rune-update-sign keygen --out "$scratch/$name.seed" | Select-String '^public_key_hex: ').Line.Split(' ')[1]
@@ -108,7 +108,7 @@ try {
     [IO.File]::SetLastWriteTimeUtc("$feed/latest-windows.json", [DateTime]::UtcNow.AddSeconds(2))
     Click 'Check now'
     Wait-Text "Nesso $v2 is ready"
-    Click 'Restart'
+    Click 'Restart' --no-await-frame
     if (!$window.WaitForExit(30000)) { throw 'v1 did not close for the update' }
     Wait-For 'v2 replaced and reopened Nesso' { (Test-Path "$data/nesso.sock") -and (Test-Path $nesso) -and (Get-FileHash $nesso).Hash -eq $expectedHash }
     if ((Run-Note $note) -cne 'Survives an update') { throw 'Note not found in v2' }
