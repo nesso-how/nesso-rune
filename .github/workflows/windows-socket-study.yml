@@ -7,56 +7,35 @@ on:
 permissions:
   contents: read
 
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  RUST_BACKTRACE: 1
+
 jobs:
-  compare:
+  idle-agents:
     runs-on: windows-latest
     timeout-minutes: 55
-    strategy:
-      fail-fast: false
-      matrix:
-        mode: [newline-loaded, legacy-idle]
-    env:
-      CARGO_INCREMENTAL: 0
-      CARGO_PROFILE_DEV_DEBUG: 0
-      RUST_BACKTRACE: 1
     steps:
       - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
           prefix-key: v0-rust-windows
           add-job-id-key: false
           save-if: false
-      - run: python .github/workflows/windows-socket-study.py ${{ matrix.mode }}
+      - run: git apply --ignore-space-change .github/workflows/windows-idle-diagnostics.patch
+      - run: python -X utf8 .github/workflows/windows-socket-study.py
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: windows-socket-study-${{ matrix.mode }}
-          path: ${{ runner.temp }}/${{ matrix.mode }}/
-  mixed-update:
-    runs-on: macos-15
-    timeout-minutes: 35
-    env:
-      CARGO_INCREMENTAL: 0
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-      - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-        with:
-          save-if: false
-      - run: python3 .github/workflows/windows-socket-study.py mixed-update
+          name: windows-agent-idle
+          path: ${{ runner.temp }}/windows-agent-idle/
+
   final-window:
-    needs: [compare, mixed-update]
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
-      CARGO_INCREMENTAL: 0
-      CARGO_PROFILE_DEV_DEBUG: 0
-      RUST_BACKTRACE: 1
       RUST_TEST_THREADS: 2
     steps:
       - uses: actions/checkout@v6
@@ -68,16 +47,23 @@ jobs:
           prefix-key: v0-rust-windows
           add-job-id-key: false
           save-if: false
-      - run: git apply --unidiff-zero --ignore-space-change .github/workflows/windows-final-candidate.patch
-      - run: cargo build --locked -p nesso-app
-      - timeout-minutes: 2
-        run: .github/workflows/windows-smoke.ps1
+      - name: Build with caption color only
+        run: |
+          git restore --source=a5aa62d -- crates/ui/src/components/panel_header.rs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --locked -p nesso-app
       - name: Capture the caption color at 900x480
         timeout-minutes: 3
         run: .github/workflows/windows-caption-study.ps1 color
-      - run: git apply --unidiff-zero --ignore-space-change .github/workflows/windows-separator-candidate.patch
-      - run: cargo build --locked -p nesso-app
+      - name: Build with the separator
+        id: final-build
+        if: ${{ !cancelled() }}
+        run: |
+          git restore --source=HEAD -- crates/ui/src/components/panel_header.rs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --locked -p nesso-app
       - name: Capture the optional separator at 900x480
+        if: ${{ !cancelled() && steps.final-build.outcome == 'success' }}
         timeout-minutes: 3
         run: .github/workflows/windows-caption-study.ps1 separator
       - if: ${{ !cancelled() }}
@@ -85,6 +71,10 @@ jobs:
         with:
           name: windows-caption-900x480
           path: ${{ runner.temp }}/nesso-caption-*/desktop-*-900x480.png
-      - if: ${{ !cancelled() }}
+      - name: Smoke test PowerShell and Command Prompt
+        if: ${{ !cancelled() && steps.final-build.outcome == 'success' }}
+        timeout-minutes: 2
+        run: .github/workflows/windows-smoke.ps1
+      - if: ${{ !cancelled() && steps.final-build.outcome == 'success' }}
         timeout-minutes: 15
         run: cargo test --locked --workspace --no-fail-fast

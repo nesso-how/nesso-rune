@@ -6,7 +6,7 @@ $layout = Join-Path $env:RUNNER_TEMP 'nesso-caption-layout'
 New-Item $output, $layout -ItemType Directory -Force | Out-Null
 $env:NESSO_LANGUAGE = 'en'
 
-foreach ($scene in 'concept', 'hidden-details', 'review', 'graph') {
+function Test-HeaderLayout($scene) {
     $treePath = Join-Path $layout "$scene-$Variant.json"
     & $nesso --scene $scene --theme light --size 900x480 --settle --tree $treePath
     if ($LASTEXITCODE) { throw "Could not render the $scene header." }
@@ -16,7 +16,7 @@ foreach ($scene in 'concept', 'hidden-details', 'review', 'graph') {
     $positionsPath = Join-Path $layout "$scene-buttons.txt"
     if ($Variant -eq 'color') {
         Set-Content $positionsPath $positions
-        continue
+        return
     }
     $divider = @($tree.elements | Where-Object { $_.key -eq 'caption-divider' })
     $minimize = $buttons | Where-Object { $_.key -eq 'rune-caption-minimize' }
@@ -29,6 +29,15 @@ foreach ($scene in 'concept', 'hidden-details', 'review', 'graph') {
     if (Compare-Object (Get-Content $positionsPath) $positions) { throw "$scene header buttons moved." }
     Write-Output "$scene at 900x480: one centered separator, $gap points before the caption, buttons unmoved."
 }
+
+$layoutErrors = @(
+    foreach ($scene in 'concept', 'hidden-details', 'review', 'graph') {
+        try {
+            # Keep the pictures even if an automated layout comparison fails.
+            Test-HeaderLayout $scene | Out-Host
+        } catch { $_ }
+    }
+)
 
 # Reuse the native desktop probe's window declarations.
 $probe = git show d6a37d2:.github/workflows/windows-visual.ps1 | Out-String
@@ -86,4 +95,5 @@ foreach ($shot in $shots) {
         if (!$program.HasExited) { $program.Kill() }
     }
 }
+if ($layoutErrors.Count) { throw ($layoutErrors -join "`n") }
 exit 0
