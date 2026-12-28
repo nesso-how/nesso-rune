@@ -91,6 +91,7 @@ fn a_relative_data_path_with_different_case_keeps_the_computer() {
         .args([
             "--ignored",
             "--exact",
+            "--nocapture",
             "storage::tests::identity::reopen_from_data",
         ])
         .current_dir(&folder.0)
@@ -98,11 +99,11 @@ fn a_relative_data_path_with_different_case_keeps_the_computer() {
         .env("NESSO_TEST_COMPUTER", computer(&data))
         .output()
         .unwrap();
-    assert!(
-        result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&result.stdout)
-    );
+    let stdout = String::from_utf8_lossy(&result.stdout);
+    let reopened = stdout
+        .lines()
+        .any(|line| line == "reopened with the same computer");
+    assert!(result.status.success() && reopened, "{stdout}");
 }
 
 #[cfg(windows)]
@@ -124,6 +125,7 @@ fn reopen_from_data() {
     let error = database::read(&other).unwrap_err();
     assert_eq!(error.code, ErrorCode::InUse);
     storage.close_well();
+    println!("\nreopened with the same computer");
 }
 
 #[cfg(windows)]

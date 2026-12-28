@@ -528,7 +528,7 @@ fn a_document_has_one_owner() {
     storage.close_well();
 
     let mut other = Child::start("a_child_writes", &folder);
-    other.line();
+    other.line().expect("the child must save a batch");
     assert_eq!(folder.refused(), ErrorCode::InUse);
     other.kill();
     folder.open().unwrap().close_well();

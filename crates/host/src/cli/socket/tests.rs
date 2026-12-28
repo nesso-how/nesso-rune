@@ -4,7 +4,10 @@ use crate::storage::tests::Folder;
 use crate::{Agreed, Sources};
 use nesso_core::Types;
 use rune_psychoscript::ScriptOptions;
-use std::process::{Child, Command, Stdio};
+use std::{
+    process::{Child, Command, Stdio},
+    time::Instant,
+};
 
 const CREATE: &[&str] = &["concept", "create", "--name", "Sleep", "--as"];
 const NAMES: &str = "nesso.list('concept').map((it) => it.fields.name)";
@@ -466,4 +469,17 @@ fn a_window_that_ends_during_a_change_leaves_a_doubt() {
     let error = answer.unwrap_err();
     assert_eq!(error.code, ErrorCode::WindowClosed);
     assert!(error.message.contains("check whether"), "{error}");
+}
+
+#[test]
+fn who_finds_the_document_in_use_waits_for_it() {
+    let terminal = Terminal::new();
+    let storage = terminal.0.open().unwrap();
+    let start = Instant::now();
+    let answer = meanwhile(&terminal, &["run", "-e", NAMES, "--as", "reader"], || {
+        thread::sleep(Duration::from_millis(200));
+        drop(storage);
+    });
+    assert_eq!(answer, Ok(Ok("[]".into())));
+    assert!(start.elapsed() >= Duration::from_millis(200));
 }

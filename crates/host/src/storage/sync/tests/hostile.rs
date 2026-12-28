@@ -165,7 +165,11 @@ fn only_plain_files_with_exact_names_are_read() {
     large.set_len((256 << 20) + 1).unwrap();
     drop(large);
     two.round();
-    assert!(matches!(two.delay(), Some(Delay::Damaged { .. })));
+    let delay = two.delay();
+    assert!(
+        matches!(&delay, Some(Delay::Damaged { reason, .. }) if reason == "it is too large"),
+        "{delay:?}"
+    );
     fs::remove_file(&path).unwrap();
     fs::create_dir(&path).unwrap();
     two.round();

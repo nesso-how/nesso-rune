@@ -64,27 +64,6 @@ fn no_scene(_: &Trial, _: &str) -> Result<Tried, Error> {
 }
 
 #[test]
-fn who_finds_the_document_in_use_waits_for_it() {
-    use std::{
-        thread,
-        time::{Duration, Instant},
-    };
-    let terminal = Terminal::new();
-    let storage = terminal.0.open().unwrap();
-    let delay = Duration::from_millis(200);
-    let start = Instant::now();
-    let answer = thread::scope(|scope| {
-        let command =
-            scope.spawn(|| terminal.run(&["run", "-e", "nesso.list('concept')", "--as", "reader"]));
-        thread::sleep(delay);
-        drop(storage);
-        command.join().unwrap()
-    });
-    assert_eq!(answer, Ok(json!([])));
-    assert!(start.elapsed() >= delay);
-}
-
-#[test]
 fn with_the_window_closed_an_agent_only_reads() {
     let terminal = Terminal::new();
     let mut storage = terminal.0.open().unwrap();
