@@ -1,19 +1,36 @@
-param([switch]$Child)
+param([switch]$Child, [switch]$Hidden)
 $ErrorActionPreference = 'Stop'
 $directory = Join-Path $env:RUNNER_TEMP 'nesso-detached-probe'
 $log = Join-Path $directory 'results.txt'
 
-if ($Child) {
-    try {
-        Add-Type @'
+if ($Child -or $Hidden) {
+    Add-Type @'
 using System;
 using System.Runtime.InteropServices;
 public static class ProbeConsole {
+    [DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
     [DllImport("kernel32.dll")] public static extern uint GetConsoleProcessList(uint[] ids, uint length);
     [DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(IntPtr callback, bool ignore);
     [DllImport("kernel32.dll")] public static extern bool GenerateConsoleCtrlEvent(uint control, uint group);
 }
 '@
+}
+if ($Hidden) {
+    try {
+        $window = [ProbeConsole]::GetConsoleWindow()
+        if ($window -ne [IntPtr]::Zero -and [ProbeConsole]::IsWindowVisible($window)) {
+            throw 'The background process displayed a console window.'
+        }
+        Add-Content "$directory\starter.txt" "Hidden subprocess: no visible console (window handle $window)." -Encoding UTF8
+        exit 0
+    } catch {
+        Add-Content "$directory\starter.txt" ($_ | Out-String) -Encoding UTF8
+        exit 1
+    }
+}
+if ($Child) {
+    try {
         $ids = [uint[]]::new(8)
         if ([ProbeConsole]::GetConsoleProcessList($ids, $ids.Length) -ne 1 -or $ids[0] -ne $PID) {
             throw 'The probe does not own an isolated console.'
@@ -83,9 +100,10 @@ fn main() {
             assert_eq!(io::stdin().read_to_end(&mut input).unwrap(), 0);
             writeln!(io::stdout(), "è日本").unwrap();
             writeln!(io::stderr(), "è日本").unwrap();
-            assert!(Command::new(exe.with_file_name("control.exe")).arg("hidden").creation_flags(0x0800_0000).status().unwrap().success());
+            assert!(Command::new(env::var_os("PROBE_PWSH").unwrap())
+                .args(["-NoProfile", "-File"]).arg(env::var_os("PROBE_SCRIPT").unwrap()).arg("-Hidden")
+                .creation_flags(0x0800_0000).status().unwrap().success());
         }
-        "hidden" => assert_eq!(tty, [false; 3]),
         "tty" => {
             assert_eq!(tty, [true; 3]);
             writeln!(io::stdout(), "OUTè日本").unwrap();
@@ -114,12 +132,14 @@ if ($LASTEXITCODE) { throw 'Control probe did not build.' }
 rustc --edition 2024 --cfg starter "$directory\probe.rs" -o "$directory\starter.exe"
 if ($LASTEXITCODE) { throw 'Explorer-like starter did not build.' }
 
+$env:PROBE_PWSH = Join-Path $PSHOME 'pwsh.exe'
+$env:PROBE_SCRIPT = $PSCommandPath
 $starter = Start-Process "$directory\starter.exe" -ArgumentList start -PassThru
 if (!$starter.WaitForExit(15000)) { $starter.Kill($true); throw 'Explorer-like launch timed out.' }
 Get-Content "$directory\starter.txt"
 Write-Output "Manifest setting embedded: $([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$directory\probe.exe")).Contains('consoleAllocationPolicy'))"
 if ($starter.ExitCode) { throw "Explorer-like launch failed with $($starter.ExitCode)." }
-Write-Output 'Explorer-like launch: unmodified console executable obtained a console; detached executable and hidden child did not. Null streams were usable.'
+Write-Output 'Explorer-like launch: unmodified console executable obtained a console; detached executable had usable null streams.'
 
 Push-Location $directory
 try {
