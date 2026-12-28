@@ -73,30 +73,17 @@ fn test_command(folder: &Path) -> String {
     if !cfg!(windows) {
         return format!("nesso plugin test {folder:?}");
     }
-    // PowerShell and cmd expand different characters even within double quotes.
-    if folder.contains(['$', '`', '%', '!', '"', '“', '”', '„', '‟']) {
-        return format!("nesso plugin test .\nRun it from this folder:\n{folder}");
-    }
     // A final backslash would escape the closing quote in native argument parsing.
-    let end = if folder.ends_with('\\') { "." } else { "" };
-    format!("nesso plugin test \"{folder}{end}\"")
+    let folder = folder.trim_end_matches('\\');
+    format!("nesso plugin test \"{folder}\"")
 }
 
 #[cfg(all(test, windows))]
 #[test]
 fn plugin_test_commands_can_be_pasted_into_windows_shells() {
-    let command = |folder| test_command(Path::new(folder));
     assert_eq!(
-        command(r"\\?\C:\My plugins\reading-list"),
+        test_command(Path::new(r"\\?\C:\My plugins\reading-list\")),
         r#"nesso plugin test "C:\My plugins\reading-list""#
-    );
-    assert_eq!(
-        command(r"C:\My plugins\reading-list\"),
-        r#"nesso plugin test "C:\My plugins\reading-list\.""#
-    );
-    assert_eq!(
-        command(r"C:\$notes\reading-list"),
-        "nesso plugin test .\nRun it from this folder:\nC:\\$notes\\reading-list"
     );
 }
 

@@ -48,6 +48,8 @@ pub fn settings<S: 'static>(
         .children(rows)
         .child(spacer())
         .children(last);
+    #[cfg(windows)]
+    let list = list.scroll(ScrollSpec::default());
     let page = col()
         // Another page starts from its top.
         .key(pages.names[pages.shown].1.to_owned())

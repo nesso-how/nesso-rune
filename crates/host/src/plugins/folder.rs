@@ -139,11 +139,10 @@ impl Agreed {
         match fs::canonicalize(&self.folder) {
             Ok(folder) if folder == self.folder => read(&folder),
             _ => {
-                let write = |_: &str| {
-                    let folder = display_path(&self.folder);
+                let write = |folder: &str| {
                     format!("The folder {folder} isn't there any more, or leads to another")
                 };
-                let folder = self.folder.display();
+                let folder = display_path(&self.folder);
                 Err(Error::because(ErrorCode::NoPluginFolder, folder, write))
             }
         }

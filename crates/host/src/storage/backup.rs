@@ -133,8 +133,7 @@ fn remember(folder: &Path, place: Json) -> Result<(), Error> {
 }
 
 fn no_folder(chosen: &Path) -> Error {
-    Error::because(ErrorCode::NoBackupFolder, chosen.display(), |_| {
-        let path = display_path(chosen);
+    Error::because(ErrorCode::NoBackupFolder, display_path(chosen), |path| {
         format!(
             "The folder for the backups, {path}, isn't there; connect its disk, or choose another \
              in the settings"

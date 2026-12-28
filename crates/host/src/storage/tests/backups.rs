@@ -134,7 +134,10 @@ fn without_the_chosen_folder_saving_goes_on_and_nothing_is_written_elsewhere() {
         let (mut storage, heard) = folder.open_and_listen();
         let problem = heard.recv_timeout(SOON).unwrap().backup.unwrap();
         assert_eq!(problem.code, ErrorCode::NoBackupFolder);
-        assert_eq!(problem.reason.as_deref(), disk.0.to_str());
+        assert_eq!(
+            problem.reason.as_deref(),
+            Some(crate::display_path(&disk.0).as_ref())
+        );
         apply(&mut storage, vec![rename(id('a'), "still saved")]).unwrap();
         storage.finish().unwrap();
         assert_eq!(backups(&folder.0).unwrap_err().code, problem.code);

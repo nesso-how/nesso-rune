@@ -161,7 +161,7 @@ Errors are like the core's, with more codes, all in the host's `ErrorCode`. They
 
 **Between the terminal and the window** there is a local socket, `nesso.sock`, in the data folder. The terminal sends its arguments as a line of JSON and gets a line of `{ "ok": text }` or `{ "error": text }`, so it needn't wait for the socket to close. At EOF it still accepts complete JSON from an older window. Unix restricts the socket to its owner. On Windows it inherits the folder's permissions, private by default. A custom `NESSO_DATA` must be on local NTFS and readable and writable only by trusted accounts: reads expose the document and backups, and writing to the socket allows agent commands. The Windows socket path must fit in 107 UTF-8 bytes.
 
-- Windows reads the reply without blocking the socket: a blocking read can miss a window closing before it answers. The terminal waits for the person to decide for as long as the window is open.
+- Windows reads the reply without blocking the socket: a blocking read can miss a window closing before it answers.
 - Whoever has the lock makes the socket, so there is never one of two windows. One left by a crash answers nobody, and the next window replaces it.
 - Before a change the window sends a space. So if the connection ends with nothing at all, nothing was done and the terminal tries again by itself, or stops if its agent has no permission yet; after a space it can't know, and says to check first.
 - While the document is in use and no window answers, both the terminal and a window that opens try again for ten seconds, through `when_free`: the other may be opening, closing, or running a command.

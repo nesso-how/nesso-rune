@@ -2,7 +2,7 @@
 
 use crate::{
     agents,
-    backups::{in_home, restore_key},
+    backups::restore_key,
     details,
     explorer::{self, name},
     folders, news, settings, sync, updates,
@@ -10,7 +10,7 @@ use crate::{
 };
 use nesso_core::Id;
 use nesso_host::{
-    Error, ErrorCode, display_path,
+    Error, ErrorCode,
     storage::{Backup, Choice, Linked, Recovery},
 };
 use nesso_ui::components::button::{Button, ButtonVariant};
@@ -25,10 +25,7 @@ use nesso_ui::{
 };
 use rune::{El, Tx, row};
 use serde_json::json;
-use std::{
-    collections::BTreeSet,
-    path::{Path, PathBuf},
-};
+use std::{collections::BTreeSet, path::PathBuf};
 
 /// The key of the button that replaces the document with an empty one.
 const START: &str = "start-from-empty";
@@ -487,7 +484,6 @@ pub fn explain(error: &Error, about: About) -> String {
         (ErrorCode::NewerFormat, Backup, _) => t!("error.backup-newer"),
         (ErrorCode::NewerFormat, Sync, _) => t!("sync.newer"),
         (ErrorCode::NoSharedFolder, _, Some(folder)) => {
-            let folder = display_path(Path::new(folder));
             return t!("error.no-shared-folder", folder = folder);
         }
         (ErrorCode::FolderNotReady, _, Some(reason)) => {
@@ -495,14 +491,10 @@ pub fn explain(error: &Error, about: About) -> String {
         }
         (ErrorCode::FolderNotReady, ..) => t!("sync.waiting-files"),
         (ErrorCode::NoBackupFolder, _, Some(folder)) => {
-            let folder = display_path(Path::new(folder));
             return t!("error.no-backup-folder", folder = folder);
         }
         (ErrorCode::NoPluginFolder, _, Some(folder)) => {
-            return t!(
-                "error.no-plugin-folder",
-                folder = in_home(Path::new(folder))
-            );
+            return t!("error.no-plugin-folder", folder = folder);
         }
         (ErrorCode::PluginWantsMore, _, Some(id)) => {
             return t!("error.plugin-wants-more", id = id);

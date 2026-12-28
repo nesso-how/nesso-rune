@@ -76,7 +76,10 @@ fn a_reply_is_complete_even_if_the_window_keeps_the_socket_open() {
     BufReader::new(&stream)
         .read_line(&mut String::new())
         .unwrap();
-    stream.write_all(b" {\"ok\":\"one\\ntwo\"}\n").unwrap();
+    stream.write_all(b" {\"ok\":\"one\\n").unwrap();
+    // Let Windows poll again while only the first part of the reply is available.
+    thread::sleep(Duration::from_millis(100));
+    stream.write_all(b"two\"}\n").unwrap();
     assert_eq!(
         answer.recv_timeout(SOON).expect("a reply before EOF"),
         Ok(Some(Ok("one\ntwo".into())))

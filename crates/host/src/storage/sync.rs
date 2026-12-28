@@ -478,8 +478,7 @@ fn wait(
 }
 
 fn no_folder(folder: &Path) -> Error {
-    Error::because(ErrorCode::NoSharedFolder, folder.display(), |_| {
-        let path = display_path(folder);
+    Error::because(ErrorCode::NoSharedFolder, display_path(folder), |path| {
         format!("The shared folder, {path}, isn't there; connect its disk, or choose another")
     })
 }
