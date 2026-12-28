@@ -73,7 +73,7 @@ pub fn window_header(
                 .shrink()
                 .min_w(0.0),
         )
-        .children((end > 0.0).then(|| {
+        .children((cfg!(windows) && end > 0.0).then(|| {
             // The separator takes no space from the title or actions.
             el().key("caption-divider")
                 .size(1.0, 18.0)
