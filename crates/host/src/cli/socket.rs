@@ -22,6 +22,7 @@ use std::os::unix::{
 use std::{
     fs,
     io::{self, BufRead, BufReader, Read, Write},
+    net::Shutdown,
     path::{Path, PathBuf},
     sync::mpsc::{Receiver, Sender, channel},
     thread,
@@ -170,7 +171,9 @@ fn serve(
         Err(text) => json!({ "error": text }),
     };
     stream.set_nonblocking(false)?;
-    (&stream).write_all(answer.to_string().as_bytes())
+    (&stream).write_all(answer.to_string().as_bytes())?;
+    // The terminal reads through EOF. End the reply even if the other socket handle still exists.
+    stream.shutdown(Shutdown::Write)
 }
 
 /// What a command about a plugin in a folder is for.

@@ -17,6 +17,12 @@ foreach ($page in 'settings', 'settings-plugins', 'settings-backups', 'settings-
         $name = "$page-$language"
         & $nesso --scene $page --theme light --size 900x480 --settle --snap "$output\$name.png" --tree "$output\$name.json"
         if ($LASTEXITCODE -ne 0) { throw "Could not render $name." }
+        $tree = Get-Content "$output\$name.json" -Raw | ConvertFrom-Json -AsHashtable
+        $dialog = $tree.elements | Where-Object { $_.key -eq 'settings-dialog-dialog' }
+        $minimize = $tree.elements | Where-Object { $_.key -eq 'rune-caption-minimize' }
+        if (!$dialog -or !$minimize -or $dialog.rect[1] -lt ($minimize.rect[1] + $minimize.rect[3])) {
+            throw "$name overlaps the caption buttons or is missing from the layout."
+        }
     }
 }
 $env:NESSO_LANGUAGE = 'en'

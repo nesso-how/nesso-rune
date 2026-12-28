@@ -59,7 +59,11 @@ pub fn settings<S: 'static>(
     let close = icon_button(&icons::X, pages.close).on_press(on_close);
     let close = close.build(theme).pin(None, Some(12.0), Some(12.0), None);
     let all = row().w_full().h_full().clip_rounded(16.0);
-    Dialog::new(pages.key, pages.title)
+    let dialog = Dialog::new(pages.key, pages.title);
+    // Rune draws the Windows caption buttons over the modal layer.
+    #[cfg(windows)]
+    let dialog = dialog.layer_margin(super::panel_header::HEIGHT);
+    dialog
         .width(700.0)
         .height(520.0)
         .header(false)
