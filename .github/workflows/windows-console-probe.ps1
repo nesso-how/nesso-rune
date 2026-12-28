@@ -56,17 +56,26 @@ if ($build -lt 26100) { throw 'Windows build 26100 or later is required.' }
 New-Item $directory -ItemType Directory -Force | Out-Null
 @'
 #![cfg_attr(starter, windows_subsystem = "windows")]
-use std::{env, fs, io::{self, IsTerminal, Read, Write}, os::windows::process::CommandExt, process::{self, Command}, thread, time::Duration};
+use std::{env, fs, io::{self, IsTerminal, Read, Write}, os::windows::process::CommandExt, panic, process::{self, Command}, thread, time::Duration};
 fn main() {
     let mut args = env::args_os().skip(1);
     let action = args.next().unwrap();
     let tty = [io::stdin().is_terminal(), io::stdout().is_terminal(), io::stderr().is_terminal()];
     let exe = env::current_exe().unwrap();
+    let log = exe.with_file_name("starter.txt");
+    let description = format!("{action:?} {tty:?}");
+    let note = move |line: &str| {
+        writeln!(fs::OpenOptions::new().create(true).append(true).open(&log).unwrap(), "{description} {line}").unwrap();
+    };
+    note("starting");
+    panic::set_hook(Box::new(move |info| note(&info.to_string())));
     match action.to_str().unwrap() {
         "start" => {
             assert_eq!(tty, [false; 3]);
-            assert_eq!(Command::new(exe.with_file_name("control.exe")).arg("tty").status().unwrap().code(), Some(37));
-            assert!(Command::new(exe.with_file_name("probe.exe")).arg("detached").status().unwrap().success());
+            let control = Command::new(exe.with_file_name("control.exe")).arg("tty").status().unwrap();
+            let detached = Command::new(exe.with_file_name("probe.exe")).arg("detached").status().unwrap();
+            assert_eq!(control.code(), Some(37), "unmodified console allocation");
+            assert!(detached.success(), "detached launch: {detached}");
         }
         "detached" => {
             assert_eq!(tty, [false; 3]);
@@ -106,7 +115,10 @@ rustc --edition 2024 --cfg starter "$directory\probe.rs" -o "$directory\starter.
 if ($LASTEXITCODE) { throw 'Explorer-like starter did not build.' }
 
 $starter = Start-Process "$directory\starter.exe" -ArgumentList start -PassThru
-if (!$starter.WaitForExit(15000) -or $starter.ExitCode) { throw 'Explorer-like launch failed.' }
+if (!$starter.WaitForExit(15000)) { $starter.Kill($true); throw 'Explorer-like launch timed out.' }
+Get-Content "$directory\starter.txt"
+Write-Output "Manifest setting embedded: $([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$directory\probe.exe")).Contains('consoleAllocationPolicy'))"
+if ($starter.ExitCode) { throw "Explorer-like launch failed with $($starter.ExitCode)." }
 Write-Output 'Explorer-like launch: unmodified console executable obtained a console; detached executable and hidden child did not. Null streams were usable.'
 
 Push-Location $directory
