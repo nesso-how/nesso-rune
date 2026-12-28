@@ -5,7 +5,7 @@ use nesso_core::{
     Author, Document, Field, FieldKind, Fields, Id, Name, Operation, Permissions, Record, Value,
     Visit, nesso_types,
 };
-use rusqlite::Connection;
+use rune_rand::Uuid;
 use serde_json::{Value as Json, json};
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -657,14 +657,14 @@ pub(crate) fn membership(project: &str, concept: &str) -> Id {
     format!("membership:{project}:{concept}").into()
 }
 
-/// A random UUID (version 4). SQLite takes its randomness from the system.
+/// A random UUID (version 4) from the system.
 pub(crate) fn new_id() -> Result<Id, Error> {
-    let uuid = "SELECT lower(format('%s-%s-4%s-%s%s-%s',
-        hex(randomblob(4)), hex(randomblob(2)), substr(hex(randomblob(2)), 2),
-        substr('89ab', 1 + (random() & 3), 1), substr(hex(randomblob(2)), 2),
-        hex(randomblob(6))))";
-    let id: String = Connection::open_in_memory()?.query_row(uuid, [], |row| row.get(0))?;
-    Ok(id.into())
+    let id = Uuid::new_v4().map_err(|error| {
+        Error::because(ErrorCode::Disk, error, |reason| {
+            format!("The system couldn't make a new id ({reason}); try again")
+        })
+    })?;
+    Ok(id.to_string().into())
 }
 
 #[cfg(test)]

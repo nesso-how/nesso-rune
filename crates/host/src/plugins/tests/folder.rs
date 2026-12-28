@@ -2,8 +2,9 @@
 
 use super::*;
 use crate::plugins::folder::{JOINERS, is_line, read};
+use crate::storage::tests::{link_dir, unlink_dir};
 use nesso_core::Types;
-use std::{fs, os::unix::fs::symlink, path::Path};
+use std::{fs, path::Path};
 
 fn these(names: &[&str]) -> Types {
     Types::These(names.iter().map(|&name| name.into()).collect())
@@ -224,17 +225,18 @@ fn a_folder_is_read_as_it_is_and_never_forever() {
     write(&root, "notes.md", "no");
     write(&root, ".git/hook.js", "no");
     // Links are followed, also twice to the same place.
-    symlink(root.join("lib"), root.join("again")).unwrap();
-    symlink("/none", root.join("nowhere.js")).unwrap();
+    link_dir(&root.join("lib"), &root.join("again"));
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("/none", root.join("nowhere.js")).unwrap();
     let files = read(&root).unwrap();
     let paths: Vec<_> = files.paths().collect();
     assert_eq!(paths, ["again/one.ts", "lib/one.ts", "package.json"]);
 
     // Two that go round, each through the other.
-    symlink(root.join("lib"), root.join("lib/back")).unwrap();
+    link_dir(&root.join("lib"), &root.join("lib/back"));
     let error = read(&root).unwrap_err();
     assert!(error.message.contains("remove the link"), "{error}");
-    fs::remove_file(root.join("lib/back")).unwrap();
+    unlink_dir(&root.join("lib/back"));
     for n in 0..2_000 {
         write(&root, &format!("many/{n}.txt"), "");
     }
@@ -256,13 +258,12 @@ fn a_folder_that_leads_elsewhere_is_another() {
     assert_eq!(agreed.folder, folder);
     agreed.read().unwrap();
     let link = parent.join("link");
-    symlink(&folder, &link).unwrap();
+    link_dir(&folder, &link);
     assert_eq!(Candidate::read(&link, []).unwrap().wants, agreed);
     fs::rename(&folder, parent.join("other")).unwrap();
-    for _ in 0..2 {
-        assert_eq!(agreed.read().unwrap_err().code, ErrorCode::NoPluginFolder);
-        symlink(parent.join("other"), &folder).ok();
-    }
+    assert_eq!(agreed.read().unwrap_err().code, ErrorCode::NoPluginFolder);
+    link_dir(&parent.join("other"), &folder);
+    assert_eq!(agreed.read().unwrap_err().code, ErrorCode::NoPluginFolder);
 }
 
 #[test]

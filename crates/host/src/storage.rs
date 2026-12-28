@@ -16,7 +16,6 @@ use nesso_core::{Author, Document, Name, RecordType, Transaction, Visit};
 use rusqlite::Connection;
 use std::{
     env, fs, io,
-    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -32,19 +31,14 @@ use writer::{Clock, Message, Writer};
 /// one, so work on the app never opens a real document by mistake.
 pub fn data_folder() -> Result<PathBuf, Error> {
     // The current Nesso already uses `nesso`.
-    let real = || {
-        real_folder(
-            "Library/Application Support/nesso-rune",
-            ".local/share/nesso-rune",
-        )
-    };
+    let real = || real_folder("nesso-rune", ".local/share", "LOCALAPPDATA");
     chosen_folder().map_or_else(real, Ok)
 }
 
 /// Where the previous Nesso keeps its settings, unless `NESSO_DATA` names a folder: then it is
 /// `previous` in that one, so trying the import never finds real data by itself.
 pub fn previous_folder() -> Result<PathBuf, Error> {
-    let real = || real_folder("Library/Application Support/nesso", ".config/nesso");
+    let real = || real_folder("nesso", ".config", "APPDATA");
     chosen_folder().map_or_else(real, |folder| Ok(folder.join("previous")))
 }
 
@@ -53,21 +47,30 @@ pub(crate) fn chosen_folder() -> Option<PathBuf> {
     folder.map(PathBuf::from)
 }
 
-/// A folder in the home, on macOS and elsewhere.
-fn real_folder(macos: &str, elsewhere: &str) -> Result<PathBuf, Error> {
+/// A folder in the home or the Windows profile.
+fn real_folder(name: &str, linux: &str, windows: &str) -> Result<PathBuf, Error> {
     if cfg!(debug_assertions) {
         let message = "A debug build doesn't open the real document; set NESSO_DATA to another folder, or use --scene";
         return Err(Error::new(ErrorCode::Disk, message));
     }
-    let home = env::home_dir().ok_or_else(|| {
+    let no_home = || {
         let message = "There is no home folder to keep the document in; set NESSO_DATA to a folder";
         Error::new(ErrorCode::Disk, message)
-    })?;
-    Ok(home.join(if cfg!(target_os = "macos") {
-        macos
+    };
+    if cfg!(windows) {
+        let profile = env::var_os(windows).map(PathBuf::from);
+        let profile = profile
+            .filter(|path| path.is_absolute())
+            .ok_or_else(no_home)?;
+        return Ok(profile.join(name));
+    }
+    let home = env::home_dir().ok_or_else(no_home)?;
+    let base = if cfg!(target_os = "macos") {
+        "Library/Application Support"
     } else {
-        elsewhere
-    }))
+        linux
+    };
+    Ok(home.join(base).join(name))
 }
 
 /// An open document, which nobody else can open. Edits change it in memory and enqueue writes.
@@ -104,8 +107,8 @@ pub fn when_free<T>(mut attempt: impl FnMut() -> Result<T, Error>) -> Result<T, 
 }
 
 impl Storage {
-    /// Opens the document in this folder, or creates it. If it doesn't open, nothing on disk
-    /// changes.
+    /// Opens the document in this folder, or creates it. If it doesn't open, the existing
+    /// document is left alone.
     ///
     /// `clock` gives the time in milliseconds since 1970 UTC, for the daily backup and for the marks
     /// of what changes. `on_problems` is called when they change, from the thread that writes.
@@ -117,8 +120,7 @@ impl Storage {
         fs::create_dir_all(folder)?;
         let owned = backup::own(folder)?;
         let (db, mut document) = open_owned(folder)?;
-        let file = fs::metadata(backup::database_path(folder))?;
-        let file = database::identity(file.ino(), file.created());
+        let file = database::file_identity(&backup::database_path(folder))?;
         let moved = database::moved(&db, file, &mut document)?;
         let clock: Clock = Arc::new(clock);
         let writer = Writer {

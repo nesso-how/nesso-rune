@@ -246,10 +246,8 @@ fn removal_does_not_read_an_old_file_again() {
     third(&one, &two);
 }
 
-#[cfg(unix)]
 #[test]
 fn only_the_exact_folder_of_another_computer_can_go() {
-    use std::os::unix::fs::symlink;
     let (mut one, two) = pair();
     let own = one.document().computer().clone();
     let path = one.folder_of(&two);
@@ -257,7 +255,7 @@ fn only_the_exact_folder_of_another_computer_can_go() {
     let away = Folder::new();
     let moved = away.0.join("other");
     fs::rename(&path, &moved).unwrap();
-    symlink(&moved, &path).unwrap();
+    crate::storage::tests::link_dir(&moved, &path);
     for invalid in [own, "../not-a-computer".into(), computer] {
         assert!(remove(&mut one, &invalid).is_err());
     }

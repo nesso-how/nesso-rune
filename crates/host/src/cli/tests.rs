@@ -103,6 +103,7 @@ fn asking_what_a_closed_window_shows_leaves_no_trace() {
     let before = files();
     let error = terminal.run(&["window", "--as", "reader"]).unwrap_err();
     assert_eq!((error.code, files()), (ErrorCode::WindowClosed, before));
+    assert!(error.message.contains("Nesso is closed"), "{error}");
 }
 
 #[test]

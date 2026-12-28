@@ -151,20 +151,25 @@ fn only_plain_files_with_exact_names_are_read() {
         two.round();
         assert_eq!(two.files().len(), next);
         assert_eq!(fs::read_to_string(&away).unwrap(), whole);
-        let mut new = Machine::linked();
-        let away = Folder::new();
-        symlink(&away.0, new.own_folder()).unwrap();
-        new.apply(vec![concept(id('7'), "mine")]);
-        new.round();
-        assert!(matches!(new.trouble(), Some(Trouble::Failed(_))));
-        assert_eq!(fs::read_dir(&away.0).unwrap().count(), 0);
     }
+    let mut new = Machine::linked();
+    let away = Folder::new();
+    crate::storage::tests::link_dir(&away.0, &new.own_folder());
+    new.apply(vec![concept(id('7'), "mine")]);
+    new.round();
+    assert!(matches!(new.trouble(), Some(Trouble::Failed(_))));
+    assert_eq!(fs::read_dir(&away.0).unwrap().count(), 0);
 
-    // It takes no room on disk, and is never read.
+    // A file over the limit is never read. Keep it small enough for Windows, where it may use disk.
     let large = fs::File::create(&path).unwrap();
-    large.set_len(1 << 40).unwrap();
+    large.set_len((256 << 20) + 1).unwrap();
+    drop(large);
     two.round();
-    assert!(matches!(two.delay(), Some(Delay::Damaged { .. })));
+    let delay = two.delay();
+    assert!(
+        matches!(&delay, Some(Delay::Damaged { reason, .. }) if reason == "it is too large"),
+        "{delay:?}"
+    );
     fs::remove_file(&path).unwrap();
     fs::create_dir(&path).unwrap();
     two.round();

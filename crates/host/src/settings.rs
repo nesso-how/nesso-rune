@@ -279,7 +279,7 @@ mod tests {
     fn a_plugin_in_a_folder_keeps_what_the_person_agreed_to() {
         let folder = Folder::new();
         let plan = Agreed {
-            folder: "/plan".into(),
+            folder: folder.0.join("plan"),
             read: Types::All,
             write: Types::These(["concept".into()].into()),
         };
@@ -293,7 +293,7 @@ mod tests {
         assert_eq!(chosen.folders["plan"], plan);
         assert!(chosen.off.contains("plan"));
         let expected = json!({ "plugins": { "plan": {
-            "folder": "/plan", "read": "all", "write": ["concept"], "on": false
+            "folder": plan.folder, "read": "all", "write": ["concept"], "on": false
         } } });
         assert_eq!(read(&folder.0), Ok(expected));
         // Agreeing to less takes the place of all that was there, and it stays off.
@@ -311,7 +311,8 @@ mod tests {
     #[test]
     fn a_mistake_about_a_plugin_turns_none_on_and_gives_no_more() {
         let folder = Folder::new();
-        let good = json!({ "folder": "/plan", "read": ["concept"], "write": [] });
+        let plan = folder.0.join("plan");
+        let good = json!({ "folder": plan, "read": ["concept"], "write": [] });
         let with = |name: &str, value: Json| {
             let mut wrong = good.clone();
             wrong[name] = value;
@@ -320,7 +321,7 @@ mod tests {
         for wrong in [
             json!("on"),
             json!({}),
-            json!({ "folder": "/plan", "read": ["concept"] }),
+            json!({ "folder": plan, "read": ["concept"] }),
             with("folder", json!("plan")),
             with("folder", json!(7)),
             with("read", json!("everything")),

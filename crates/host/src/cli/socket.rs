@@ -13,18 +13,21 @@ use crate::{
 };
 use nesso_core::Document;
 use serde_json::{Value as Json, json};
+#[cfg(unix)]
+use std::os::unix::{
+    fs::PermissionsExt,
+    net::{UnixListener, UnixStream},
+};
 use std::{
     fs,
     io::{self, BufRead, BufReader, Read, Write},
-    os::unix::{
-        fs::PermissionsExt,
-        net::{UnixListener, UnixStream},
-    },
     path::{Path, PathBuf},
     sync::mpsc::{Receiver, Sender, channel},
     thread,
     time::Duration,
 };
+#[cfg(windows)]
+use uds_windows::{UnixListener, UnixStream};
 
 /// What to print, as an answer or as an error.
 pub type Answer = Result<String, String>;
@@ -78,6 +81,7 @@ pub fn listen(
         _ => {}
     }
     let listener = UnixListener::bind(&path)?;
+    #[cfg(unix)]
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
     let folder = folder.to_owned();
     let accept = move || {
@@ -169,6 +173,7 @@ fn serve(
 }
 
 /// What a command about a plugin in a folder is for.
+#[cfg_attr(windows, allow(clippy::large_enum_variant))]
 pub enum AboutFolder {
     Load(Candidate),
     /// The id of the one to forget.

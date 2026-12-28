@@ -126,6 +126,19 @@ pub fn change(folder: &Path, program: &Path, install: bool) -> Result<(), Error>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_trial_never_goes_in_the_folder_of_the_system() {
+        let data = Path::new("trial").join("data");
+        let expected = cfg!(target_os = "macos").then(|| data.join("bin"));
+        assert_eq!(folder(&data), expected);
+    }
+}
+
+#[cfg(test)]
+#[cfg(unix)]
+mod unix_tests {
+    use super::*;
     use crate::storage::tests::Folder;
     use std::os::unix::fs::{PermissionsExt, symlink};
 
@@ -137,12 +150,6 @@ mod tests {
         fs::create_dir_all(program.parent().unwrap()).unwrap();
         fs::write(&program, "").unwrap();
         (folder, root.join("bin"), program)
-    }
-
-    #[test]
-    fn a_trial_never_goes_in_the_folder_of_the_system() {
-        let expected = cfg!(target_os = "macos").then(|| PathBuf::from("/none/data/bin"));
-        assert_eq!(folder(Path::new("/none/data")), expected);
     }
 
     #[test]

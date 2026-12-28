@@ -1,7 +1,7 @@
 //! The SQLite file: how it is opened, read, and written.
 //!
-//! Never open `nesso.db` with `std::fs`: closing that file would drop the lock that SQLite holds on
-//! it for the whole process.
+//! On Unix, never open `nesso.db` with `std::fs`: closing that file would drop the lock that SQLite
+//! holds on it for the whole process. On Windows those locks belong to SQLite's handle.
 
 use super::json::{self, Columns};
 use crate::{
@@ -13,10 +13,10 @@ use nesso_core::{Computer, Document, Id, Marked, Name, RecordType, Seen};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, config::DbConfig, params};
 use std::{
     collections::BTreeMap,
-    io,
+    fs, io,
     path::Path,
     sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, UNIX_EPOCH},
 };
 
 /// Goes up whenever an older Nesso couldn't read the data, so also when one of Nesso's own record
@@ -168,10 +168,36 @@ pub fn new_computer() -> Result<Computer, Error> {
     Ok(new_id()?[24..].into())
 }
 
+/// The local identity of a file, kept only in the database.
+#[cfg(unix)]
+pub fn file_identity(path: &Path) -> io::Result<Option<String>> {
+    use std::os::unix::fs::MetadataExt;
+    let file = fs::metadata(path)?;
+    Ok(identity(file.ino(), file.created()))
+}
+
+#[cfg(windows)]
+pub fn file_identity(path: &Path) -> io::Result<Option<String>> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let made = fs::metadata(path)?.created();
+    Ok((|| {
+        let made = made.ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos();
+        let computer = std::env::var("COMPUTERNAME").ok()?;
+        if made == 0 || computer.is_empty() {
+            return None;
+        }
+        let path = path.canonicalize().ok()?;
+        let mut identity = DefaultHasher::new();
+        (made, computer, path).hash(&mut identity);
+        Some(format!("{:016x}", identity.finish()))
+    })())
+}
+
 /// What no copy of the file has, even in its place: its number on the disk and when it was made.
 /// `None` where the system doesn't know when, or says zero: two disks can have the same number.
 /// Not the number of the disk, which can change each time it is connected.
-pub fn identity(number: u64, made: io::Result<SystemTime>) -> Option<String> {
+#[cfg(any(unix, test))]
+pub fn identity(number: u64, made: io::Result<std::time::SystemTime>) -> Option<String> {
     let made = made.ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos();
     (made > 0).then(|| format!("{number} {made}"))
 }

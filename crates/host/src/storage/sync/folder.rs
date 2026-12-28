@@ -186,6 +186,7 @@ pub fn write(folder: &Path, number: i64, full: bool, text: &str) -> io::Result<(
     let mut file = File::create_new(&part)?;
     file.write_all(text.as_bytes())?;
     file.sync_all()?;
+    drop(file);
     fs::rename(part, folder.join(name(number, full)))?;
     sync(folder)
 }

@@ -47,7 +47,19 @@ impl Drop for Owned {
 }
 
 pub fn own(folder: &Path) -> Result<Owned, Error> {
+    #[cfg(unix)]
     let owned = File::open(folder)?;
+    #[cfg(windows)]
+    let owned = {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Share reads and writes, but keep the name in place until the lock is released.
+        File::options()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .share_mode(0x1 | 0x2)
+            .open(folder.join("nesso.lock"))?
+    };
     match owned.try_lock() {
         Ok(()) => Ok(Owned(owned)),
         Err(TryLockError::WouldBlock) => Err(in_use()),
@@ -529,6 +541,14 @@ pub fn text(path: &Path) -> Result<&str, Error> {
 
 /// Waits until a file, or the names in a folder, are on disk; on macOS with `F_FULLFSYNC`.
 pub fn sync(path: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        if fs::metadata(path)?.is_dir() {
+            return Ok(());
+        }
+        File::options().write(true).open(path)?.sync_all()
+    }
+    #[cfg(unix)]
     File::open(path)?.sync_all()
 }
 

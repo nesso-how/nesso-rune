@@ -16,7 +16,6 @@ use std::{
     collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
-    process::Command,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         mpsc::{Receiver, RecvTimeoutError, Sender, channel},
@@ -845,14 +844,20 @@ fn delay(error: Unreadable, file: i64) -> Delay {
 
 /// What the others see this computer as.
 pub fn computer_name() -> String {
-    let (program, argument) = if cfg!(target_os = "macos") {
-        ("scutil", "--get=ComputerName")
-    } else {
-        ("uname", "-n")
+    #[cfg(windows)]
+    let name = std::env::var("COMPUTERNAME");
+    #[cfg(unix)]
+    let name = {
+        use std::process::Command;
+        let (program, argument) = if cfg!(target_os = "macos") {
+            ("scutil", "--get=ComputerName")
+        } else {
+            ("uname", "-n")
+        };
+        let arguments = argument.split('=');
+        let output = Command::new(program).args(arguments).output();
+        output.map(|it| String::from_utf8_lossy(&it.stdout).trim().to_owned())
     };
-    let arguments = argument.split('=');
-    let output = Command::new(program).args(arguments).output();
-    let name = output.map(|it| String::from_utf8_lossy(&it.stdout).trim().to_owned());
     let name = name.ok().filter(|name| file::is_name(name));
     name.unwrap_or_else(|| "?".into())
 }
