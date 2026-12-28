@@ -3,10 +3,11 @@ use rune_update::{
     apply::parse_windows_apply_argv,
     config::UpdaterConfig,
     engine::UpdateEngine,
-    feed::{CheckCtx, FeedOutcome, StaticJsonFeed},
+    feed::{CheckCtx, Feed, FeedCandidate, FeedOutcome, StaticJsonFeed, compare_semver},
     machine::Target,
     model::{
         BuildChannel, Checksum, InstallKind, PayloadFormat, TargetArch, TargetOs, TargetPlatform,
+        UpdateError,
     },
     platform::{Platform, Report},
     service::MakePlatform,
@@ -46,11 +47,9 @@ const PRIMARY: &str = "";
 const SPARE: &str = "";
 
 fn public_keys(primary: &str, spare: &str) -> Option<[[u8; 32]; 2]> {
-    let decode = |hex| Checksum::from_hex_sha256(hex).ok();
-    let Checksum::Sha256(primary) = decode(primary)? else {
-        return None;
-    };
-    let Checksum::Sha256(spare) = decode(spare)? else {
+    let [Ok(Checksum::Sha256(primary)), Ok(Checksum::Sha256(spare))] =
+        [primary, spare].map(Checksum::from_hex_sha256)
+    else {
         return None;
     };
     (primary != spare && primary != [0; 32] && spare != [0; 32]).then_some([primary, spare])
@@ -170,6 +169,36 @@ fn feed(url: &str) -> StaticJsonFeed {
         .with_preferred_targets(vec![TARGET.into()])
 }
 
+// Rune also accepts other archive formats and unsigned installer URLs. This feed is ZIP-only.
+struct ZipFeed(StaticJsonFeed);
+
+impl Feed for ZipFeed {
+    fn id(&self) -> &str {
+        self.0.id()
+    }
+
+    fn check(&self, ctx: &CheckCtx<'_>) -> Result<FeedOutcome, UpdateError> {
+        let outcome = self.0.check(ctx)?;
+        if let FeedOutcome::Available(candidate) = &outcome {
+            check_zip(candidate)?;
+        }
+        Ok(outcome)
+    }
+}
+
+fn check_zip(candidate: &FeedCandidate) -> Result<(), UpdateError> {
+    if compare_semver(&candidate.offer.version, "0.0.0").is_none()
+        || candidate.offer.payload.as_ref().is_none_or(|payload| {
+            payload.format != PayloadFormat::Zip || !matches!(payload.checksum, Checksum::Sha256(_))
+        })
+    {
+        return Err(UpdateError::verification(
+            "expected a versioned Windows x64 ZIP with a SHA-256 checksum",
+        ));
+    }
+    Ok(())
+}
+
 fn verify_manifest(path: &Path) -> Result<(), String> {
     let keys =
         public_keys(PRIMARY, SPARE).ok_or("configure two distinct Windows update public keys")?;
@@ -193,16 +222,9 @@ fn verify_manifest(path: &Path) -> Result<(), String> {
     let FeedOutcome::Available(candidate) = result else {
         return Err("manifest has no Windows x64 update".into());
     };
-    if candidate.offer.version != VERSION
-        || candidate
-            .offer
-            .payload
-            .as_ref()
-            .is_none_or(|payload| payload.format != PayloadFormat::Zip)
-    {
-        return Err(format!(
-            "manifest must name a Windows x64 ZIP for Nesso {VERSION}"
-        ));
+    check_zip(&candidate).map_err(|why| why.to_string())?;
+    if candidate.offer.version != VERSION {
+        return Err(format!("manifest version must match Nesso {VERSION}"));
     }
     UpdateEngine::new(
         UpdaterConfig::new("Nesso Next", VERSION).with_trust(trust(keys)),
@@ -227,7 +249,7 @@ pub(super) fn platform(config: &UpdaterConfig) -> (MakePlatform, Option<Arc<dyn 
         config.trust = trust(keys);
         let engine = Arc::new(UpdateEngine::new(
             config,
-            Arc::new(feed(&url)),
+            Arc::new(ZipFeed(feed(&url))),
             Arc::new(UreqTransport::new()),
             shared,
         ));

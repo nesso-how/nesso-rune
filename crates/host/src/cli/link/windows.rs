@@ -19,14 +19,11 @@ fn read_path(key: &RegKey) -> io::Result<(u32, Vec<u16>)> {
         Err(why) if why == HResult::from_win32(2) => return Ok((EXPAND_SZ, Vec::new())),
         value => value.map_err(reg_error)?,
     };
-    if !matches!(value.ty, SZ | EXPAND_SZ) || value.bytes.len() % 2 != 0 {
+    let (pairs, extra) = value.bytes.as_chunks::<2>();
+    if !matches!(value.ty, SZ | EXPAND_SZ) || !extra.is_empty() {
         return Err(io::Error::other("The user Path must be a Windows string"));
     }
-    let mut units: Vec<_> = value
-        .bytes
-        .chunks_exact(2)
-        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
-        .collect();
+    let mut units: Vec<_> = pairs.iter().copied().map(u16::from_le_bytes).collect();
     while units.last() == Some(&0) {
         units.pop();
     }

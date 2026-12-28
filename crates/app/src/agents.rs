@@ -184,7 +184,6 @@ impl Shown {
 fn command_folder(data: &Path) -> Option<PathBuf> {
     #[cfg(windows)]
     {
-        // A scene must not offer to change the user's terminal.
         let _ = data;
         std::env::current_exe()
             .ok()
