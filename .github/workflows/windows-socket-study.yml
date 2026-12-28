@@ -11,21 +11,80 @@ jobs:
   compare:
     runs-on: windows-latest
     timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [newline-loaded, legacy-idle]
     env:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_DEV_DEBUG: 0
       RUST_BACKTRACE: 1
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
           prefix-key: v0-rust-windows
           add-job-id-key: false
           save-if: false
-      - run: python .github/workflows/windows-socket-study.py
+      - run: python .github/workflows/windows-socket-study.py ${{ matrix.mode }}
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: windows-socket-study
-          path: ${{ runner.temp }}/nesso-socket-study/
+          name: windows-socket-study-${{ matrix.mode }}
+          path: ${{ runner.temp }}/${{ matrix.mode }}/
+  mixed-update:
+    runs-on: macos-15
+    timeout-minutes: 35
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - run: python3 .github/workflows/windows-socket-study.py mixed-update
+  final-window:
+    needs: [compare, mixed-update]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      RUST_BACKTRACE: 1
+      RUST_TEST_THREADS: 2
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: v0-rust-windows
+          add-job-id-key: false
+          save-if: false
+      - run: git apply --unidiff-zero --ignore-space-change .github/workflows/windows-final-candidate.patch
+      - run: cargo build --locked -p nesso-app
+      - timeout-minutes: 2
+        run: .github/workflows/windows-smoke.ps1
+      - name: Capture the caption color at 900x480
+        timeout-minutes: 3
+        run: .github/workflows/windows-caption-study.ps1 color
+      - run: git apply --unidiff-zero --ignore-space-change .github/workflows/windows-separator-candidate.patch
+      - run: cargo build --locked -p nesso-app
+      - name: Capture the optional separator at 900x480
+        timeout-minutes: 3
+        run: .github/workflows/windows-caption-study.ps1 separator
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-caption-900x480
+          path: ${{ runner.temp }}/nesso-caption-*/desktop-*-900x480.png
+      - if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: cargo test --locked --workspace --no-fail-fast

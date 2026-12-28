@@ -1,7 +1,7 @@
 use super::*;
 use crate::cli::tests::{CODE, Terminal, plugin};
 use crate::storage::tests::Folder;
-use crate::{Agreed, Sources};
+use crate::{Agreed, Sources, display_path};
 use nesso_core::Types;
 use rune_psychoscript::ScriptOptions;
 use std::{
@@ -62,6 +62,26 @@ fn meanwhile(terminal: &Terminal, args: &[&str], window: impl FnOnce()) -> Resul
         window();
         command.join().unwrap()
     })
+}
+
+#[test]
+fn a_reply_is_complete_even_if_the_window_keeps_the_socket_open() {
+    let folder = Folder::new();
+    let listener = UnixListener::bind(path(&folder.0)).unwrap();
+    let request = Request::read(vec!["window".into(), "--as=claude".into()], io::empty()).unwrap();
+    let data = folder.0.clone();
+    let (done, answer) = channel();
+    let terminal = thread::spawn(move || drop(done.send(ask(&data, &request))));
+    let (mut stream, _) = listener.accept().unwrap();
+    BufReader::new(&stream)
+        .read_line(&mut String::new())
+        .unwrap();
+    stream.write_all(b" {\"ok\":\"one\\ntwo\"}\n").unwrap();
+    assert_eq!(
+        answer.recv_timeout(SOON).expect("a reply before EOF"),
+        Ok(Some(Ok("one\ntwo".into())))
+    );
+    terminal.join().unwrap();
 }
 
 #[test]
@@ -418,10 +438,8 @@ fn code_is_never_a_flag_and_help_never_reaches_the_window() {
         let mut stream = UnixStream::connect(path(&terminal.0.0)).unwrap();
         stream.write_all(format!("{line}\n").as_bytes()).unwrap();
         let mut answer = String::new();
-        study::Reading::new(&mut stream, &terminal.0.0)
-            .unwrap()
-            .read_to_string(&mut answer)
-            .unwrap();
+        BufReader::new(&stream).read_line(&mut answer).unwrap();
+        assert!(answer.ends_with('\n'), "{answer}");
         assert!(answer.contains("run nesso in a terminal"), "{answer}");
     }
     assert!(window.arrivals.try_recv().is_err());
@@ -483,3 +501,6 @@ fn who_finds_the_document_in_use_waits_for_it() {
     assert_eq!(answer, Ok(Ok("[]".into())));
     assert!(start.elapsed() >= Duration::from_millis(200));
 }
+
+#[path = "study_cases.rs"]
+mod study_cases;

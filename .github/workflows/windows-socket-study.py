@@ -1,31 +1,35 @@
-"""Temporary comparison of the two socket handles, with a concurrent workspace test load."""
+"""Repeat native socket tests with a workspace load, or the old client on its own."""
 
 import concurrent.futures
 import json
 import os
 from pathlib import Path
+import shutil
+import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
 
-SOCKET = Path("crates/host/src/cli/socket.rs")
 FILTERS = {
     "nesso_host": "cli::socket::tests",
     "nesso": "window::tests::agents",
 }
-REPEATS = 100
-PHASE_SECONDS = 12 * 60
 TEST_SECONDS = 40
+LOAD_SECONDS = 15 * 60
 PRINT = threading.Lock()
 
 
-def build():
+def build(host_only=False):
     command = [
-        "cargo", "test", "--locked", "-p", "nesso-host", "-p", "nesso-app",
-        "--lib", "--bin", "nesso", "--no-run", "--message-format=json",
+        "cargo", "test", "--locked", "-p", "nesso-host",
+        "--lib", "--no-run", "--message-format=json",
     ]
+    expected = {"nesso_host"} if host_only else FILTERS.keys()
+    if not host_only:
+        command.extend(["-p", "nesso-app", "--bin", "nesso"])
     result = subprocess.run(command, stdout=subprocess.PIPE, timeout=1200)
     executables = {}
     for line in result.stdout.splitlines():
@@ -34,11 +38,11 @@ def build():
             print(event["message"]["rendered"] or "", end="", flush=True)
         elif event["reason"] == "compiler-artifact" and event["profile"]["test"]:
             name, path = event["target"]["name"], event["executable"]
-            if name in FILTERS and path:
+            if name in expected and path:
                 executables[name] = path
     result.check_returncode()
-    if executables.keys() != FILTERS.keys():
-        raise RuntimeError(f"Could not identify both native test executables: {executables}")
+    if executables.keys() != expected:
+        raise RuntimeError(f"Could not identify the native test executables: {executables}")
     return executables
 
 
@@ -54,15 +58,18 @@ def stop_tree(process):
 
 def run_test(command, path, env, deadline, stop, timeout=None):
     end = time.monotonic() + timeout if timeout is not None else deadline
-    with path.open("wb") as output:
-        process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT, env=env)
-        while True:
-            try:
-                return "passed" if process.wait(timeout=1) == 0 else "failed"
-            except subprocess.TimeoutExpired:
-                if time.monotonic() >= min(end, deadline) or stop.is_set():
-                    stop_tree(process)
-                    return "stopped" if stop.is_set() or deadline <= end else "hung"
+    # A test killed by the watchdog leaves files behind. Windows can reuse its PID.
+    with tempfile.TemporaryDirectory(prefix="ns", ignore_cleanup_errors=True) as folder:
+        env = dict(env, TEMP=folder, TMP=folder)
+        with path.open("wb") as output:
+            process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT, env=env)
+            while True:
+                try:
+                    return "passed" if process.wait(timeout=1) == 0 else "failed"
+                except subprocess.TimeoutExpired:
+                    if time.monotonic() >= min(end, deadline) or stop.is_set():
+                        stop_tree(process)
+                        return "stopped" if stop.is_set() or deadline <= end else "hung"
 
 
 def report(path, message):
@@ -71,113 +78,133 @@ def report(path, message):
         print(f"\n{message}: {path.name}\n" + "\n".join(tail), flush=True)
 
 
-def phase(root, label, executables, nonblocking=False, skip_shutdown=False):
-    out = root / label
-    out.mkdir()
+def phase(out, executables, names, repeats, lanes, background):
     stop = threading.Event()
-    deadline = time.monotonic() + PHASE_SECONDS
-    print(f"\n=== {label}: {REPEATS} repetitions per group, with app and host load ===", flush=True)
+    deadline = time.monotonic() + 31 * 60
+    print(f"\n=== {out.name}: {repeats} repetitions, background load={background} ===", flush=True)
 
     def tests(name, executable, first):
         counts = {"passed": 0, "failed": 0, "hung": 0, "stopped": 0}
-        env = dict(os.environ, NESSO_SOCKET_STUDY="1")
-        if nonblocking:
-            env["NESSO_SOCKET_STUDY_NONBLOCKING"] = "1"
-        if skip_shutdown:
-            env["NESSO_SOCKET_STUDY_SKIP_SHUTDOWN"] = "1"
-        command = [executable, FILTERS[name], "--test-threads", "2", "--nocapture"]
-        for repeat in range(first, REPEATS + 1, 2):
+        env = dict(os.environ)
+        if not background:
+            env["NESSO_SOCKET_STUDY"] = "1"
+        threads = "2" if background else "1"
+        command = [executable, FILTERS[name], "--test-threads", threads, "--nocapture"]
+        for repeat in range(first, repeats + 1, lanes):
             if time.monotonic() >= deadline:
                 break
             log = out / f"{name}-{repeat:03}.log"
             status = run_test(command, log, env, deadline, stop, timeout=TEST_SECONDS)
             counts[status] += 1
             if status != "passed":
-                reason = "did not exit before its deadline; last client/worker/window stages" if status == "hung" else status
-                report(log, f"{label} {name} repeat {repeat}: {reason}")
-            if repeat in (49, 50, 99, 100):
+                report(log, f"{out.name} {name} repeat {repeat}: {status}")
+            if repeat % 50 in range(lanes):
                 with PRINT:
-                    print(f"{label} {name} repeat {repeat}/{REPEATS}: {counts}", flush=True)
+                    print(f"{out.name} {name} repeat {repeat}/{repeats}: {counts}", flush=True)
         return counts
 
     def load(name, executable):
         command = [executable, "--skip", FILTERS[name], "--test-threads", "2"]
-        repeat = 0
+        counts = {"passed": 0, "failed": 0, "hung": 0, "stopped": 0}
         while not stop.is_set() and time.monotonic() < deadline:
-            repeat += 1
+            repeat = sum(counts.values()) + 1
             log = out / f"load-{name}-{repeat:03}.log"
-            status = run_test(command, log, os.environ, deadline, stop)
+            status = run_test(command, log, os.environ, deadline, stop, timeout=LOAD_SECONDS)
+            counts[status] += 1
             if status in ("failed", "hung"):
-                report(log, f"{label} background {name} repeat {repeat}: {status}")
-        return repeat
+                report(log, f"{out.name} background {name} repeat {repeat}: {status}")
+        return counts
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as executor:
-        loads = {name: executor.submit(load, name, exe) for name, exe in executables.items()}
-        focused = {
-            name: [executor.submit(tests, name, exe, first) for first in (1, 2)]
+    workers = lanes * len(names) + (len(executables) if background else 0)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as executor:
+        loads = {
+            name: executor.submit(load, name, exe)
             for name, exe in executables.items()
+            if background
+        }
+        focused = {
+            name: [executor.submit(tests, name, executables[name], first) for first in range(1, lanes + 1)]
+            for name in names
         }
         try:
             results = {}
-            for name, lanes in focused.items():
-                odd, even = (lane.result() for lane in lanes)
-                results[name] = {key: count + even[key] for key, count in odd.items()}
+            for name, futures in focused.items():
+                counts = [future.result() for future in futures]
+                results[name] = {key: sum(lane[key] for lane in counts) for key in counts[0]}
         finally:
             stop.set()
         load_runs = {name: result.result() for name, result in loads.items()}
-    summary = {"focused": results, "background_starts": load_runs}
-    print(f"{label}: {json.dumps(summary)}", flush=True)
+    summary = {"focused": results, "background": load_runs}
+    print(f"{out.name}: {json.dumps(summary)}", flush=True)
     (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
-    return results
+    return results, load_runs
 
 
-def duplicated_source(source):
-    """Reverse d6a37d2 on the instrumented file, keeping the same trace points."""
-    for shared, duplicated in (
-        ("sync::{\n        Arc,\n        mpsc::{Receiver, Sender, channel},\n    },",
-         "sync::mpsc::{Receiver, Sender, channel},"),
-        ("    let stream = Arc::new(stream);\n", ""),
-        ("BufReader::new(stream.as_ref())", "BufReader::new(&stream)"),
-        ("            let waiting = Waiting {",
-         "            let stream = stream.try_clone()?;\n            let waiting = Waiting {"),
-        ("stream: Arc::clone(&stream),", "stream,"),
-        ("stream.as_ref().write_all", "(&stream).write_all"),
-        ("stream: Arc<UnixStream>,", "stream: UnixStream,"),
-        ("let mut stream = self.stream.as_ref();", "let stream = &mut self.stream;"),
-    ):
-        if source.count(shared) != 1:
-            raise RuntimeError(f"Cannot reconstruct the pre-Arc variant at {shared!r}")
-        source = source.replace(shared, duplicated)
-    return source
+def build_old():
+    # Reuse the instrumented shared handle and blocking read from the previous comparison.
+    paths = [
+        Path("crates/host/src/cli/socket.rs"),
+        Path("crates/host/src/cli/socket/study.rs"),
+        Path("crates/host/src/cli/socket/tests.rs"),
+        Path("crates/app/src/window/tests/agents.rs"),
+    ]
+    original = {path: path.read_bytes() for path in paths}
+    try:
+        for path in paths:
+            path.write_bytes(subprocess.check_output(["git", "show", f"397deae:{path.as_posix()}"]))
+        return build()
+    finally:
+        for path, contents in original.items():
+            path.write_bytes(contents)
+
+
+def mixed_update():
+    socket = Path("crates/host/src/cli/socket.rs")
+    with tempfile.TemporaryDirectory(prefix="mixed-", dir=os.environ.get("RUNNER_TEMP")) as folder:
+        updated = Path(folder) / "updated"
+        shutil.copy2(build(host_only=True)["nesso_host"], updated)
+        original = socket.read_bytes()
+        try:
+            socket.write_bytes(subprocess.check_output(["git", "show", f"26f7878:{socket}"]))
+            old = build(host_only=True)["nesso_host"]
+        finally:
+            socket.write_bytes(original)
+        command = [
+            updated, "--ignored", "--nocapture",
+            "an_updated_terminal_or_window_can_talk_to_a_peer_from_before",
+        ]
+        with subprocess.Popen(
+            command, env=dict(os.environ, NESSO_STUDY_LEGACY_EXE=old), start_new_session=True,
+        ) as process:
+            try:
+                status = process.wait(timeout=45)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                raise
+        if status != 0:
+            raise subprocess.CalledProcessError(status, command)
 
 
 def main():
-    root = Path(os.environ["RUNNER_TEMP"]) / "nesso-socket-study"
+    mode, = sys.argv[1:]
+    if mode == "mixed-update":
+        mixed_update()
+        return
+    root = Path(os.environ["RUNNER_TEMP"]) / mode
     root.mkdir()
     print(f"Native Windows version: {sys.getwindowsversion()}", flush=True)
-    original = SOCKET.read_bytes()
-    try:
-        base = duplicated_source(SOCKET.read_text(encoding="utf-8"))
-        SOCKET.write_text(base, encoding="utf-8")
-        duplicated = phase(root, "duplicated-shutdown", build())
-    finally:
-        SOCKET.write_bytes(original)
-    shared = build()
-    shared_blocking = phase(root, "shared-blocking-shutdown", shared)
-    with_shutdown = phase(root, "shared-nonblocking-shutdown", shared, nonblocking=True)
-    without_shutdown = phase(
-        root, "shared-nonblocking-close-only", shared, nonblocking=True, skip_shutdown=True,
-    )
-
-    for label, results in (("duplicated", duplicated), ("shared blocking", shared_blocking)):
-        if not all(sum(group.values()) - group["stopped"] == REPEATS for group in results.values()):
-            raise RuntimeError(f"{label} did not finish all repetitions.")
-    for label, results in (
-        ("shared nonblocking with shutdown", with_shutdown),
-        ("shared nonblocking close only", without_shutdown),
-    ):
-        if not all(group["passed"] == REPEATS for group in results.values()):
-            raise RuntimeError(f"{label} did not pass all repetitions.")
+    if mode == "legacy-idle":
+        results, _ = phase(root, build_old(), ["nesso"], 100, lanes=1, background=False)
+        if sum(results["nesso"].values()) - results["nesso"]["stopped"] != 100:
+            raise RuntimeError("The idle comparison did not finish all repetitions.")
+    elif mode == "newline-loaded":
+        results, load_runs = phase(root, build(), FILTERS, 300, lanes=2, background=True)
+        if not all(group["passed"] == 300 for group in results.values()):
+            raise RuntimeError("The newline protocol did not pass all repetitions.")
+        if any(group["hung"] for group in load_runs.values()):
+            raise RuntimeError("A background test suite hung under load.")
+    else:
+        raise ValueError(mode)
 
 
 if __name__ == "__main__":

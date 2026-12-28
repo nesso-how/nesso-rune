@@ -21,15 +21,8 @@ pub(super) fn terminal(folder: &Folder, args: &[&str]) -> JoinHandle<Answer> {
     let args = args.iter().map(|&arg| arg.to_owned()).collect();
     let folder = folder.0.clone();
     thread::spawn(move || {
-        let study = std::env::var_os("NESSO_SOCKET_STUDY").is_some();
-        if study {
-            eprintln!(
-                "terminal thread {:?}: invoking CLI in {folder:?}",
-                thread::current().id()
-            );
-        }
         let plugins = plugins::none(Default::default(), Default::default());
-        let answer = cli::run(
+        cli::run(
             args,
             "".as_bytes(),
             || Ok(folder),
@@ -37,11 +30,7 @@ pub(super) fn terminal(folder: &Folder, args: &[&str]) -> JoinHandle<Answer> {
             plugins::bundled(),
             plugins::theme_files(),
             crate::trial::run,
-        );
-        if study {
-            eprintln!("terminal thread {:?}: CLI returned", thread::current().id());
-        }
-        answer
+        )
     })
 }
 
@@ -114,13 +103,6 @@ fn say(window: &mut Window, folder: &Folder, args: &[&str], answer: &str) -> Ans
         window.frame();
     }
     window.click(answer);
-    if std::env::var_os("NESSO_SOCKET_STUDY").is_some() {
-        eprintln!(
-            "window test {}: clicked {answer:?} in {:?}",
-            std::panic::Location::caller(),
-            folder.0
-        );
-    }
     assert!(!asks(window), "{answer:?} didn't dismiss the request");
     window.answer_to(command)
 }

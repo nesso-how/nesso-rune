@@ -1,0 +1,178 @@
+diff --git a/.github/workflows/windows-smoke.ps1 b/.github/workflows/windows-smoke.ps1
+index a6a6ff1..408d77c 100644
+--- a/.github/workflows/windows-smoke.ps1
++++ b/.github/workflows/windows-smoke.ps1
+@@ -34,0 +35,14 @@ try {
++    $hint = & $nesso plugin new '.\My plugins\reading-list'
++    if ($LASTEXITCODE -ne 0 -or $hint -cne 'Written. Try it with: nesso plugin test ".\My plugins\reading-list"') {
++        throw "Expected a pasteable command with native path separators: $hint"
++    }
++    $command = $hint.Substring('Written. Try it with: '.Length)
++    $answer = Invoke-Expression $command
++    if ($LASTEXITCODE -ne 0 -or !(($answer | ConvertFrom-Json).ok)) { throw "PowerShell plugin test failed: $answer" }
++    Set-Content plugin-test.cmd '@echo off', $command
++    $answer = cmd.exe /d /c plugin-test.cmd
++    if ($LASTEXITCODE -ne 0 -or !(($answer | ConvertFrom-Json).ok)) {
++        throw "cmd plugin test failed: $answer"
++    }
++    Write-Output 'The generated plugin command worked in both shells with a Windows path containing spaces.'
++
+diff --git a/crates/app/src/backups.rs b/crates/app/src/backups.rs
+index 0def98f..a0009ae 100644
+--- a/crates/app/src/backups.rs
++++ b/crates/app/src/backups.rs
+@@ -24 +24 @@ use std::{
+-    path::{Path, PathBuf},
++    path::{MAIN_SEPARATOR, Path, PathBuf},
+@@ -255 +255 @@ pub fn in_home(path: &Path) -> String {
+-        Some(rest) => format!("~/{}", display_path(rest)),
++        Some(rest) => format!("~{MAIN_SEPARATOR}{}", display_path(rest)),
+diff --git a/crates/app/src/backups/tests.rs b/crates/app/src/backups/tests.rs
+index e413cff..b6753f0 100644
+--- a/crates/app/src/backups/tests.rs
++++ b/crates/app/src/backups/tests.rs
+@@ -53,2 +53,8 @@ fn the_home_is_written_short() {
+-    assert_eq!(in_home(&home.join("Documents")), "~/Documents");
+-    assert_eq!(in_home(Path::new("/Volumes/Archive")), "/Volumes/Archive");
++    assert_eq!(
++        in_home(&home.join("Documents")),
++        format!("~{MAIN_SEPARATOR}Documents")
++    );
++    assert_eq!(
++        in_home(Path::new("/Volumes/Archive")),
++        format!("{MAIN_SEPARATOR}Volumes{MAIN_SEPARATOR}Archive")
++    );
+@@ -62 +68 @@ fn windows_paths_are_written_without_the_verbatim_prefix() {
+-        "C:/Documents/Library"
++        r"C:\Documents\Library"
+@@ -66 +72,5 @@ fn windows_paths_are_written_without_the_verbatim_prefix() {
+-        "//server/share/Library"
++        r"\\server\share\Library"
++    );
++    assert_eq!(
++        display_path(Path::new("C:/Documents/Library")),
++        r"C:\Documents\Library"
+diff --git a/crates/app/src/window.rs b/crates/app/src/window.rs
+index 424941e..8fff7e4 100644
+--- a/crates/app/src/window.rs
++++ b/crates/app/src/window.rs
+@@ -742,0 +743,2 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
++    #[cfg(windows)]
++    cx.caption_color(theme.c.icon_muted);
+diff --git a/crates/app/tests/plugin.rs b/crates/app/tests/plugin.rs
+index 1634963..097418f 100644
+--- a/crates/app/tests/plugin.rs
++++ b/crates/app/tests/plugin.rs
+@@ -362,0 +363,2 @@ fn a_plugin_that_the_person_agreed_to_is_known_with_the_window_closed() {
++    #[cfg(windows)]
++    assert!(text.contains("with nesso plugin dev .\""), "{text}");
+diff --git a/crates/host/src/cli/plugin.rs b/crates/host/src/cli/plugin.rs
+index 0596521..c5d4e42 100644
+--- a/crates/host/src/cli/plugin.rs
++++ b/crates/host/src/cli/plugin.rs
+@@ -56,4 +56,4 @@ pub fn answer(
+-            create(folder.as_ref(), bundled.into_iter().chain(themes))?;
+-            Ok(Ok(format!(
+-                "Written. Try it with: nesso plugin test {folder:?}"
+-            )))
++            let folder = Path::new(folder);
++            create(folder, bundled.into_iter().chain(themes))?;
++            let command = test_command(folder);
++            Ok(Ok(format!("Written. Try it with: {command}")))
+@@ -69,0 +70,33 @@ pub fn answer(
++/// What to paste into the terminal after `plugin new`.
++fn test_command(folder: &Path) -> String {
++    let folder = display_path(folder);
++    if !cfg!(windows) {
++        return format!("nesso plugin test {folder:?}");
++    }
++    // PowerShell and cmd expand different characters even within double quotes.
++    if folder.contains(['$', '`', '%', '!', '"', '“', '”', '„', '‟']) {
++        return format!("nesso plugin test .\nRun it from this folder:\n{folder}");
++    }
++    // A final backslash would escape the closing quote in native argument parsing.
++    let end = if folder.ends_with('\\') { "." } else { "" };
++    format!("nesso plugin test \"{folder}{end}\"")
++}
++
++#[cfg(all(test, windows))]
++#[test]
++fn plugin_test_commands_can_be_pasted_into_windows_shells() {
++    let command = |folder| test_command(Path::new(folder));
++    assert_eq!(
++        command(r"\\?\C:\My plugins\reading-list"),
++        r#"nesso plugin test "C:\My plugins\reading-list""#
++    );
++    assert_eq!(
++        command(r"C:\My plugins\reading-list\"),
++        r#"nesso plugin test "C:\My plugins\reading-list\.""#
++    );
++    assert_eq!(
++        command(r"C:\$notes\reading-list"),
++        "nesso plugin test .\nRun it from this folder:\nC:\\$notes\\reading-list"
++    );
++}
++
+@@ -113,3 +146,7 @@ pub fn full_path(folder: &str) -> Result<String, Error> {
+-        refuse(&format!(
+-            "Can't tell the full path of {folder:?}; pass that"
+-        ))
++        let folder = display_path(Path::new(folder));
++        let folder = if cfg!(windows) {
++            format!("\"{folder}\"")
++        } else {
++            format!("{folder:?}")
++        };
++        refuse(&format!("Can't tell the full path of {folder}; pass that"))
+diff --git a/crates/host/src/error.rs b/crates/host/src/error.rs
+index f4d2c50..a52914b 100644
+--- a/crates/host/src/error.rs
++++ b/crates/host/src/error.rs
+@@ -6 +6,14 @@ pub fn display_path(path: &Path) -> Cow<'_, str> {
+-    #[cfg(windows)]
++    if !cfg!(windows) {
++        return path;
++    }
++    let path = if path.contains('/') {
++        path.replace('/', "\\").into()
++    } else {
++        path
++    };
++    let Some(rest) = path.strip_prefix(r"\\?\") else {
++        return path;
++    };
++    if rest
++        .get(..4)
++        .is_some_and(|tag| tag.eq_ignore_ascii_case(r"UNC\"))
+@@ -8,8 +21,3 @@ pub fn display_path(path: &Path) -> Cow<'_, str> {
+-        let path = path.replace('\\', "/");
+-        if let Some(share) = path.strip_prefix("//?/UNC/") {
+-            format!("//{share}").into()
+-        } else if let Some(path) = path.strip_prefix("//?/") {
+-            path.to_owned().into()
+-        } else {
+-            path.into()
+-        }
++        format!(r"\\{}", &rest[4..]).into()
++    } else {
++        rest.to_owned().into()
+@@ -17,2 +24,0 @@ pub fn display_path(path: &Path) -> Cow<'_, str> {
+-    #[cfg(not(windows))]
+-    path
+diff --git a/crates/host/src/plugins/folder.rs b/crates/host/src/plugins/folder.rs
+index bea1bf5..9e1f22e 100644
+--- a/crates/host/src/plugins/folder.rs
++++ b/crates/host/src/plugins/folder.rs
+@@ -93,4 +93,8 @@ impl Agreed {
+-            let problem = format!(
+-                "The plugin {id} now wants to do more than the person agreed to; ask them with \
+-                 nesso plugin dev {folder:?}"
+-            );
++            // CLI errors are JSON: keep the Windows command free of JSON escapes.
++            let ask = if cfg!(windows) {
++                format!("ask again from {folder} with nesso plugin dev .")
++            } else {
++                format!("ask them with nesso plugin dev {folder:?}")
++            };
++            let problem =
++                format!("The plugin {id} now wants to do more than the person agreed to; {ask}");

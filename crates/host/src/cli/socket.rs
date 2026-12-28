@@ -1,8 +1,8 @@
 //! How a command typed in a terminal reaches the open window: through a socket in the data folder.
 //!
-//! The terminal sends its arguments as a line of JSON, and the window answers `{ "ok": text }` or
-//! `{ "error": text }`. Before a change it sends a space. So if the connection ends with nothing at
-//! all, nothing was done, and the terminal can try again.
+//! The terminal sends its arguments as a line of JSON, and the window answers with one line too.
+//! Before a change it sends a space. So if the connection ends with nothing at all, nothing was
+//! done, and the terminal can try again.
 
 use super::{Asked, Candidate, Request, denied, failure, refuse};
 use crate::{
@@ -22,23 +22,13 @@ use std::os::unix::{
 use std::{
     fs,
     io::{self, BufRead, BufReader, Read, Write},
-    net::Shutdown,
     path::{Path, PathBuf},
-    sync::{
-        Arc,
-        mpsc::{Receiver, Sender, channel},
-    },
+    sync::mpsc::{Receiver, Sender, channel},
     thread,
     time::Duration,
 };
 #[cfg(windows)]
 use uds_windows::{UnixListener, UnixStream};
-
-mod study;
-
-macro_rules! studying {
-    ($folder:expr, $($arg:tt)*) => { study::mark($folder, format_args!($($arg)*)) };
-}
 
 /// What to print, as an answer or as an error.
 pub type Answer = Result<String, String>;
@@ -52,25 +42,29 @@ fn path(folder: &Path) -> PathBuf {
 
 /// The answer of the open window. None if there isn't one, or it closed before doing anything.
 pub fn ask(folder: &Path, request: &Request) -> Result<Option<Answer>, Error> {
-    studying!(folder, "terminal: connect");
     let Ok(mut stream) = UnixStream::connect(path(folder)) else {
-        studying!(folder, "terminal: connect failed; trying local command");
         return Ok(None);
     };
     let mut answer = Vec::new();
     // A window that closes can end this with an error too: what arrived says how far it was.
-    studying!(folder, "terminal: send request");
-    let result = stream
+    stream
         .write_all(format!("{}\n", json!(request.args())).as_bytes())
         .and_then(|()| {
-            studying!(folder, "terminal: recv through EOF");
-            study::Reading::new(&mut stream, folder)?.read_to_end(&mut answer)
-        });
-    studying!(
-        folder,
-        "terminal: request/reply I/O returned {result:?}, {} bytes",
-        answer.len()
-    );
+            // A blocking Windows read can miss a peer closing before it sends the reply.
+            if cfg!(windows) {
+                stream.set_nonblocking(true)?;
+            }
+            let mut reader = BufReader::new(&stream);
+            loop {
+                match reader.read_until(b'\n', &mut answer) {
+                    Err(error) if cfg!(windows) && error.kind() == io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(10));
+                    }
+                    result => return result,
+                }
+            }
+        })
+        .ok();
     if answer.is_empty() {
         return Ok(None);
     }
@@ -102,17 +96,11 @@ pub fn listen(
         _ => {}
     }
     let listener = UnixListener::bind(&path)?;
-    studying!(folder, "listener: bound");
     #[cfg(unix)]
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
     let folder = folder.to_owned();
     let accept = move || {
         for stream in listener.incoming() {
-            studying!(
-                &folder,
-                "listener: accept returned err={:?}",
-                stream.as_ref().err()
-            );
             let (folder, arrived) = (folder.clone(), arrived.clone());
             let serve = move |stream| serve(stream, &folder, bundled, arrived).ok();
             // Too many open files or threads: some may close.
@@ -134,11 +122,8 @@ fn serve(
     bundled: fn() -> Vec<Sources>,
     arrived: impl Fn(Waiting, Option<Access>),
 ) -> io::Result<()> {
-    let stream = Arc::new(stream);
     let mut line = String::new();
-    studying!(folder, "worker: read request line");
-    BufReader::new(stream.as_ref()).read_line(&mut line)?;
-    studying!(folder, "worker: decode request and look up access");
+    BufReader::new(&stream).read_line(&mut line)?;
     let (reply, replies) = channel();
     let read = || {
         let args = serde_json::from_str::<Json>(&line).ok();
@@ -171,30 +156,21 @@ fn serve(
     };
     match read() {
         Ok((request, access, candidate)) => {
-            studying!(folder, "worker: prepare socket for window");
+            let stream = stream.try_clone()?;
             let waiting = Waiting {
                 request,
                 candidate: candidate.map(Box::new),
-                stream: Arc::clone(&stream),
+                stream,
                 reply,
-                study_folder: folder.to_owned(),
             };
-            studying!(folder, "worker: hand request to window");
             arrived(waiting, access);
         }
         Err(error) => drop(reply.send((Err(failure(&error)), None))),
     }
     // If it was dropped, closing without a word says that nothing was done.
-    studying!(folder, "worker: await reply from window");
     let Ok((mut answer, saved)) = replies.recv() else {
-        studying!(folder, "worker: window dropped request, closing");
         return Ok(());
     };
-    studying!(
-        folder,
-        "worker: got reply, waiting for disk={}",
-        saved.is_some()
-    );
     if let Some(Ok(Err(error))) = saved.map(|saved| saved.recv()) {
         let reason = error.reason.unwrap_or(error.message);
         let message = format!(
@@ -207,24 +183,10 @@ fn serve(
         Ok(text) => json!({ "ok": text }),
         Err(text) => json!({ "error": text }),
     };
-    studying!(folder, "worker: set blocking mode");
-    let blocking = stream.set_nonblocking(false);
-    studying!(folder, "worker: set blocking returned {blocking:?}");
-    blocking?;
-    let answer = answer.to_string();
-    studying!(folder, "worker: send {} reply bytes", answer.len());
-    let wrote = stream.as_ref().write_all(answer.as_bytes());
-    studying!(folder, "worker: send reply returned {wrote:?}");
-    wrote?;
-    // The terminal reads through EOF. End the reply even if the window still holds the stream.
-    if std::env::var_os("NESSO_SOCKET_STUDY_SKIP_SHUTDOWN").is_some() {
-        studying!(folder, "worker: closing without shutdown");
-        return Ok(());
-    }
-    studying!(folder, "worker: shutdown write side");
-    let shut = stream.shutdown(Shutdown::Write);
-    studying!(folder, "worker: shutdown returned {shut:?}, closing");
-    shut
+    stream.set_nonblocking(false)?;
+    let mut answer = answer.to_string();
+    answer.push('\n');
+    (&stream).write_all(answer.as_bytes())
 }
 
 /// What a command about a plugin in a folder is for.
@@ -264,9 +226,8 @@ pub struct Waiting {
     request: Request,
     /// The plugin to load, read once.
     candidate: Option<Box<Candidate>>,
-    stream: Arc<UnixStream>,
+    stream: UnixStream,
     reply: Sender<Reply>,
-    study_folder: PathBuf,
 }
 
 impl Waiting {
@@ -449,48 +410,17 @@ impl Waiting {
     fn reply(self, answer: Result<String, Error>, saved: Option<Receiver<Result<(), Error>>>) {
         let answer = answer.map_err(|error| failure(&error));
         // Its thread waits for this as long as the process runs.
-        studying!(&self.study_folder, "window: hand reply to worker");
-        let sent = self.reply.send((answer, saved));
-        studying!(
-            &self.study_folder,
-            "window: reply queued for worker={}",
-            sent.is_ok()
-        );
+        self.reply.send((answer, saved)).ok();
     }
 
     /// Tells the terminal that a change may be made from now on. False if it isn't waiting any
     /// more: nobody would know of the change. It never blocks.
     fn start(&mut self) -> bool {
         // It sends nothing after the request, so there is something to read only at the end.
-        let mut stream = self.stream.as_ref();
-        studying!(&self.study_folder, "window: set nonblocking mode");
-        let nonblocking = stream.set_nonblocking(true);
-        studying!(
-            &self.study_folder,
-            "window: set nonblocking returned {nonblocking:?}"
-        );
-        if nonblocking.is_err() {
-            return false;
-        }
-        studying!(
-            &self.study_folder,
-            "window: recv to check terminal is still there"
-        );
-        let receive = stream.read(&mut [0]);
-        studying!(
-            &self.study_folder,
-            "window: check recv returned {receive:?}"
-        );
-        if !receive.is_err_and(|error| error.kind() == io::ErrorKind::WouldBlock) {
-            return false;
-        }
-        studying!(&self.study_folder, "window: send change marker");
-        let marker = stream.write_all(b" ");
-        studying!(
-            &self.study_folder,
-            "window: send marker returned {marker:?}"
-        );
-        marker.is_ok()
+        let waits = |error: io::Error| error.kind() == io::ErrorKind::WouldBlock;
+        self.stream.set_nonblocking(true).is_ok()
+            && self.stream.read(&mut [0]).is_err_and(waits)
+            && self.stream.write_all(b" ").is_ok()
     }
 }
 

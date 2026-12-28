@@ -1,9 +1,7 @@
 //! Temporary diagnostics for the native socket study. Successful tests do no diagnostic I/O.
 
-use super::UnixStream;
 use std::{
     fmt,
-    io::{self, Read},
     path::Path,
     sync::{Mutex, OnceLock},
     thread,
@@ -53,46 +51,5 @@ fn dump() {
         previous = events.len();
         drop(events);
         eprintln!("--- Socket study: thread stages ---\n{snapshot}");
-    }
-}
-
-pub(super) struct Reading<'a> {
-    stream: &'a mut UnixStream,
-    folder: &'a Path,
-    nonblocking: bool,
-}
-
-impl<'a> Reading<'a> {
-    pub(super) fn new(stream: &'a mut UnixStream, folder: &'a Path) -> io::Result<Self> {
-        let nonblocking = std::env::var_os("NESSO_SOCKET_STUDY_NONBLOCKING").is_some();
-        if nonblocking {
-            stream.set_nonblocking(true)?;
-        }
-        Ok(Self {
-            stream,
-            folder,
-            nonblocking,
-        })
-    }
-}
-
-impl Read for Reading<'_> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        loop {
-            let result = self.stream.read(buf);
-            if self.nonblocking
-                && result
-                    .as_ref()
-                    .is_err_and(|error| error.kind() == io::ErrorKind::WouldBlock)
-            {
-                thread::sleep(Duration::from_millis(10));
-                continue;
-            }
-            mark(
-                self.folder,
-                format_args!("terminal: recv returned {result:?}"),
-            );
-            return result;
-        }
     }
 }
