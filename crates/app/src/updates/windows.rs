@@ -3,11 +3,10 @@ use rune_update::{
     apply::parse_windows_apply_argv,
     config::UpdaterConfig,
     engine::UpdateEngine,
-    feed::{CheckCtx, Feed, FeedOutcome, StaticJsonFeed},
+    feed::{CheckCtx, FeedOutcome, StaticJsonFeed},
     machine::Target,
     model::{
         BuildChannel, Checksum, InstallKind, PayloadFormat, TargetArch, TargetOs, TargetPlatform,
-        UpdateError,
     },
     platform::{Platform, Report},
     service::MakePlatform,
@@ -117,18 +116,13 @@ pub(crate) fn owned_install(exe: &Path) -> Option<PathBuf> {
 pub(crate) fn dispatch() {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.first().and_then(|arg| arg.to_str()) {
-        Some("--verify-windows-update") => match args.as_slice() {
-            [_, manifest] if !cfg!(debug_assertions) => {
-                match verify_manifest(Path::new(manifest)) {
-                    Ok(()) => process::exit(0),
-                    Err(why) => {
-                        eprintln!("{why}");
-                        process::exit(1);
-                    }
-                }
+        Some("--verify-windows-update") if args.len() == 2 && !cfg!(debug_assertions) => {
+            if let Err(why) = verify_manifest(Path::new(&args[1])) {
+                eprintln!("{why}");
+                process::exit(1);
             }
-            _ => process::exit(2),
-        },
+            process::exit(0);
+        }
         Some("--apply-update") => process::exit(apply(&args).unwrap_or(1)),
         _ => win_install::run_if_asked_with_product(|| Some(product()), || None),
     }
@@ -169,50 +163,18 @@ fn apply(args: &[std::ffi::OsString]) -> Option<i32> {
     })
 }
 
-struct ZipFeed(StaticJsonFeed);
-
-impl ZipFeed {
-    fn new(url: &str) -> Self {
-        Self(
-            StaticJsonFeed::new(url)
-                .with_expected_identity(APP, ARTIFACT, CHANNEL)
-                .with_require_rollout_percent(true)
-                .with_preferred_targets(vec![TARGET.into()]),
-        )
-    }
-
-    fn zip_only(outcome: FeedOutcome) -> Result<FeedOutcome, UpdateError> {
-        if let FeedOutcome::Available(candidate) = &outcome
-            && candidate
-                .offer
-                .payload
-                .as_ref()
-                .is_none_or(|payload| payload.format != PayloadFormat::Zip)
-        {
-            return Err(UpdateError::verification(
-                "the Windows update must be a ZIP",
-            ));
-        }
-        Ok(outcome)
-    }
-}
-
-// Keep the browser fallback fixed: ignore any setup URL in the manifest.
-impl Feed for ZipFeed {
-    fn id(&self) -> &str {
-        self.0.id()
-    }
-
-    fn check(&self, ctx: &CheckCtx<'_>) -> Result<FeedOutcome, UpdateError> {
-        Self::zip_only(self.0.check(ctx)?)
-    }
+fn feed(url: &str) -> StaticJsonFeed {
+    StaticJsonFeed::new(url)
+        .with_expected_identity(APP, ARTIFACT, CHANNEL)
+        .with_require_rollout_percent(true)
+        .with_preferred_targets(vec![TARGET.into()])
 }
 
 fn verify_manifest(path: &Path) -> Result<(), String> {
     let keys =
         public_keys(PRIMARY, SPARE).ok_or("configure two distinct Windows update public keys")?;
     let body = fs::read_to_string(path).map_err(|why| why.to_string())?;
-    let feed = Arc::new(ZipFeed::new(FEED));
+    let feed = Arc::new(feed(FEED));
     let transport = Arc::new(UreqTransport::new());
     let ctx = CheckCtx {
         transport: transport.as_ref(),
@@ -226,15 +188,21 @@ fn verify_manifest(path: &Path) -> Result<(), String> {
         cache: None,
     };
     let result = feed
-        .0
         .parse_body(&body, &ctx, false)
-        .and_then(ZipFeed::zip_only)
         .map_err(|why| why.to_string())?;
     let FeedOutcome::Available(candidate) = result else {
-        return Err("manifest has no Windows x64 ZIP update".into());
+        return Err("manifest has no Windows x64 update".into());
     };
-    if candidate.offer.version != VERSION {
-        return Err(format!("manifest version must match Nesso {VERSION}"));
+    if candidate.offer.version != VERSION
+        || candidate
+            .offer
+            .payload
+            .as_ref()
+            .is_none_or(|payload| payload.format != PayloadFormat::Zip)
+    {
+        return Err(format!(
+            "manifest must name a Windows x64 ZIP for Nesso {VERSION}"
+        ));
     }
     UpdateEngine::new(
         UpdaterConfig::new("Nesso Next", VERSION).with_trust(trust(keys)),
@@ -250,10 +218,7 @@ pub(super) fn platform(config: &UpdaterConfig) -> (MakePlatform, Option<Arc<dyn 
     let Some(dir) = updates_dir() else {
         return (Box::new(|| None), None);
     };
-    let mut config = config
-        .clone()
-        .with_updates_dir(&dir)
-        .with_helper_prefix("nesso-update-helper-");
+    let mut config = config.clone().with_updates_dir(&dir);
     config.prewarm = false;
     let store = Arc::new(FileUpdateStore::new(dir.join("updater-store.json")));
     let shared = store.clone();
@@ -262,21 +227,23 @@ pub(super) fn platform(config: &UpdaterConfig) -> (MakePlatform, Option<Arc<dyn 
         config.trust = trust(keys);
         let engine = Arc::new(UpdateEngine::new(
             config,
-            Arc::new(ZipFeed::new(&url)),
+            Arc::new(feed(&url)),
             Arc::new(UreqTransport::new()),
             shared,
         ));
         let exe = env::current_exe().ok()?;
-        if let Some(root) = owned_install(&exe) {
-            let opts = WindowsOptions {
-                external_installer_url: Some(RELEASES.into()),
-                ..WindowsOptions::default()
-            };
-            if let Some(platform) =
-                WindowsPlatform::with_engine(&root.join(EXE), engine.clone(), None, opts)
-            {
-                return Some(platform as Arc<dyn Platform>);
-            }
+        if let Some(root) = owned_install(&exe)
+            && let Some(platform) = WindowsPlatform::with_engine(
+                &root.join(EXE),
+                engine.clone(),
+                None,
+                WindowsOptions {
+                    external_installer_url: Some(RELEASES.into()),
+                    ..WindowsOptions::default()
+                },
+            )
+        {
+            return Some(platform as Arc<dyn Platform>);
         }
         Some(Arc::new(Browser(engine)) as Arc<dyn Platform>)
     });
