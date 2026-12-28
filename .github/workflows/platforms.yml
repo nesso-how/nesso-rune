@@ -1,8 +1,6 @@
 name: Windows and macOS
 
 on:
-  push:
-    branches: [feat/windows-window]
   schedule:
     - cron: '23 3 * * *'
   workflow_dispatch:
@@ -36,18 +34,14 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: rustup toolchain install
-      - if: github.event_name == 'push'
-        run: .github/workflows/windows-console-probe.ps1
       - uses: Swatinem/rust-cache@v2
-        if: github.event_name != 'push'
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - if: github.event_name != 'push'
-        run: cargo test --locked -p nesso-core -p nesso-host
+      - run: cargo test --locked -p nesso-core -p nesso-host
 
   macos:
     needs: changed
-    if: needs.changed.outputs.run == 'true' && github.event_name != 'push'
+    if: needs.changed.outputs.run == 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v6
