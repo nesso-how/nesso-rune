@@ -32,6 +32,8 @@ public static class NessoWindow {
     [DllImport("user32.dll")] public static extern bool AreDpiAwarenessContextsEqual(IntPtr a, IntPtr b);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
     public static int ConsoleAttachError(uint process) {
         if (!AttachConsole(process)) return Marshal.GetLastWin32Error();
@@ -40,11 +42,24 @@ public static class NessoWindow {
     }
 }
 '@
-if (![NessoWindow]::FreeConsole()) { throw 'Cannot detach the desktop test driver from its console.' }
 $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+if ($screen.Width -lt 1120 -and (Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue)) {
+    try {
+        Set-DisplayResolution -Width 1280 -Height 800 -Force
+        $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+    } catch {
+        Write-Output "Cannot enlarge the runner screen: $_"
+    }
+}
+$normal = if ($screen.Width -ge 1120 -and $screen.Height -ge 780) { '1100x720' } else { '1000x660' }
+if ($normal -ne '1100x720') { Write-Output "Using $normal on the smaller runner display." }
+$desktop = New-Object -ComObject Shell.Application
+$desktop.MinimizeAll()
+if (![NessoWindow]::FreeConsole()) { throw 'Cannot detach the desktop test driver from its console.' }
 Write-Output "Main screen is $($screen.Width)x$($screen.Height)."
 foreach ($appearance in 'light', 'dark') {
-    foreach ($size in '1100x720', '900x480') {
+    foreach ($size in $normal, '900x480') {
+        $width, $height = $size.Split('x')
         $start = [Diagnostics.ProcessStartInfo]::new($nesso)
         $start.UseShellExecute = $false
         foreach ($arg in '--scene', 'concept', '--theme', $appearance, '--size', $size) {
@@ -52,13 +67,19 @@ foreach ($appearance in 'light', 'dark') {
         }
         $program = [Diagnostics.Process]::Start($start)
         try {
-            for ($i = 0; $i -lt 100 -and !$program.HasExited; $i++) {
+            $rect = [NessoWindow+Rect]::new()
+            $ready = $false
+            for ($i = 0; $i -lt 200 -and !$program.HasExited; $i++) {
                 $program.Refresh()
-                if ($program.MainWindowHandle -ne 0) { break }
+                $window = $program.MainWindowHandle
+                if ($window -ne 0 -and [NessoWindow]::GetClientRect($window, [ref]$rect) -and
+                    $rect.Right -eq [int]$width -and $rect.Bottom -eq [int]$height) {
+                    $ready = $true
+                    break
+                }
                 Start-Sleep -Milliseconds 100
             }
-            $window = $program.MainWindowHandle
-            if ($program.HasExited -or $window -eq 0) { throw 'No native window to capture.' }
+            if (!$ready) { throw "No ${size} native window to capture (last client $($rect.Right)x$($rect.Bottom))." }
             $attach = [NessoWindow]::ConsoleAttachError($program.Id)
             if ($attach -ne 6) {
                 throw "Expected no console on desktop launch; attaching returned Windows error $attach."
@@ -67,9 +88,8 @@ foreach ($appearance in 'light', 'dark') {
             if (![NessoWindow]::AreDpiAwarenessContextsEqual($context, [IntPtr](-4))) {
                 throw 'Nesso is not Per-Monitor V2 DPI-aware.'
             }
-            $rect = [NessoWindow+Rect]::new()
-            if (![NessoWindow]::GetClientRect($window, [ref]$rect)) { throw 'Cannot get the window dimensions.' }
             Write-Output "$appearance ${size}: client is $($rect.Right)x$($rect.Bottom)."
+            [NessoWindow]::SetWindowPos($window, [IntPtr]::Zero, $screen.Left + 10, $screen.Top + 10, 0, 0, 0x0005) | Out-Null
             [NessoWindow]::SetForegroundWindow($window) | Out-Null
             Start-Sleep -Milliseconds 750
             $bitmap = [Drawing.Bitmap]::new($screen.Width, $screen.Height)
@@ -81,7 +101,8 @@ foreach ($appearance in 'light', 'dark') {
                 $graphics.Dispose()
                 $bitmap.Dispose()
             }
-            if (!$program.CloseMainWindow() -or !$program.WaitForExit(10000) -or $program.ExitCode) {
+            if (![NessoWindow]::PostMessageW($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) -or
+                !$program.WaitForExit(10000) -or $program.ExitCode) {
                 throw 'Could not close the native window cleanly.'
             }
         } finally {

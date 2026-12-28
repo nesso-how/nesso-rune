@@ -59,6 +59,8 @@ jobs:
           path: ${{ runner.temp }}/nesso-visual/
       - if: ${{ !cancelled() }}
         timeout-minutes: 15
+        env:
+          RUST_TEST_THREADS: 2
         run: cargo test --locked --workspace --no-fail-fast
 
   macos:
