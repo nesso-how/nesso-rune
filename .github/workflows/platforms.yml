@@ -1,6 +1,8 @@
 name: Windows and macOS
 
 on:
+  push:
+    branches: [feat/windows-install]
   schedule:
     - cron: '23 3 * * *'
   workflow_dispatch:
@@ -31,7 +33,7 @@ jobs:
     needs: changed
     if: needs.changed.outputs.run == 'true'
     runs-on: windows-latest
-    timeout-minutes: 35
+    timeout-minutes: 55
     env:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_DEV_DEBUG: 0
@@ -43,6 +45,12 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo build --locked -p nesso-app
+      - name: Install Rune's bundler and update signer
+        shell: bash
+        run: |
+          revision=$(sed -n 's/^rune = .*rev = "\([0-9a-f]*\)".*/\1/p' Cargo.toml)
+          cargo install --locked --git https://github.com/anomalyco/rune --rev "$revision" rune-cli
+          cargo install --locked --git https://github.com/anomalyco/rune --rev "$revision" rune-update --features manifest-sign --bin rune-update-sign
       - timeout-minutes: 2
         run: .github/workflows/windows-smoke.ps1
       - if: ${{ !cancelled() }}
@@ -50,10 +58,18 @@ jobs:
         env:
           RUST_TEST_THREADS: 2
         run: cargo test --locked --workspace --no-fail-fast
+      - name: Install, update and uninstall Nesso
+        timeout-minutes: 8
+        run: .github/workflows/windows-install.ps1
+      - if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-settings
+          path: ${{ runner.temp }}/nesso-settings.png
 
   macos:
     needs: changed
-    if: needs.changed.outputs.run == 'true'
+    if: needs.changed.outputs.run == 'true' && github.event_name != 'push'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v6
