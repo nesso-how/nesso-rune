@@ -1,4 +1,22 @@
-use std::fmt;
+use std::{borrow::Cow, fmt, path::Path};
+
+/// A path for a person to read, without Windows' extended-length prefix. Keep the original for I/O.
+pub fn display_path(path: &Path) -> Cow<'_, str> {
+    let path = path.to_string_lossy();
+    #[cfg(windows)]
+    {
+        let path = path.replace('\\', "/");
+        if let Some(share) = path.strip_prefix("//?/UNC/") {
+            format!("//{share}").into()
+        } else if let Some(path) = path.strip_prefix("//?/") {
+            path.to_owned().into()
+        } else {
+            path.into()
+        }
+    }
+    #[cfg(not(windows))]
+    path
+}
 
 /// Why the host couldn't do something. The message says how to fix it, for people and agents.
 #[derive(Clone, Debug, PartialEq, Eq)]

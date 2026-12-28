@@ -157,6 +157,8 @@ Errors are like the core's, with more codes, all in the host's `ErrorCode`. They
 - **The host reads the folder by itself,** and not with Rune's `Sources::from_dir`, which never ends if two links go round. It also stops at a size that no plugin has, for who passes their home by mistake. The folder is read off the UI thread, and what was read is kept, so a change of language or a switch doesn't read it again.
 - **Records of an old format** block the new one, as in any document. The error has the agent ask the person before deleting them. Once the new format is declared, undo and redo lose the steps up to the last one that touched those records, also the person's own older ones: a step can't be skipped.
 
+**On Windows x64**, one MSVC executable, `nesso.exe`, serves the window and terminal. It keeps the console subsystem so a shell waits for it (also without arguments) and Ctrl+C reaches it. The `detached` manifest policy lets it open without a console from File Explorer on Windows 11 24H2 and later; older Windows versions ignore the policy and show a console.
+
 **Between the terminal and the window** there is a local socket, `nesso.sock`, in the data folder. The terminal sends its arguments as a line of JSON and gets `{ "ok": text }` or `{ "error": text }`. Unix restricts the socket to its owner. On Windows it inherits the folder's permissions, private by default. A custom `NESSO_DATA` must be on local NTFS and readable and writable only by trusted accounts: reads expose the document and backups, and writing to the socket allows agent commands. The Windows socket path must fit in 107 UTF-8 bytes.
 
 - Whoever has the lock makes the socket, so there is never one of two windows. One left by a crash answers nobody, and the next window replaces it.

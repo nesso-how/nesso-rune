@@ -10,6 +10,7 @@ mod theme;
 use crate::{
     Caller, Command, Error, ErrorCode, Transaction,
     commands::{Action, Dialogs, Returns, commands, find},
+    display_path,
     storage::Storage,
 };
 pub use folder::{Agreed, Candidate};
@@ -886,7 +887,7 @@ pub fn read_file(path: &Path) -> Result<String, Error> {
             false => Ok(text),
         });
     read.map_err(|error| {
-        let write = |reason: &str| format!("Can't read {}: {reason}", path.display());
+        let write = |reason: &str| format!("Can't read {}: {reason}", display_path(path));
         Error::because(ErrorCode::InvalidParameter, error, write)
     })
 }

@@ -23,7 +23,13 @@ fn a_panel_is_hidden_and_shown_at_the_same_place() {
         let at = window.find(&hide, BUTTONS);
         assert!((70.0..810.0).contains(&at.0));
         window.click(&hide);
-        assert!(!window.shows(inside, BUTTONS) && !window.shows(&hide, BUTTONS));
+        assert!(
+            !window.shows(inside, BUTTONS) && !window.shows(&hide, BUTTONS),
+            "{panel} at {at:?}: open panels {:?}, {inside:?} at {:?}, {hide:?} at {:?}",
+            window.panels(),
+            find(&window.ui.accessibility_json(), inside, BUTTONS),
+            find(&window.ui.accessibility_json(), &hide, BUTTONS),
+        );
         // Once the panel has finished moving.
         window.frame();
         assert_eq!(window.find(&show, BUTTONS), at);

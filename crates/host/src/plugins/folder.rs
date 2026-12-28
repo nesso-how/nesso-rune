@@ -2,7 +2,7 @@
 //! can do.
 
 use super::Manifest;
-use crate::{Error, ErrorCode, Sources};
+use crate::{Error, ErrorCode, Sources, display_path};
 use nesso_core::{Name, Permissions, Types};
 use serde_json::{Value as Json, json};
 use std::{
@@ -82,14 +82,14 @@ impl Agreed {
     ) -> Result<Manifest, Error> {
         let manifest = Manifest::of(files, language)?;
         if *manifest.id != *id {
-            let folder = self.folder.display();
+            let folder = display_path(&self.folder);
             return Err(refuse(format!(
                 "The folder {folder} now has the plugin {}, and not {id}",
                 manifest.id
             )));
         }
         if !Self::wanted(&self.folder, &manifest).is_within(self) {
-            let folder = self.folder.display();
+            let folder = display_path(&self.folder);
             let problem = format!(
                 "The plugin {id} now wants to do more than the person agreed to; ask them with \
                  nesso plugin dev {folder:?}"
@@ -135,7 +135,8 @@ impl Agreed {
         match fs::canonicalize(&self.folder) {
             Ok(folder) if folder == self.folder => read(&folder),
             _ => {
-                let write = |folder: &str| {
+                let write = |_: &str| {
+                    let folder = display_path(&self.folder);
                     format!("The folder {folder} isn't there any more, or leads to another")
                 };
                 let folder = self.folder.display();
@@ -158,8 +159,8 @@ impl Candidate {
     ) -> Result<Self, Error> {
         // Whoever asks can pass a link, which could then lead elsewhere.
         let real = fs::canonicalize(folder);
-        let folder =
-            &real.map_err(|error| refuse(format!("Can't use {}: {error}", folder.display())))?;
+        let folder = &real
+            .map_err(|error| refuse(format!("Can't use {}: {error}", display_path(folder))))?;
         let files = read(folder)?;
         let manifest = Manifest::of(&files, "en")?;
         let id = &manifest.id;
@@ -226,7 +227,7 @@ pub(crate) fn read(folder: &Path) -> Result<Sources, Error> {
     if !folder.join("package.json").is_file() {
         return Err(refuse(format!(
             "{} has no package.json, so it isn't a plugin; make one with nesso plugin new FOLDER",
-            folder.display()
+            display_path(folder)
         )));
     }
     let mut found = Found::default();
@@ -246,14 +247,14 @@ struct Found {
 impl Found {
     fn walk(&mut self, folder: &Path, prefix: &str) -> Result<(), Error> {
         let failed = |path: &Path, error: io::Error| {
-            refuse(format!("Can't read {}: {error}", path.display()))
+            refuse(format!("Can't read {}: {error}", display_path(path)))
         };
         let real = fs::canonicalize(folder).map_err(|error| failed(folder, error))?;
         if self.within.contains(&real) {
             return Err(refuse(format!(
                 "{} is a link to a folder that it is in, so reading it would never end; remove the \
                  link",
-                folder.display()
+                display_path(folder)
             )));
         }
         self.within.push(real);
@@ -280,7 +281,7 @@ impl Found {
                     "There are more than {MOST_FILES} files or {} MB, at {}; pass the folder of the \
                      plugin alone, without packages installed in it",
                     MOST_BYTES >> 20,
-                    folder.display()
+                    display_path(folder)
                 )));
             }
             let name = format!("{prefix}{name}");

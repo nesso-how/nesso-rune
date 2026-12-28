@@ -58,11 +58,11 @@ fn the_home_is_written_short() {
 #[test]
 fn windows_paths_are_written_without_the_verbatim_prefix() {
     assert_eq!(
-        windows_path(Path::new(r"\\?\C:\Documents\Library")),
+        display_path(Path::new(r"\\?\C:\Documents\Library")),
         "C:/Documents/Library"
     );
     assert_eq!(
-        windows_path(Path::new(r"\\?\UNC\server\share\Library")),
+        display_path(Path::new(r"\\?\UNC\server\share\Library")),
         "//server/share/Library"
     );
 }

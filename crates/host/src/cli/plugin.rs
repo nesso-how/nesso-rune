@@ -2,7 +2,7 @@
 
 use super::{Answer, help, params, refuse};
 use crate::{
-    Error, Sources,
+    Error, Sources, display_path,
     plugins::{Manifest, SCENES, function, has_id, read_folder},
 };
 use serde_json::{Value as Json, json};
@@ -69,7 +69,7 @@ pub fn answer(
 
 /// Writes a plugin that works, with the name of the folder as its id.
 fn create(folder: &Path, others: impl IntoIterator<Item = Sources>) -> Result<(), Error> {
-    let at = folder.display();
+    let at = display_path(folder);
     let full = absolute(folder).unwrap_or_default();
     let id = full.file_name().unwrap_or_default().to_string_lossy();
     let files = TEMPLATE.map(|(path, text)| (path, text.replace("my-plugin", &id)));
@@ -139,7 +139,7 @@ fn test(
         }
     }
 
-    let at = folder.display();
+    let at = display_path(folder);
     let files = read_folder(folder)?;
     let manifest = Manifest::of(&files, "en")?;
     if manifest.theme.is_some() {
@@ -176,7 +176,7 @@ fn test(
     }
     if let Some(images) = &images {
         let made = fs::create_dir_all(images);
-        let problem = |error| refuse(&format!("Can't use {}: {error}", images.display()));
+        let problem = |error| refuse(&format!("Can't use {}: {error}", display_path(images)));
         made.map_err(problem)?;
     }
     let trial = Trial {

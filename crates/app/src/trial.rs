@@ -6,6 +6,7 @@ use crate::{app, details, scenes::empty_with, settings::Settings, window::Nesso}
 use nesso_host::{
     Error,
     cli::{Trial, Tried},
+    display_path,
 };
 use rune::a11y::Action;
 use rune::rune_json::Value as Tree;
@@ -250,7 +251,7 @@ fn save(
         let pixels = ui.capture_subtree_pixels(ROOT)?;
         let png = pixels.to_png().map_err(|error| error.to_string())?;
         let written = fs::write(&path, png);
-        written.map_err(|error| format!("Can't write {}: {error}", path.display()))?;
+        written.map_err(|error| format!("Can't write {}: {error}", display_path(&path)))?;
         images.push(path);
     }
     Ok(())

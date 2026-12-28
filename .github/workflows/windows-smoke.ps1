@@ -8,7 +8,7 @@ if ($WindowShell) {
 
 $nesso = (Resolve-Path target/debug/nesso.exe).Path
 $env:NESSO_SMOKE_EXE = $nesso
-$env:NESSO_DATA = Join-Path $env:RUNNER_TEMP 'nesso-smoke'
+$env:NESSO_DATA = Join-Path $env:TEMP "nesso-smoke-$PID"
 $env:NESSO_LANGUAGE = 'en'
 $OutputEncoding = [Text.UTF8Encoding]::new($false)
 New-Item $env:NESSO_DATA -ItemType Directory | Out-Null

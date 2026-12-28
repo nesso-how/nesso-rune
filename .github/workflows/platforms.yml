@@ -36,6 +36,7 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_DEV_DEBUG: 0
+      RUST_BACKTRACE: 1
     steps:
       - uses: actions/checkout@v6
       - run: rustup toolchain install
@@ -45,8 +46,16 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'push' }}
           cache-on-failure: true
-      - run: cargo test --locked --workspace
-      - run: .github/workflows/windows-smoke.ps1
+      - run: cargo test --locked --workspace --no-fail-fast
+      - if: ${{ !cancelled() && hashFiles('target/debug/nesso.exe') != '' }}
+        run: .github/workflows/windows-smoke.ps1
+      - if: ${{ !cancelled() && github.event_name == 'push' && hashFiles('target/debug/nesso.exe') != '' }}
+        run: .github/workflows/windows-visual.ps1
+      - if: ${{ !cancelled() && github.event_name == 'push' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-visual
+          path: ${{ runner.temp }}/nesso-visual/
 
   macos:
     needs: changed

@@ -10,7 +10,7 @@ use crate::{
 };
 use nesso_core::Id;
 use nesso_host::{
-    Error, ErrorCode,
+    Error, ErrorCode, display_path,
     storage::{Backup, Choice, Linked, Recovery},
 };
 use nesso_ui::components::button::{Button, ButtonVariant};
@@ -487,6 +487,7 @@ pub fn explain(error: &Error, about: About) -> String {
         (ErrorCode::NewerFormat, Backup, _) => t!("error.backup-newer"),
         (ErrorCode::NewerFormat, Sync, _) => t!("sync.newer"),
         (ErrorCode::NoSharedFolder, _, Some(folder)) => {
+            let folder = display_path(Path::new(folder));
             return t!("error.no-shared-folder", folder = folder);
         }
         (ErrorCode::FolderNotReady, _, Some(reason)) => {
@@ -494,6 +495,7 @@ pub fn explain(error: &Error, about: About) -> String {
         }
         (ErrorCode::FolderNotReady, ..) => t!("sync.waiting-files"),
         (ErrorCode::NoBackupFolder, _, Some(folder)) => {
+            let folder = display_path(Path::new(folder));
             return t!("error.no-backup-folder", folder = folder);
         }
         (ErrorCode::NoPluginFolder, _, Some(folder)) => {

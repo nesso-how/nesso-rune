@@ -15,7 +15,7 @@ pub mod storage;
 pub use commands::{
     Caller, Command, Dialogs, Returns, Transaction, name_limit, orphans, person, records,
 };
-pub use error::{Error, ErrorCode};
+pub use error::{Error, ErrorCode, display_path};
 pub use order::ordered;
 pub use plugins::{
     About, Agreed, Around, Asked, Context, ICONS, Plugins, Scene, Section, Select, Sources, Theme,
