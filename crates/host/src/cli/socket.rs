@@ -24,7 +24,10 @@ use std::{
     io::{self, BufRead, BufReader, Read, Write},
     net::Shutdown,
     path::{Path, PathBuf},
-    sync::mpsc::{Receiver, Sender, channel},
+    sync::{
+        Arc,
+        mpsc::{Receiver, Sender, channel},
+    },
     thread,
     time::Duration,
 };
@@ -109,8 +112,9 @@ fn serve(
     bundled: fn() -> Vec<Sources>,
     arrived: impl Fn(Waiting, Option<Access>),
 ) -> io::Result<()> {
+    let stream = Arc::new(stream);
     let mut line = String::new();
-    BufReader::new(&stream).read_line(&mut line)?;
+    BufReader::new(stream.as_ref()).read_line(&mut line)?;
     let (reply, replies) = channel();
     let read = || {
         let args = serde_json::from_str::<Json>(&line).ok();
@@ -143,11 +147,10 @@ fn serve(
     };
     match read() {
         Ok((request, access, candidate)) => {
-            let stream = stream.try_clone()?;
             let waiting = Waiting {
                 request,
                 candidate: candidate.map(Box::new),
-                stream,
+                stream: Arc::clone(&stream),
                 reply,
             };
             arrived(waiting, access);
@@ -171,8 +174,8 @@ fn serve(
         Err(text) => json!({ "error": text }),
     };
     stream.set_nonblocking(false)?;
-    (&stream).write_all(answer.to_string().as_bytes())?;
-    // The terminal reads through EOF. End the reply even if the other socket handle still exists.
+    stream.as_ref().write_all(answer.to_string().as_bytes())?;
+    // The terminal reads through EOF. End the reply even if the window still holds the stream.
     stream.shutdown(Shutdown::Write)
 }
 
@@ -213,7 +216,7 @@ pub struct Waiting {
     request: Request,
     /// The plugin to load, read once.
     candidate: Option<Box<Candidate>>,
-    stream: UnixStream,
+    stream: Arc<UnixStream>,
     reply: Sender<Reply>,
 }
 
@@ -405,9 +408,10 @@ impl Waiting {
     fn start(&mut self) -> bool {
         // It sends nothing after the request, so there is something to read only at the end.
         let waits = |error: io::Error| error.kind() == io::ErrorKind::WouldBlock;
-        self.stream.set_nonblocking(true).is_ok()
-            && self.stream.read(&mut [0]).is_err_and(waits)
-            && self.stream.write_all(b" ").is_ok()
+        let mut stream = self.stream.as_ref();
+        stream.set_nonblocking(true).is_ok()
+            && stream.read(&mut [0]).is_err_and(waits)
+            && stream.write_all(b" ").is_ok()
     }
 }
 
