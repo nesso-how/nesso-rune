@@ -299,6 +299,14 @@ fixtures/            sample documents for tests
 
 Storage, plugins, and sync become crates only if needed. References: `anomalyco/rune`, and OpenCode Rune in `anomalyco/opencode` under `packages/desktop`.
 
+### Documentation
+
+At the next simplification of the whole repo, `ARCHITECTURE.md` gets shorter first, then is split:
+
+- Take out what the code and tests already say, such as behavior told step by step. Rules, reasons, and accepted limits stay.
+- Break up the points that hold several rules, and move what is out of place, such as Windows support, now under "Agents and the CLI".
+- Only then move the stored formats and sync to a file of their own, such as `docs/sync.md`, so work on something else doesn't have to read them.
+
 ### Tests
 
 Review the testing rules in [AGENTS.md](AGENTS.md#tests) if they prove unsustainable.
