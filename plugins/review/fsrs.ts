@@ -40,14 +40,14 @@ function remember(long: number, short: number, difficulty: number) {
 function term(from: number) {
   const [growing, slowing, recalling, scale, power, forgetting, hard, easy] = w.slice(from);
   const start = exp(growing - 1.5);
-  const bonus = [0, 0, hard, 1, easy];
   return (was: number, difficulty: number, recall: number, rating: number) => {
     const less = scale * ((was + 1) ** power - 1) * exp((1 - recall) * forgetting);
     const forgotten = less < was ? less : was;
     if (rating === 1) return forgotten;
     const growth =
       start * (11 - difficulty) * was ** -slowing * (exp((1 - recall) * recalling) - 1);
-    const more = was * (1 + growth * bonus[rating]);
+    const bonus = rating === 2 ? hard : rating === 4 ? easy : 1;
+    const more = was * (1 + growth * bonus);
     return more > forgotten ? more : forgotten;
   };
 }
