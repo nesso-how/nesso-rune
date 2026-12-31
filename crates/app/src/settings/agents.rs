@@ -15,7 +15,7 @@ use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::select::select;
 use nesso_ui::components::settings::{heading, rows, setting, setting_with};
 use nesso_ui::{Theme, icons, t};
-use rune::{El, Tx, col, row, text};
+use rune::{El, Tx, col, el, row, text};
 use std::collections::BTreeMap;
 
 pub fn page(nesso: &Nesso, theme: &'static Theme, lists: &mut Vec<El>) -> El {
@@ -55,6 +55,7 @@ fn with_refused(nesso: &Nesso, shown: &Shown) -> Result<BTreeMap<String, Option<
 }
 
 fn link(nesso: &Nesso, theme: &'static Theme, shown: &Shown) -> Option<El> {
+    let name = t!("agents.command");
     let (folder, link) = shown.link.as_ref()?;
     let (folder, path) = (in_home(folder), in_home(&folder.join("nesso")));
     let (more, install) = match link {
@@ -69,9 +70,16 @@ fn link(nesso: &Nesso, theme: &'static Theme, shown: &Shown) -> Option<El> {
             let to = in_home(to);
             (t!("agents.command-foreign", path = path, to = to), None)
         }
+        Ok(Link::Unmoved) => {
+            return Some(setting_with(
+                theme,
+                name,
+                t!("agents.command-unmoved"),
+                el(),
+            ));
+        }
         Err(error) => (explain(error, About::Document), None),
     };
-    let name = t!("agents.command");
     let (label, variant) = match install {
         Some(true) => (t!("agents.install"), ButtonVariant::Submit),
         Some(false) => (t!("agents.remove"), ButtonVariant::Outline),

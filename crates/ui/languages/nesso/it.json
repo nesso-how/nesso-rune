@@ -367,6 +367,7 @@
   "agents.command-elsewhere": "Porta a un altro Nesso, o a uno che non c'è più: {{to}}",
   "agents.command-taken": "In {{path}} c'è altro, e Nesso non lo tocca. Spostalo per installare il comando",
   "agents.command-foreign": "{{path}} porta a {{to}}, che non è Nesso. Togli quel collegamento per installare il comando",
+  "agents.command-unmoved": "Per installare il comando, sposta Nesso in Applicazioni e aprilo da lì",
   "agents.install": "Installa",
   "agents.remove": "Togli",
   "agents.permissions": "Permessi",

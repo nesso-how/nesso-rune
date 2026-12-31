@@ -367,6 +367,7 @@
   "agents.command-elsewhere": "It leads to another Nesso, or to one that is gone: {{to}}",
   "agents.command-taken": "There is something else at {{path}}, and Nesso leaves it there. Move it to install the command",
   "agents.command-foreign": "{{path}} leads to {{to}}, which isn't Nesso. Remove that link to install the command",
+  "agents.command-unmoved": "Move Nesso to Applications and open it from there to install the command",
   "agents.install": "Install",
   "agents.remove": "Remove",
   "agents.permissions": "Permissions",
