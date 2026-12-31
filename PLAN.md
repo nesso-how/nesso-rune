@@ -157,8 +157,6 @@ Once plugins by others can be installed, the person sees that one has `"read": "
 
 How it works is in [its README](plugins/review/README.md). Relations and excerpts, statistics, and a review across all projects can come later.
 
-Before this app replaces the current Nesso, a long history has to stop slowing the view down: it reads and calculates every rating at each drawing, so at about 55,000 ratings it passes the 250 ms a view can take, and stops. The likely remedy is to calculate a concept again only when its ratings change.
-
 **Examples of other plugin records**
 
 **Proposal.** Decided when each plugin is designed.
