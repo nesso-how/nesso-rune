@@ -38,8 +38,8 @@ wait_text() { inspect wait --text "$1" --timeout 30 >/dev/null; }
 click() {
   label=$1
   shift
-  at=$(inspect tree | jq -ce --arg label "$label" 'first(.tree.elements[]
-    | select((.inert | not) and .label == $label and (.role == "button" or .role == "listitem"))
+  at=$(inspect tree | jq -ce --arg name "$label" 'first(.tree.elements[]
+    | select((.inert | not) and .label == $name and (.role == "button" or .role == "listitem"))
     | { type: "click", x: (.rect[0] + .rect[2] / 2), y: (.rect[1] + .rect[3] / 2) })') ||
     fail "no button '$label' in the window"
   inspect input --stdin "$@" <<<"$at" >/dev/null
