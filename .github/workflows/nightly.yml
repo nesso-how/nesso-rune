@@ -1,4 +1,4 @@
-name: Windows
+name: Nightly
 
 on:
   schedule:
@@ -21,7 +21,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [[ $GITHUB_EVENT_NAME == schedule ]]; then
-            last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/windows.yml/runs?branch=main&status=success&per_page=1" \
+            last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs?branch=main&status=success&per_page=1" \
               --jq '.workflow_runs[0].head_sha // ""')
             [[ $last != "$GITHUB_SHA" ]] || exit 0
           fi
@@ -64,3 +64,30 @@ jobs:
         env:
           RUST_TEST_THREADS: 2
         run: cargo test --locked --workspace --no-fail-fast
+
+  linux:
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
+    # As in `release.yml`: change both together.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      RUST_BACKTRACE: 1
+    steps:
+      - uses: actions/checkout@v6
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install Rune's inspector and update signer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb libxkbcommon-x11-0
+          revision=$(sed -n 's/^rune = .*rev = "\([0-9a-f]*\)".*/\1/p' Cargo.toml)
+          cargo install --locked --git https://github.com/anomalyco/rune --rev "$revision" rune-cli
+          cargo install --locked --git https://github.com/anomalyco/rune --rev "$revision" rune-update --features manifest-sign --bin rune-update-sign
+      - name: Install, update and remove Nesso
+        timeout-minutes: 15
+        run: .github/workflows/linux-install.sh

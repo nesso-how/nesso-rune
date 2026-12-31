@@ -131,27 +131,8 @@ jobs:
         env:
           NESSO_UPDATE_SEED: ${{ secrets.NESSO_UPDATE_SEED }}
         run: |
-          pin() { sed -n "s/^const $1: &str = \"\(.*\)\";$/\1/p" ../../crates/app/src/updates/windows.rs; }
-          primary=$(pin PRIMARY)
-          spare=$(pin SPARE)
-          # PKCS#8 prefix for a 32-byte Ed25519 seed; only the public key leaves OpenSSL.
-          public=$(
-            { printf '\x30\x2e\x02\x01\x00\x30\x05\x06\x03\x2b\x65\x70\x04\x22\x04\x20'
-              printf '%s' "$NESSO_UPDATE_SEED" | tr -d '[:space:]' | base64 -d; } |
-              openssl pkey -inform DER -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d '[:space:]'
-          )
-          if [[ $public != "$primary" || ! $spare =~ ^[0-9a-f]{64}$ || $spare == "$primary" || $spare =~ ^0+$ ]]; then
-            echo '::error::PRIMARY must match the signing seed, and SPARE must be a distinct Ed25519 public key.'
-            exit 1
-          fi
           version=$(jq -er .version nesso.bundle.json)
-          [[ $version =~ ^([0-9]{1,6})\.([0-9]{1,6})\.([0-9]{1,6})$ ]]
-          sequence=$(( 10#${BASH_REMATCH[1]} * 1000000000000 + 10#${BASH_REMATCH[2]} * 1000000 + 10#${BASH_REMATCH[3]} ))
-          zip=nesso-windows-x86_64.zip
-          rune-update-sign manifest --app nesso-next --artifact desktop --channel stable \
-            --version "$version" --sequence "$sequence" --key-env NESSO_UPDATE_SEED \
-            --target "windows-x86_64=$zip@https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$zip" \
-            --out latest-windows.json
+          ../../.github/workflows/sign-update.sh "$version" windows-x86_64 nesso-windows-x86_64.zip latest-windows.json
       - uses: actions/upload-artifact@v7
         with:
           name: nesso-windows
@@ -160,8 +141,42 @@ jobs:
             target/bundle/nesso-windows-x86_64.zip
             target/bundle/latest-windows.json
           if-no-files-found: error
+  linux:
+    needs: version
+    if: needs.version.outputs.new || github.event_name == 'workflow_dispatch'
+    # The oldest there is, because Nesso then needs its glibc, 2.35, or later: `scripts/install.sh`
+    # says so. GitHub removes it on 17 April 2027. A build on ubuntu-24.04 needs a later glibc,
+    # unless it runs in a container with an older system.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Rune's update signer
+        run: |
+          revision=$(sed -n 's/^rune = .*rev = "\([0-9a-f]*\)".*/\1/p' Cargo.toml)
+          cargo install --locked --git https://github.com/anomalyco/rune --rev "$revision" rune-update --features manifest-sign --bin rune-update-sign
+      - run: |
+          cargo build --locked --release -p nesso-app
+          .github/workflows/linux-pack.sh target/release/nesso target/bundle
+      - name: Sign the Linux update manifest
+        working-directory: target/bundle
+        env:
+          NESSO_UPDATE_SEED: ${{ secrets.NESSO_UPDATE_SEED }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' ../../crates/app/Cargo.toml)
+          ../../.github/workflows/sign-update.sh "$version" linux-x64-zst nesso-linux-x86_64.tar.zst latest-linux.json
+          cp ../../scripts/install.sh .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nesso-linux
+          path: |
+            target/bundle/nesso-linux-x86_64.tar.gz
+            target/bundle/nesso-linux-x86_64.tar.zst
+            target/bundle/latest-linux.json
+            target/bundle/install.sh
+          if-no-files-found: error
   publish:
-    needs: [version, macos, windows]
+    needs: [version, macos, windows, linux]
     if: needs.version.outputs.new
     runs-on: ubuntu-latest
     permissions:
@@ -174,14 +189,16 @@ jobs:
           merge-multiple: true
           path: release
       # gh uploads every file to a draft before publishing.
-      - name: Publish both platforms together
+      - name: Publish every platform together
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.new }}
         run: |
           news=$(awk '/^### / { n++; next } n == 1' crates/app/news/en.md)
           warning='**Windows Setup** requires Windows 11 x64 24H2 or later. It is unsigned: Windows shows a warning, and Smart App Control can block it.'
+          linux='**Linux** requires x64 and glibc 2.35 or later, as in Ubuntu 22.04 or Debian 12. Install it with `curl -fsSL https://github.com/nesso-how/nesso-rune/releases/latest/download/install.sh | sh`.'
           cd release
           gh release create "$TAG" nesso-macos-aarch64.dmg nesso-macos-aarch64.tar.zst latest.json \
             nesso-windows-x86_64-setup.exe nesso-windows-x86_64.zip latest-windows.json \
-            --target "$GITHUB_SHA" --title "$TAG" --notes "$news"$'\n\n'"$warning" --generate-notes
+            nesso-linux-x86_64.tar.gz nesso-linux-x86_64.tar.zst latest-linux.json install.sh \
+            --target "$GITHUB_SHA" --title "$TAG" --notes "$news"$'\n\n'"$warning"$'\n\n'"$linux" --generate-notes
