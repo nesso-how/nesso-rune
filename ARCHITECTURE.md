@@ -214,7 +214,7 @@ Settings, from a trial that killed the process, filled the disk, and pulled it o
 
 ### Files
 
-The data folder is `nesso-rune`, in `~/Library/Application Support` on macOS and `~/.local/share` on Linux: the current Nesso already uses `nesso`. Windows uses `%USERPROFILE%\Nesso`, outside the install and the AppData a Store app loses on uninstall, with no migration. New folders inherit the profile's permissions for the user, SYSTEM, and administrators. In an existing folder, Nesso uses its own files and leaves unrelated files alone.
+The data folder is `nesso-rune`, in `~/Library/Application Support` on macOS and `~/.local/share` on Linux: the current Nesso already uses `nesso`. Windows uses `%USERPROFILE%\Nesso`, outside the install and the AppData a Store app loses on uninstall, with no migration. New folders there inherit the profile's permissions for the user, SYSTEM, and administrators; elsewhere only their owner can open them. In an existing folder, Nesso uses its own files and leaves unrelated files alone.
 
 `NESSO_DATA` names another data folder, for example to try something without touching real data. Debug builds require it so they never open the real document by default. `previous_folder` finds backups to import: on Windows the old app uses `%APPDATA%\nesso`. With `NESSO_DATA` the import looks in `previous` inside that folder.
 

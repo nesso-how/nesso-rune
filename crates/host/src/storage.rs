@@ -95,6 +95,15 @@ pub struct Storage {
     returned: Vec<(nesso_core::Id, nesso_core::Computer)>,
 }
 
+/// Only its owner can read a new folder, and those made on the way to it, as XDG asks for
+/// `~/.local/share`. One that is there keeps its permissions: the person may have opened it to others.
+fn create_private(folder: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.recursive(true).create(folder)
+}
+
 /// Tries again for ten seconds while the document is in use: whoever has it may be opening it,
 /// closing it, or running a command. It blocks, so never use it on the UI thread.
 pub fn when_free<T>(mut attempt: impl FnMut() -> Result<T, Error>) -> Result<T, Error> {
@@ -120,7 +129,7 @@ impl Storage {
         clock: impl Fn() -> i64 + Send + Sync + 'static,
         on_problems: impl Fn(&Problems) + Send + 'static,
     ) -> Result<Self, Error> {
-        fs::create_dir_all(folder)?;
+        create_private(folder)?;
         let owned = backup::own(folder)?;
         let (db, mut document) = open_owned(folder)?;
         let file = database::file_identity(&backup::database_path(folder))?;
