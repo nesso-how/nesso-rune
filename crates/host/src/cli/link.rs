@@ -52,6 +52,9 @@ pub enum Link {
     Elsewhere(PathBuf),
     /// Something else and, if it is a link, where it leads.
     Foreign(Option<PathBuf>),
+    /// This program can't have one. Until the person moves an app they downloaded, macOS runs it
+    /// from a folder that changes each time.
+    Unmoved,
 }
 
 /// Where the link goes. For data in any place but the real one it is `bin` beside them, so a trial
@@ -73,6 +76,9 @@ pub fn program() -> Result<PathBuf, Error> {
 }
 
 pub fn read(folder: &Path, program: &Path) -> Result<Link, Error> {
+    if program.iter().any(|name| name == "AppTranslocation") {
+        return Ok(Link::Unmoved);
+    }
     let path = folder.join(NAME);
     Ok(match fs::read_link(&path) {
         Ok(to) if fs::canonicalize(&path).is_ok_and(|real| real == program) => Link::Here(to),
@@ -103,7 +109,7 @@ pub fn change(folder: &Path, program: &Path, install: bool) -> Result<(), Error>
     let seen = match read(folder, program)? {
         Link::Missing => PathBuf::new(),
         Link::Here(to) | Link::Elsewhere(to) => to,
-        Link::Foreign(_) => return Ok(()),
+        Link::Foreign(_) | Link::Unmoved => return Ok(()),
     };
     let path = folder.join(NAME);
     let next = if install { program } else { Path::new("") };
@@ -172,6 +178,17 @@ mod unix_tests {
         change(&bin, &program, false).unwrap();
         assert_eq!(read(&bin, &program), Ok(Link::Missing));
         assert!(program.exists());
+    }
+
+    #[test]
+    fn an_app_that_was_never_moved_gets_none() {
+        let (_folder, bin, _) = new();
+        let program = Path::new(
+            "/private/var/folders/a/b/T/AppTranslocation/1/d/Nesso Next.app/Contents/MacOS/nesso",
+        );
+        change(&bin, program, true).unwrap();
+        assert_eq!(read(&bin, program), Ok(Link::Unmoved));
+        assert!(!bin.join(NAME).is_symlink());
     }
 
     #[test]
