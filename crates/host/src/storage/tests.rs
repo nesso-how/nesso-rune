@@ -212,6 +212,20 @@ pub(crate) fn apply(
     })
 }
 
+#[cfg(unix)]
+#[test]
+fn only_a_new_folder_is_made_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = Folder::new();
+    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    fs::set_permissions(&folder.0, fs::Permissions::from_mode(0o755)).unwrap();
+    let new = folder.0.join("parent/data");
+    drop(Storage::open(&new, || NOW, |_| {}).unwrap());
+    assert_eq!([mode(&new), mode(new.parent().unwrap())], [0o700; 2]);
+    drop(folder.open().unwrap());
+    assert_eq!(mode(&folder.0), 0o755);
+}
+
 #[test]
 fn accepting_a_note_needs_write_permission_and_undo_restores_the_originals() {
     use crate::{commands::tests::agent, person};
