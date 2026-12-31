@@ -131,10 +131,17 @@ fn a_new_name_can_change_the_order_of_a_note() {
         }
         exchange(&mut all);
         apply(&mut all[0], vec![Operation::Accept { id: id('a') }]).unwrap();
+        let rename = Operation::Update {
+            id: id('a'),
+            fields: [("name".into(), Some(text("Renamed")))].into(),
+        };
+        apply(&mut all[0], vec![rename]).unwrap();
         let before = shown(&all[0]);
         all[0].hand_over(&[("one".into(), (known, "z".into()))].into(), None, &mut []);
         assert_ne!(shown(&all[0]), before);
         check(&all[0]);
+        // Or it would put back the note of before, too.
+        assert_eq!(all[0].undo(0), Ok(vec![]));
     }
 }
 
