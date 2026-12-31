@@ -1,5 +1,9 @@
 //! New versions of the app, which `rune-update` looks for, downloads, checks, and puts in place.
 
+#[cfg(target_os = "linux")]
+pub(crate) mod linux;
+#[cfg(not(target_os = "macos"))]
+mod signed;
 #[cfg(windows)]
 pub(crate) mod windows;
 
@@ -16,7 +20,7 @@ use nesso_ui::{Theme, t};
 use rune::{El, QuitReason, Tx};
 use rune_update::config::UpdaterConfig;
 use rune_update::machine::View;
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 use rune_update::service::MakePlatform;
 use rune_update::service::{Answer, QuitDecision, Ticket, UpdaterService};
 use serde_json::{Value as Json, json};
@@ -46,16 +50,15 @@ impl Default for Updates {
 impl Updates {
     pub fn start(nesso: &Nesso) -> Self {
         let handle = &nesso.handle;
-        let mut config = UpdaterConfig::new("Nesso Next", VERSION);
-        config.bundle_id = "dev.nesso.next".into();
+        let mut config = config();
         config.auto_check = is_automatic(nesso.settings.choices.updates);
         // Besides soon after opening. The default, ten minutes, is more than we need.
         config.check_interval = Duration::from_secs(60 * 60);
-        // The CLI has the same program, and a command must not be stopped halfway.
-        config.excluded_sibling_binaries = vec!["nesso".into()];
         #[cfg(windows)]
         let (make, store) = windows::platform(&config);
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
+        let (make, store) = linux::platform(&config);
+        #[cfg(target_os = "macos")]
         let (make, store) = (platform(config.clone()), None);
         let quitting = handle.clone();
         let quit = move |_, answer: Box<dyn FnOnce(QuitDecision) + Send>| {
@@ -83,6 +86,14 @@ impl Updates {
             service.set_auto_check_enabled(is_automatic(chosen));
         }
     }
+}
+
+fn config() -> UpdaterConfig {
+    let mut config = UpdaterConfig::new("Nesso Next", VERSION);
+    config.bundle_id = "dev.nesso.next".into();
+    // The CLI has the same program, and a command must not be stopped halfway.
+    config.excluded_sibling_binaries = vec!["nesso".into()];
+    config
 }
 
 fn is_automatic(chosen: Option<bool>) -> bool {
@@ -142,12 +153,6 @@ fn platform(mut config: UpdaterConfig) -> MakePlatform {
     })
 }
 
-/// There are no releases for it yet.
-#[cfg(not(any(windows, target_os = "macos")))]
-fn platform(_: UpdaterConfig) -> MakePlatform {
-    Box::new(|| None)
-}
-
 /// Whenever the updater has something to say.
 fn poll(nesso: &mut Nesso, tx: &mut Tx) {
     let updates = &mut nesso.updates;
@@ -196,9 +201,9 @@ fn check(nesso: &mut Nesso, tx: &mut Tx) {
 
 /// Closes the app as quitting does, so what is written is saved first.
 fn restart(nesso: &mut Nesso, tx: &mut Tx) {
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     if matches!(nesso.updates.view, View::DownloadRequired(_)) {
-        tx.open_url(windows::RELEASES)
+        tx.open_url(signed::RELEASES)
             .expect("the release page URL is fixed");
         return;
     }
@@ -240,7 +245,7 @@ pub fn rows(nesso: &Nesso, theme: &'static Theme) -> Vec<El> {
     );
     let (said, button) = offer(view).unwrap_or_else(|| {
         let said = match view {
-            View::Disabled if cfg!(windows) => t!("updates.none-windows").into(),
+            View::Disabled if cfg!(not(target_os = "macos")) => t!("updates.none-here").into(),
             View::Disabled => t!("updates.none").into(),
             View::Checking => t!("updates.checking").into(),
             View::Downloading(version) => t!("updates.downloading", version = version),

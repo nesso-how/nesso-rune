@@ -186,7 +186,12 @@ fn command_folder(_: &Path) -> Option<PathBuf> {
     crate::updates::windows::owned_install(&std::env::current_exe().ok()?)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn command_folder(_: &Path) -> Option<PathBuf> {
+    crate::updates::linux::command_folder()
+}
+
+#[cfg(target_os = "macos")]
 fn command_folder(data: &Path) -> Option<PathBuf> {
     link::folder(data)
 }

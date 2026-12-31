@@ -6,6 +6,8 @@ The basic app works, also with agents. You can try it on a Mac with Apple silico
 
 Windows releases with Setup require Windows 11 x64, version 24H2 or later. Setup is unsigned: Windows shows a warning, and Smart App Control can block it.
 
+Linux is coming with one of the next releases: x64, with glibc 2.35 or later, as in Ubuntu 22.04 or Debian 12.
+
 <!-- Made by scripts/animation.py: run it again when the interface shown here changes. -->
 <img src="https://raw.githubusercontent.com/nesso-how/nesso-rune/media/app.webp" width="840" alt="A project about learning: an agent asks for permission and adds concepts to the map, then come a note written in Markdown, a new relation, a review, and the graph of every concept.">
 

@@ -73,6 +73,10 @@ fn main() -> ExitCode {
     rune_update::macos::run_if_asked(|| None);
     #[cfg(windows)]
     updates::windows::dispatch();
+    #[cfg(target_os = "linux")]
+    if let Some(done) = updates::linux::dispatch() {
+        return done;
+    }
     if let Some(args) = cli::args() {
         return cli::run(args);
     }
@@ -140,6 +144,9 @@ fn main() -> ExitCode {
     }
     #[cfg(all(windows, target_env = "msvc"))]
     rune::set_app_icon_resource(1);
+    // As its entry in the menu says, so the system knows whose window this is.
+    #[cfg(target_os = "linux")]
+    rune::set_app_id("dev.nesso.next");
     app.run();
     ExitCode::SUCCESS
 }

@@ -286,7 +286,7 @@
   "updates.failed": "Nesso non è riuscito a prendere una nuova versione; controlla la connessione, poi riprova ({{reason}})",
   "updates.not-installed": "Impossibile installare la nuova versione ({{reason}}): hai ancora quella di prima",
   "updates.none": "Questa copia non si aggiorna da sola: non è una di quelle pubblicate per macOS",
-  "updates.none-windows": "Gli aggiornamenti automatici non sono disponibili in questa copia di Nesso",
+  "updates.none-here": "Gli aggiornamenti automatici non sono disponibili in questa copia di Nesso",
   "news": "Novità",
   "news.what": "Cosa è cambiato in ogni versione",
   "news.show": "Mostra",

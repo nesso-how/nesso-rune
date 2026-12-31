@@ -87,6 +87,10 @@ pub fn read(folder: &Path, program: &Path) -> Result<Link, Error> {
 
 /// Whether this is the program of a Nesso app, which can be gone.
 fn is_nesso(program: &Path) -> bool {
+    // Where Rune installs it on Linux.
+    if program.ends_with(".local/lib/nesso-next/bin/nesso-next") {
+        return true;
+    }
     let app = program.ancestors().nth(3).and_then(Path::file_name);
     let app = app.unwrap_or_default().to_string_lossy();
     program.ends_with("Contents/MacOS/nesso") && app.starts_with("Nesso") && app.ends_with(".app")
@@ -174,11 +178,16 @@ mod unix_tests {
     fn one_to_an_app_that_is_gone_is_corrected() {
         let (_folder, bin, program) = new();
         fs::create_dir_all(&bin).unwrap();
-        let gone = PathBuf::from("/none/Nesso Next.app/Contents/MacOS/nesso");
-        symlink(&gone, bin.join(NAME)).unwrap();
-        assert_eq!(read(&bin, &program), Ok(Link::Elsewhere(gone)));
-        change(&bin, &program, true).unwrap();
-        assert_eq!(read(&bin, &program), Ok(Link::Here(program)));
+        for gone in [
+            "/none/Nesso Next.app/Contents/MacOS/nesso",
+            "/none/.local/lib/nesso-next/bin/nesso-next",
+        ] {
+            symlink(gone, bin.join(NAME)).unwrap();
+            assert_eq!(read(&bin, &program), Ok(Link::Elsewhere(gone.into())));
+            change(&bin, &program, true).unwrap();
+            assert_eq!(read(&bin, &program), Ok(Link::Here(program.clone())));
+            change(&bin, &program, false).unwrap();
+        }
     }
 
     #[test]
@@ -200,6 +209,7 @@ mod unix_tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "mine");
         for other in [
             "/none/nesso",
+            "/none/nesso-next/bin/nesso",
             "/none/Other.app/Contents/MacOS/nesso",
             "/none/Nesso.app/Contents/MacOS/other",
         ] {

@@ -1,13 +1,11 @@
+use super::signed::{APP, ARTIFACT, RELEASES, credentials, feed, store, trust};
 use crate::news::VERSION;
 use rune_update::{
     config::UpdaterConfig,
-    feed::StaticJsonFeed,
-    model::Checksum,
     platform::Platform,
     service::MakePlatform,
-    store::{FileUpdateStore, UpdateStore},
+    store::UpdateStore,
     transport::UreqTransport,
-    trust::{SignatureMode, TrustPolicy, WindowsPublisherPolicy},
     win_install::{self, InstallLocation, ProductSpec, has_receipt, installed_root, same_path},
     windows::{
         WindowsOptions, WindowsPlatform,
@@ -22,26 +20,7 @@ use std::{
 
 const ID: &str = "dev.nesso.next";
 const EXE: &str = "nesso.exe";
-const APP: &str = "nesso-next";
-const ARTIFACT: &str = "desktop";
-const CHANNEL: &str = "stable";
 const TARGET: &str = "windows-x86_64";
-const FEED: &str =
-    "https://github.com/nesso-how/nesso-rune/releases/latest/download/latest-windows.json";
-pub(super) const RELEASES: &str = "https://github.com/nesso-how/nesso-rune/releases";
-
-// Replace both placeholders with the public_key_hex values from Rune keygen.
-const PRIMARY: &str = "";
-const SPARE: &str = "";
-
-fn public_keys(primary: &str, spare: &str) -> Option<[[u8; 32]; 2]> {
-    let [Ok(Checksum::Sha256(primary)), Ok(Checksum::Sha256(spare))] =
-        [primary, spare].map(Checksum::from_hex_sha256)
-    else {
-        return None;
-    };
-    (primary != spare && primary != [0; 32] && spare != [0; 32]).then_some([primary, spare])
-}
 
 fn updates_dir() -> Option<PathBuf> {
     let local = PathBuf::from(env::var_os("LOCALAPPDATA")?);
@@ -88,27 +67,6 @@ pub(crate) fn dispatch() {
     win_install::run_if_asked_with_product(|| Some(product()), || None);
 }
 
-fn feed(url: &str) -> StaticJsonFeed {
-    StaticJsonFeed::new(url)
-        .with_expected_identity(APP, ARTIFACT, CHANNEL)
-        .with_require_rollout_percent(true)
-        .with_preferred_targets(vec![TARGET.into()])
-}
-
-fn trust(keys: [[u8; 32]; 2]) -> TrustPolicy {
-    TrustPolicy {
-        signature_mode: SignatureMode::Required,
-        ed25519_public_keys: keys.into(),
-        windows_publisher: WindowsPublisherPolicy::Disabled,
-        enforce_monotonic_sequence: true,
-        ..TrustPolicy::default()
-    }
-}
-
-fn store(dir: &Path) -> Arc<dyn UpdateStore> {
-    Arc::new(FileUpdateStore::new(dir.join("updater-store.json")))
-}
-
 pub(super) fn platform(config: &UpdaterConfig) -> (MakePlatform, Option<Arc<dyn UpdateStore>>) {
     let Some(dir) = updates_dir() else {
         return (Box::new(|| None), None);
@@ -117,12 +75,12 @@ pub(super) fn platform(config: &UpdaterConfig) -> (MakePlatform, Option<Arc<dyn 
     let store = store(&dir);
     let shared = store.clone();
     let make = Box::new(move || {
-        let (url, keys) = credentials()?;
+        let (url, keys) = credentials("latest-windows.json")?;
         let root = owned_install(&env::current_exe().ok()?)?;
         WindowsPlatform::build(
             &root.join(EXE),
             config.with_trust(trust(keys)),
-            Arc::new(feed(&url)),
+            Arc::new(feed(&url).with_preferred_targets(vec![TARGET.into()])),
             Arc::new(UreqTransport::new()),
             Some(shared),
             None,
@@ -134,16 +92,4 @@ pub(super) fn platform(config: &UpdaterConfig) -> (MakePlatform, Option<Arc<dyn 
         .map(|platform| platform as Arc<dyn Platform>)
     });
     (make, Some(store))
-}
-
-fn credentials() -> Option<(String, [[u8; 32]; 2])> {
-    #[cfg(debug_assertions)]
-    if let Ok(keys) = env::var("NESSO_TEST_UPDATE_KEYS") {
-        let (primary, spare) = keys.split_once(',')?;
-        return Some((
-            "http://127.0.0.1:18902/latest-windows.json".into(),
-            public_keys(primary, spare)?,
-        ));
-    }
-    Some((FEED.into(), public_keys(PRIMARY, SPARE)?))
 }

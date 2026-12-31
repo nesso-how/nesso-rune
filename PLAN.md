@@ -61,6 +61,13 @@ On Windows 11, version 24H2 or later, with a test document:
 - Copy and paste `è` and `日本` into a note, and try typing Japanese with the system input method. Run an agent command while Nesso is open and again after closing it.
 - Before the first Windows release, have someone download and double-click unsigned Setup and check the warning on a real Windows 11 PC. From Agents, install the terminal command and try it in a new terminal started from the desktop. Open Nesso with `NESSO_DATA` unset and save a test note. Verify that `C:\Users\<name>\Nesso\nesso.db` holds the note before the signed update, after the update, and after uninstalling. The automated test sets `NESSO_DATA` itself, so it does not check the default.
 
+On a real Linux desktop, once there is a release for it. In GNOME and in KDE, better if one with Wayland and one with X11:
+
+- Run the command on the release page in a terminal, then add it to the README. Nesso is in the applications menu with its icon and opens from there, and its window has the same icon in the dock or the bar. After logging out and in, `nesso help` works in a new terminal.
+- With the next release, the window offers "Restart", and the document is as it was. Run that command again with the window open: it goes on working, and the new version opens the next time.
+- `nesso --uninstall-linux` takes it out of the menu, and `~/.local/share/nesso-rune` stays.
+- With the current Nesso installed from its `.deb`, both open from the menu, each with its icon, and `nesso` in the terminal is this one.
+
 ### Technical trials
 
 Each one opens the milestone that needs its answer. If it fails, we stop and revisit the decision behind it.
@@ -69,8 +76,7 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 - **PDF** (6). Try `reader-rune-view` from `anomalyco/darkline` (MIT or Apache 2.0): a viewer that embeds in Rune, with text selection. It uses a different Rune revision from ours. Succeeds if a saved passage is found again after reopening.
 - **Windows after release**. The Store, and then perhaps SignPath's free signature, wait until this app replaces the current one. Until [PsychoScript uses the system's randomness on Windows](https://github.com/anomalyco/psychoscript/issues/540), the ids that plugins make there depend only on the time they start: two could be equal only if they start in the same instant, so publishing doesn't wait for it.
 - **Linux** (5). Check that commands run on a machine without a display. Other users may also be able to read the data folder, which on macOS they can't: create it readable only by its owner. One that is already there keeps its permissions, because the person may have opened it to others on purpose. Rune has no native menus, so right-clicking in a note opens nothing until we show its menu with ours, through `Menu::from_popup_menu`.
-- **Installing on Linux** (5). x64 only at first, for the person who runs it and without administrator rights: one command in the terminal, `curl … | sh`, runs a short script of this repo that downloads the release from GitHub, and Rune's `--install-linux` does the rest: the program in `~/.local/lib`, the entry in the menu, and `nesso` in `~/.local/bin`, a fixed place where agents find it. As on Windows, the window then updates it with "Restart", and our Ed25519 keys are the proof. Removing it is one command too, and leaves the notes. A `.deb` or an AppImage can come next to it if people ask: the first can't update itself, and the second stays wherever the person puts it, so agents wouldn't find it. Succeeds if a test installs, updates, and removes it with a test key; a real desktop comes after.
-- **`nesso` in the terminal** (5). On macOS, an app just downloaded and never moved also runs from such a folder, under `/AppTranslocation/`, and a link to it would soon lead nowhere: refuse to install it from there.
+- **`nesso` in the terminal** (5). On macOS, an app just downloaded and never moved runs from a folder that changes each time, under `/AppTranslocation/`, and a link to it would soon lead nowhere: refuse to install it from there.
 - **Mobile** (8). Rune and the engine of the plugins support iOS and Android. Compile the core and the host for both: succeeds if they need only small changes, so that what is left is the interface, with one screen at a time and touch instead of hover, right click, and shortcuts. Check also what Apple allows for plugins by others, which are code that the app downloads.
 
 ## 3. Design
