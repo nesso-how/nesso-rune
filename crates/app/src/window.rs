@@ -32,6 +32,7 @@ use nesso_host::{
         Backup, Problems, Recovery, Storage, recovery, restore, start_from_empty, when_free,
     },
 };
+use nesso_ui::components::context_menu::PopupMenu;
 use nesso_ui::components::icon_button::icon_button;
 use nesso_ui::components::panel_header::{HEIGHT, after_button, window_header};
 use nesso_ui::components::scene::Camera;
@@ -76,6 +77,8 @@ pub struct Nesso {
     pub plugins: Rc<Plugins>,
     pub folders: Folders,
     pub handlers: Handlers,
+    /// The menu that Rune asks for, only where the system has none.
+    pub popup: Option<PopupMenu>,
     /// Why the last change wasn't made.
     pub refused: Option<String>,
     /// Where to remember the window. None in a scene, which leaves no trace.
@@ -242,6 +245,7 @@ impl Nesso {
             plugins: Rc::new(plugins::none(camera.clone(), handlers.clone())),
             folders: Folders::default(),
             handlers,
+            popup: None,
             camera,
             refused: None,
             folder: None,
@@ -281,7 +285,9 @@ impl Nesso {
 
     pub fn has_menu(&self) -> bool {
         let menus = [self.details.menu, self.commands.menu];
-        menus.iter().any(Option::is_some) || self.explorer.menu.is_some()
+        menus.iter().any(Option::is_some)
+            || self.explorer.menu.is_some()
+            || self.popup.as_ref().is_some_and(PopupMenu::is_open)
     }
 
     /// `window` is what it remembers.
@@ -624,6 +630,20 @@ pub fn poll(nesso: &mut Nesso, now: f64, tx: &mut Tx) -> bool {
     graph::poll(nesso, tx) || toast || picker || logo || sync
 }
 
+/// Before the field that has the focus.
+pub fn on_key_capture(nesso: &mut Nesso, key: &KeyEvent, tx: &mut Tx) -> bool {
+    match &mut nesso.popup {
+        Some(popup) if popup.is_open() => popup.press_key(&key.key, tx),
+        // The key that closed the menu is still held: the field would take it as a new one.
+        Some(_) if tx.key_repeat() => {}
+        _ => {
+            nesso.popup = None;
+            return false;
+        }
+    }
+    true
+}
+
 pub fn on_key(nesso: &mut Nesso, key: &KeyEvent, tx: &mut Tx) -> bool {
     nesso.logo = None;
     if zoom::on_key(nesso, key, tx) {
@@ -825,6 +845,9 @@ pub fn view(nesso: &Nesso, cx: &mut Cx<Nesso>) -> El {
     };
     // Over everything: it can come while another dialog is open.
     messages::question(nesso, theme, &mut overlays);
+    if let Some(popup) = &nesso.popup {
+        popup.build(cx, theme, &mut overlays, |nesso| nesso.popup.as_mut());
+    }
     opening::view(nesso, theme, &mut overlays);
     if let Some(at) = nesso.plugins.next_draw() {
         cx.wake_at_unix(at);

@@ -38,6 +38,7 @@ What needs gestures or a real window is merged after its tests and listed here. 
 - After opening and closing Nesso a few times, the document still has one computer: `sqlite3 -readonly nesso.db "SELECT count(*) FROM computers"`, with Nesso closed, gives 1. On a Mac we haven't seen yet that the file's identity stays the same.
 - In the settings, choose for the backups a folder on an external disk, then open Nesso without the disk: it says so, the document is saved all the same, and connecting the disk and pressing "Retry" makes the backup. The same with a folder on a network share: some may refuse the full flush that `sync` asks for on macOS, and then every backup there would fail.
 - After moving the installed app to another folder, the row of the `nesso` command in the settings says that the link leads elsewhere, and "Install" corrects it.
+- On a Linux desktop, best with Wayland, right-click in a note and in a name being written in the Explorer: the menu opens at the pointer, "Copy" and "Paste" work with other apps, and going to another window closes it.
 - With an older release opened from its dmg, without installing it: the settings offer "Download", which opens the dmg of the new version in the browser.
 - In a synced note with two changed passages, use Next repeatedly with the pointer and keyboard. It should scroll to each passage and then return to the first. On a narrow panel the words wrap and both buttons stay visible; check their tooltips and screen-reader names.
 
@@ -75,7 +76,6 @@ Each one opens the milestone that needs its answer. If it fails, we stop and rev
 - **CLI** (3). An agent creates, tests, and fixes a plugin without help.
 - **PDF** (6). Try `reader-rune-view` from `anomalyco/darkline` (MIT or Apache 2.0): a viewer that embeds in Rune, with text selection. It uses a different Rune revision from ours. Succeeds if a saved passage is found again after reopening.
 - **Windows after release**. The Store, and then perhaps SignPath's free signature, wait until this app replaces the current one. Until [PsychoScript uses the system's randomness on Windows](https://github.com/anomalyco/psychoscript/issues/540), the ids that plugins make there depend only on the time they start: two could be equal only if they start in the same instant, so publishing doesn't wait for it.
-- **Linux** (5). Rune has no native menus, so right-clicking in a note opens nothing until we show its menu with ours, through `App::on_popup_menu`.
 - **`nesso` in the terminal** (5). On macOS, an app just downloaded and never moved runs from a folder that changes each time, under `/AppTranslocation/`, and a link to it would soon lead nowhere: refuse to install it from there.
 - **Mobile** (8). Rune and the engine of the plugins support iOS and Android. Compile the core and the host for both: succeeds if they need only small changes, so that what is left is the interface, with one screen at a time and touch instead of hover, right click, and shortcuts. Check also what Apple allows for plugins by others, which are code that the app downloads.
 
