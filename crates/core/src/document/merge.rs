@@ -119,7 +119,8 @@ impl Document {
 
     /// Gives what these computers wrote after a time to another, new to everyone, as if it had
     /// always been of that one: who has seen the first part of a computer's work, and who all of it,
-    /// can so be told apart. The document looks the same. Returns the ids of the records to save.
+    /// can so be told apart. The document looks the same, except that of what was written in
+    /// a note at the same time another can come first. Returns the ids of the records to save.
     ///
     /// With `now`, what [`merge`](Self::merge) would refuse as dated too far ahead gets the first
     /// dates after all the rest, in the same order. Only for what nobody else has: elsewhere it
@@ -199,13 +200,18 @@ impl Document {
         }
         self.latest = last.max(self.seen.values().copied().max().unwrap_or_default());
 
-        // The marks show only in who wrote what of a note.
-        let doubled = |record: &Record| !record.originals.is_empty();
-        self.drop_steps(|step| step.changes.values().flatten().any(|it| doubled(it)));
-        let shown = ids
-            .iter()
-            .filter(|id| self.records.get(*id).is_some_and(|it| doubled(it)));
-        let mut changes = self.calculate(shown.cloned().collect(), &Changes::new());
+        // The marks show only in a note: in who wrote what and, of what was written at the same
+        // time, in what comes first.
+        let noted = ids.iter().filter(|id| {
+            self.records.contains_key(*id) && !self.marked[*id].note.versions.is_empty()
+        });
+        let mut changes = self.calculate(noted.cloned().collect(), &Changes::new());
+        changes.retain(|id, given| self.records.get(id) != given.as_ref());
+        let doubled = |record: &Arc<Record>| !record.originals.is_empty();
+        self.drop_steps(|step| {
+            let mut touched = step.changes.iter();
+            touched.any(|(id, it)| changes.contains_key(id) || it.as_ref().is_some_and(doubled))
+        });
         self.swap(&mut changes);
         self.count(&changes);
         ids

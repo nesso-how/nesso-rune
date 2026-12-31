@@ -107,6 +107,14 @@ fn a_note_written_on_two_computers_keeps_both_until_someone_accepts_it() {
 }
 
 #[test]
+fn lines_that_a_note_repeats_stay_in_order() {
+    let mut trial = Trial::new();
+    trial.change(0, note("B\nA\nB"));
+    trial.change(1, note("A\nA\nA"));
+    assert_eq!(trial.end().0, "A\nA\nB\nA\nB");
+}
+
+#[test]
 fn accepting_a_note_can_be_undone() {
     let mut trial = Trial::new();
     trial.change(0, note("One"));
@@ -166,6 +174,25 @@ fn a_note_that_was_replaced_never_comes_back() {
     take(&mut trial.0[2], &(seen, [(id('a'), new)].into()));
     trial.change(2, note("Three"));
     assert_eq!(trial.end(), ("Three".into(), vec![]));
+}
+
+#[test]
+fn a_computer_sends_only_what_is_its_own_and_new() {
+    let mut all = computers(2);
+    let fields = ["name", "note"].map(|name| (name.into(), Some(text("One"))));
+    let update = Operation::Update {
+        id: id('a'),
+        fields: fields.into(),
+    };
+    apply(&mut all[0], vec![update]).unwrap();
+    let sent = all[0].seen["one"];
+    let since = |document: &Document, time| document.marked[&id('a')].since(&"one".into(), time);
+    assert_eq!(since(&all[0], sent), None);
+    exchange(&mut all);
+    set(&mut all[1], id('a'), "name", text("Two"));
+    exchange(&mut all);
+    let new = since(&all[0], sent - 1).unwrap();
+    assert!(new.fields.is_empty() && new.note != Note::default());
 }
 
 #[test]
@@ -416,6 +443,23 @@ fn both_ends_of_a_relation_are_one_value() {
     for document in &all {
         let ends = ["source", "target"].map(|end| document.records[&id('1')].reference(end));
         assert_eq!(ends, [Some(&id('a')), Some(&id('c'))]);
+    }
+}
+
+#[test]
+fn moving_a_relation_leaves_its_type() {
+    let mut all = computers(2);
+    let clear = Operation::Update {
+        id: id('1'),
+        fields: [("type".into(), None)].into(),
+    };
+    assert!(all[0].records[&id('1')].reference("type").is_some());
+    apply(&mut all[0], vec![clear]).unwrap();
+    set(&mut all[1], id('1'), "target", to('c'));
+    exchange(&mut all);
+    for document in &all {
+        let found = ["target", "type"].map(|name| document.records[&id('1')].reference(name));
+        assert_eq!(found, [Some(&id('c')), None]);
     }
 }
 
@@ -693,6 +737,18 @@ fn a_document_opens_after_a_declaration_with_other_ids() {
     let (seen, marked) = whole(&document);
     saved.merge(None, &seen, marked).unwrap();
     assert_eq!(saved.records, document.records);
+}
+
+#[test]
+fn a_concept_is_hidden_until_its_name_arrives() {
+    let (seen, marked) = whole(&start());
+    let mut nameless = marked[&id('a')].clone();
+    nameless.fields.remove("name").unwrap();
+    let mut late = computer("late");
+    take(&mut late, &(Seen::new(), [(id('a'), nameless)].into()));
+    assert!(late.records.is_empty());
+    take(&mut late, &(seen, marked));
+    assert!(late.records.contains_key(&id('a')));
 }
 
 #[test]

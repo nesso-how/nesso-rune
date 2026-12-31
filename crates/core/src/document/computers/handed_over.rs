@@ -118,6 +118,33 @@ proptest! {
     }
 }
 
+/// Of what was written at the same time, the name of the computer decides which comes first.
+#[test]
+fn a_new_name_can_change_the_order_of_a_note() {
+    for notes in [[Some(""), None], [Some("One"), Some("Two")]] {
+        let mut all = computers(2);
+        apply(&mut all[0], vec![write(id('a'), Some("Before"))]).unwrap();
+        exchange(&mut all);
+        let known = all[0].seen["one"];
+        for (document, note) in iter::zip(&mut all, notes) {
+            apply(document, vec![write(id('a'), note)]).unwrap();
+        }
+        exchange(&mut all);
+        apply(&mut all[0], vec![Operation::Accept { id: id('a') }]).unwrap();
+        let rename = Operation::Update {
+            id: id('a'),
+            fields: [("name".into(), Some(text("Renamed")))].into(),
+        };
+        apply(&mut all[0], vec![rename]).unwrap();
+        let before = shown(&all[0]);
+        all[0].hand_over(&[("one".into(), (known, "z".into()))].into(), None, &mut []);
+        assert_ne!(shown(&all[0]), before);
+        check(&all[0]);
+        // Or it would put back the note of before, too.
+        assert_eq!(all[0].undo(0), Ok(vec![]));
+    }
+}
+
 #[test]
 fn a_document_that_starts_over_deletes_nothing() {
     let mut all = computers(2);
