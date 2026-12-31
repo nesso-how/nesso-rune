@@ -4,7 +4,9 @@ import { type Memory, interval, next } from "./fsrs";
 type Rate = { concept: string; rating: number; at?: number };
 type Answer = { at: number; rating: number };
 type Connection = { isSource: boolean; type: string; others: string[] };
-type Concept = { id: string; name: string; note: string; answers: Answer[]; due: number | null };
+/** Its ratings as they are listed, by id, and by time, and when to review it. */
+type Dated = { listed: Answer[]; answers: Answer[]; due: number | null };
+type Concept = Dated & { id: string; name: string; note: string };
 type Context = { project: string; selection: string[] };
 
 const DAY = 86_400_000;
@@ -55,21 +57,31 @@ function dueAfter(answers: Answer[]): number | null {
   return memory && last + interval(memory, RECALL) * DAY;
 }
 
+/** The concepts of the last drawing. */
+let known = new Map<string, Dated>();
+
+/** Calculating is slow, so only if the ratings aren't those of the last drawing. */
+function dated(id: string): Dated {
+  const records = nesso.list("review.answer", { concept: ref(id) }, ["at", "rating"]);
+  const listed: Answer[] = records.map(({ fields }) => fields);
+  const last = known.get(id);
+  const isLast = ({ at, rating }: Answer, i: number) =>
+    at === last.listed[i].at && rating === last.listed[i].rating;
+  if (last?.listed.length === listed.length && listed.every(isLast)) return last;
+  const answers = [...listed].sort((a, b) => a.at - b.at);
+  return { listed, answers, due: dueAfter(answers) };
+}
+
 /** Every concept of the project, by name, and the relations between them. */
 function read(project: string) {
-  const answers = new Map<string, Answer[]>();
-  for (const { fields } of nesso.list("review.answer")) {
-    const id = fields.concept["@id"];
-    if (!answers.has(id)) answers.set(id, []);
-    answers.get(id).push({ at: fields.at, rating: fields.rating });
-  }
   const all = new Map<string, Concept>();
   for (const { fields } of nesso.list("membership", { project: ref(project) }, ["concept"])) {
     const id = fields.concept["@id"];
     const { name, note = "" } = nesso.get(id, ["name", "note"]).fields;
-    const given = (answers.get(id) ?? []).sort((a, b) => a.at - b.at);
-    all.set(id, { id, name: name || untitled, note: note.trim(), answers: given, due: dueAfter(given) });
+    const { listed, answers, due } = dated(id);
+    all.set(id, { id, name: name || untitled, note: note.trim(), listed, answers, due });
   }
+  known = all;
   const relations = nesso
     .list("relation")
     .map(({ fields }) => ({

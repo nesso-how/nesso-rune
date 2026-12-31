@@ -119,6 +119,35 @@ fn undo_takes_back_a_rating_and_shows_its_concept_again() {
 }
 
 #[test]
+fn the_dates_follow_every_change_of_the_ratings() {
+    let mut window = Window::scene("review");
+    let id = window.concept("Attention");
+    // Its only rating, first with another value, then at another time.
+    let changes = ["rating: 1", "at: it.fields.at - 60 * 864e5"].map(|fields| {
+        format!(
+            "nesso.apply(nesso.list('{RATINGS}', {{ concept: {{ '@id': '{id}' }} }})
+                .map((it) => ({{ update: it.id, fields: {{ {fields} }} }})))"
+        )
+    });
+    let mut last = says(&window);
+    for code in changes.map(Some).into_iter().chain([None, None]) {
+        match code {
+            Some(code) => window.update(move |nesso| {
+                let plugins = nesso.plugins.clone();
+                nesso.change(|storage, person| plugins.run_script(&code, person, storage));
+            }),
+            None => undo(&mut window),
+        }
+        let shown = says(&window);
+        assert_ne!(shown, last);
+        // The same as from nothing.
+        window.update(|nesso| nesso.start(crate::plugins::bundled()));
+        assert_eq!(says(&window), shown);
+        last = shown;
+    }
+}
+
+#[test]
 fn a_concept_with_nothing_left_to_recall_leaves_the_round() {
     let mut window = round();
     assert_eq!(question(&window), "Attention");

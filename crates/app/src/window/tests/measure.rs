@@ -185,11 +185,17 @@ fn measure() {
                 .push(window.time(|ui| ui.pointer_move(x, y)));
         }
         window.update(rate_many);
-        window.click_on("tab", "Review");
+        times
+            .of("Open Review, with 50,000 ratings")
+            .push(window.time(|ui| {
+                ui.state.handle.update(|nesso, _| {
+                    nesso.view = Some("review.views.review".into());
+                });
+            }));
         window.click("Start");
         for _ in 0..10 {
             times
-                .of("Show an answer, with 5,000 ratings")
+                .of("Show an answer there")
                 .push(window.time(|ui| ui.key(letter(" "))));
             times
                 .of("Rate it")
@@ -260,6 +266,13 @@ impl Window {
 }
 
 fn change_many(nesso: &mut Nesso) {
+    let code = "nesso.apply(nesso.list('concept').slice(0, 500)
+        .map(({ id }) => ({ update: id, fields: { note: 'Changed' } })))";
+    run_script(nesso, code);
+    nesso.show_changes();
+}
+
+fn run_script(nesso: &mut Nesso, code: &str) {
     let plugins = nesso.plugins.clone();
     let Phase::Open(storage) = &mut nesso.phase else {
         panic!("it isn't open")
@@ -268,28 +281,27 @@ fn change_many(nesso: &mut Nesso) {
         author: Author::Agent("claude".into()),
         ..person()
     };
-    let code = "nesso.apply(nesso.list('concept').slice(0, 500)
-        .map(({ id }) => ({ update: id, fields: { note: 'Changed' } })))";
     plugins.run_script(code, &agent, storage).unwrap();
-    nesso.show_changes();
 }
 
-/// 500 concepts 10 times each, and opens a project that has some.
+/// The 200 concepts of a project 250 times each, and opens it.
 fn rate_many(nesso: &mut Nesso) {
     let memberships = nesso.document().unwrap().list("membership", &Fields::new());
-    let memberships = memberships.unwrap();
-    let id = |i: usize, end| memberships[i].reference(end).unwrap().to_string();
-    let (concepts, project): (Vec<_>, _) = (
-        (0..500).map(|i| id(i, "concept")).collect(),
-        id(0, "project"),
-    );
-    for i in 0..10 {
-        for concept in &concepts {
-            let at = crate::window::now() - (400 - i * 30) * 24 * 60 * 60_000;
-            // The last is always "again", so all of them are due.
-            let rating = json!({ "concept": concept, "rating": 3 - i % 2 * 2, "at": at });
-            nesso.run("review.rate", rating);
-        }
+    let project = memberships.unwrap()[0]
+        .reference("project")
+        .unwrap()
+        .to_string();
+    let filter = json!({ "project": { "@id": project } });
+    for i in 0..250 {
+        let at = crate::window::now() - (400 - i) * 24 * 60 * 60_000;
+        // The last is always "again", so all of them are due.
+        let rating = 3 - i % 2 * 2;
+        let code = format!(
+            "const rate = ({{ fields: {{ concept }} }}) => ({{ create: 'review.answer',
+                id: crypto.randomUUID(), fields: {{ concept, at: {at}, rating: {rating} }} }});
+            nesso.apply(nesso.list('membership', {filter}).map(rate))"
+        );
+        run_script(nesso, &code);
     }
     details::go(nesso, Some(project), None);
 }
