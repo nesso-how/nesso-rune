@@ -697,6 +697,48 @@ fn what_is_being_written_is_saved_whatever_comes_next() {
     }
 }
 
+/// Leaving the name would save what is written so far.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_menu_of_a_field_leaves_it_the_focus_but_no_key() {
+    let mut window = Window::scene("concept");
+    let before = window.names("concept");
+    let is_open = |window: &Window| window.shows("Select All", &["menu-item"]);
+    let hold_enter = |window: &mut Window| {
+        let (key, mods) = (Key::Enter, Mods::default());
+        window.ui.repeat_key(KeyEvent { key, mods });
+        window.frame();
+    };
+    for (role, field) in [("multiline-text-input", "Note"), ("text-input", "Name")] {
+        window.click_on(role, field);
+        window.write("Old");
+        let (x, y) = window.find(field, &[role]);
+        window.ui.secondary_down(x, y);
+        window.ui.secondary_up(x, y);
+        window.frame();
+        let written = notes(&window);
+        window.write("f");
+        assert_eq!(notes(&window), written);
+        if field == "Note" {
+            for _ in 0..2 {
+                window.press(Key::Down);
+            }
+            hold_enter(&mut window);
+            assert!(is_open(&window), "held since before the menu");
+            window.press(Key::Enter);
+            hold_enter(&mut window);
+        } else {
+            window.click_in_menu("Select All");
+        }
+        assert!(!is_open(&window));
+        window.write("New");
+    }
+    assert!(notes(&window).contains(&"New".into()));
+    assert_eq!(window.names("concept"), before);
+    window.press(Key::Enter);
+    assert_eq!(window.names("concept")[0], "New");
+}
+
 #[test]
 fn a_name_can_be_given_up_but_not_emptied() {
     for (text, end, name) in [

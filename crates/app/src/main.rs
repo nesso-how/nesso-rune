@@ -37,6 +37,7 @@ use nesso_host::{
     cli::unknown_option,
     storage::{data_folder, previous_folder},
 };
+use nesso_ui::components::context_menu::PopupMenu;
 use nesso_ui::components::panel_header;
 use nesso_ui::{FAMILIES, FONTS, language};
 use rune::{App, AppSpec, Titlebar, tooling::Args};
@@ -62,6 +63,8 @@ fn app(settings: Settings) -> App<Nesso> {
         .init(move || Nesso::new(handle, settings))
         .titlebar(Titlebar::new(panel_header::HEIGHT))
         .standard_menus()
+        .on_popup_menu(|nesso, request, _| nesso.popup = Some(PopupMenu::new(request)))
+        .on_key_capture(window::on_key_capture)
         .on_placement(remembered::on_placement)
         .on_quit_request_with_reason(Nesso::quit)
         .on_quit(|nesso, _| scenes::clean_up(nesso))
