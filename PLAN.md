@@ -356,4 +356,6 @@ Prefer configuration of existing tools over scripts of our own.
 Checked at every Rune update. A line goes away once its fix is in use here.
 
 - [psychoscript#320](https://github.com/anomalyco/psychoscript/issues/320): [sandbox time limits](#risks).
-- [rune#11659](https://github.com/anomalyco/rune/issues/11659): the rename field of `Tree` has an accessible name in English only. Once fixed, pass it the translated text.
+- [rune#11659](https://github.com/anomalyco/rune/issues/11659): the rename field of `Tree` has an accessible name in English only. Fixed: at the next update, pass the translated text to `Tree::rename_label`.
+
+The next update of Rune waits for the end of the release milestone, unless a fix matters to us before. On 2 January 2027 none of the 1,349 newer commits did, and so many changes at once could also bring new faults. To look at then: `El::key_layer` for the menu of text fields on Linux, the progress window of Setup on Windows, and its `before_remove` to take our folder out of PATH.
